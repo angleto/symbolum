@@ -111,3 +111,4 @@ the rejected option attractive, and they will.
 | [0078](0078-the-object-logic-instantiates-at-any-substitutable-term.md) | The object logic instantiates at any substitutable term, not only at a closed one | accepted, extends 0040 |
 | [0079](0079-the-ideal-pins-one-unknown-at-a-time.md) | The ideal pins one unknown at a time | accepted |
 | [0080](0080-datatypes-recursion-and-simp-in-the-proof-language.md) | Datatypes, recursion and `simp` in the proof language | accepted |
+| [0081](0081-a-proof-is-exported-to-lean-and-lean-checks-every-step.md) | A proof is exported to Lean, and Lean checks every step | proposed |

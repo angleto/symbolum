@@ -287,6 +287,13 @@ session named would be a different tool with the same name.
   reference and `docs/adr/0070` the decision. One failed step marks its own declaration and every
   other one is still checked, so a report lists every problem in the file with its line, the
   refusal, what to try and the goal at that point.
+- **Having Lean check a lemma:**
+  `tools/sbt "lean/runMain garden.xeno.symbolum.lean.Lean EXCLUDED_MIDDLE out.lean"`, then
+  `lean out.lean`. The file states every step of the proof as a Lean theorem, proves the three
+  axioms rather than asserting them, and ends with `#print axioms`, which must name Lean's three
+  and nothing else. `ExportSpec` runs Lean itself when `SYMBOLUM_LEAN` names a binary, and fails
+  rather than skipping when `SYMBOLUM_LEAN_REQUIRED=1` and none is named, which is how CI runs it.
+  `docs/adr/0081` is the decision and what a green run does not say.
 - **The same, in an editor:** `tools/sbt "lsp/runMain garden.xeno.symbolum.lsp.LanguageServer"` is a
   language server on its standard streams, for an editor to start rather than a person to run. It
   gives the checker's problems as diagnostics, the goal at the line under the cursor as a hover, and
@@ -409,6 +416,7 @@ tactics   -> theories, core the lowest module that sees both halves
 published -> tactics        the proof documents this repository publishes, the checker and the notebook
 lsp       -> published      the language server, the elaborator's third front end, not published
 examples  -> tactics        runnable demonstrations of either half, not published
+lean      -> checker, theories  a proof written as a Lean 4 file, for Lean to check; not published
 mark      -> (nothing)      the figure, the art and the drawing written from it, and its checks
 draw      -> (nothing)      cellular automata and tables of differences drawn as SVG
 scan      -> (nothing)      what in a source of this repository is a comment, for the gates that ask

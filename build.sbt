@@ -721,7 +721,7 @@ lazy val root = (project in file("."))
   // the failure "a suite that is configured but not executed does not exist" names exactly.
   // `DocumentationSpec` asserts the list against the directories now, so the next module is a
   // decision rather than an omission.
-  .aggregate(core, kernel, checker, logic, theories, tactics, published, lsp, examples, mark, draw, sat, scan, symbolum, dist)
+  .aggregate(core, kernel, checker, logic, theories, tactics, published, lsp, examples, lean, mark, draw, sat, scan, symbolum, dist)
   .settings(
     name := "symbolum-root",
     publish / skip := true
@@ -1211,6 +1211,22 @@ lazy val examples = (project in file("modules/examples"))
     // No floor, stated rather than set to zero: these are demonstrations that print expressions,
     // every function they call is covered by `core`'s suite, and a threshold here would be
     // satisfied by asserting that printing does not throw.
+    coverageFailOnMinimum := false
+  )
+
+// A proof of the standard chain, written as a Lean 4 file that Lean checks on its own:
+// `docs/adr/0081`. It reads the text the second checker reads, so it depends on `checker` for the
+// reader and on `theories` only for the command that picks a lemma by name. Not published: what it
+// produces is evidence about this repository's proofs, and nobody downstream builds on it.
+lazy val lean = (project in file("modules/lean"))
+  .dependsOn(checker, theories)
+  .settings(commonSettings)
+  .settings(coverageSettings)
+  .settings(
+    name := "symbolum-lean",
+    publish / skip := true,
+    // No floor yet: the first measurement is taken with Lean present, since half of what the
+    // suite exercises is the path Lean is asked about. Stated rather than set to zero.
     coverageFailOnMinimum := false
   )
 

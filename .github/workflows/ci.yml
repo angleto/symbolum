@@ -104,8 +104,22 @@ jobs:
       # Wired to a task rather than written as a step for the reason the step it replaces was worth
       # nothing: a check somebody has to remember to invoke stops existing the day nobody does, and
       # a `-Xfatal-warnings` that has stopped arriving is silent by construction.
+      # Lean, for `ExportSpec` in `modules/lean`, which hands three exported lemmas to it and reads
+      # the verdict. Without a binary that half of the suite skips, so the step after this one names
+      # the binary AND sets `SYMBOLUM_LEAN_REQUIRED`, which turns a lost binary into a red test
+      # rather than a quiet skip. Both versions are pinned: the installer by its tag, the toolchain
+      # by its release, so a Lean release cannot change this job's verdict without a commit here.
+      # `docs/adr/0081` is the decision.
+      - name: Setup Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh \
+            | sh -s -- -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          "$HOME/.elan/bin/lean" --version
+
       - name: Run tests
-        run: sbt test
+        env:
+          SYMBOLUM_LEAN_REQUIRED: '1'
+        run: SYMBOLUM_LEAN="$HOME/.elan/bin/lean" sbt test
 
       # A change that moved the number of cases of an enumeration, read for prose that still says
       # the old number beside the enumeration's name. On 2026-11-12 `Refutation.Outcome` went from
