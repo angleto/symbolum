@@ -620,6 +620,17 @@ The premises come back in the words they were written in when the goal has free 
 what a claim about named quantities is; a goal with leading quantifiers comes back with the
 variables the procedure opened them into, because a bound variable has no name in a term.
 
+### `Lra` — the connectives over linear comparisons
+
+An argument mixes the two fragments above it: premises joined by `/\`, `\/`, `==>`, `~` and `<=>`
+over propositional atoms and comparisons of linear terms over the reals. `Lra` puts the two
+procedures in a loop. The propositional procedure, reading each comparison as an atom, returns an
+assignment that makes the goal false; `Linarith` refutes the comparisons of that assignment, and the
+refutation, a kernel theorem `|- l1 ==> ... ==> lk ==> F` over the literals it used, goes in front
+of the goal before the propositional procedure is asked again. It is the method `lra` of the proof
+language, where `docs/language.md` has its examples, what its refusal says and the bound on the
+loop, and `docs/adr/0081` is the decision.
+
 ### `Arithmetic` — numerals
 
 ```scala

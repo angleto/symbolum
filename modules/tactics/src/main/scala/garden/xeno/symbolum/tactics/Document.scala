@@ -173,6 +173,12 @@ object Document {
     /** `arith [from F, G]`: linear arithmetic over the naturals, with the facts named. */
     case Arith(from: Vector[String])
 
+    /**
+     * `lra [from F, G]`: the connectives over comparisons of the reals, by `Lra`, with the facts
+     * named as hypotheses.
+     */
+    case Lra(from: Vector[String])
+
     /** `rewrite F, G`: the goal rewritten with the equations named until it is `T` or `t = t`. */
     case Rewrite(facts: Vector[String])
 
@@ -213,7 +219,7 @@ object Document {
 
   /** The words a method starts with. */
   val MethodKeywords: Vector[String] =
-    Vector("auto", "ring", "linarith", "arith", "rewrite", "simp", "exact", "apply", "first")
+    Vector("auto", "ring", "linarith", "arith", "lra", "rewrite", "simp", "exact", "apply", "first")
 
   /* ------------------------------------------------------------------ reading */
 
@@ -701,6 +707,7 @@ object Document {
           case "ring" => check(rest.isEmpty, line.number, "`ring` takes nothing after it").map(_ => Method.Ring)
           case "linarith" => from.map(Method.Linarith(_))
           case "arith" => from.map(Method.Arith(_))
+          case "lra" => from.map(Method.Lra(_))
           case "rewrite" => list(line, keyword, rest, "the equations it rewrites with").map(Method.Rewrite(_))
           case "simp" => simpFacts(line, rest).map(Method.Simp(_))
           case "exact" => single(line, keyword, rest, "the fact").map(Method.Exact(_))

@@ -155,6 +155,12 @@ final class Elaborate private (
         } yield scope.copy(theory = defined._1, logic = logic)
     }
 
+  /**
+   * The method `lra`, over the tactic surface's `Linarith` and the chain's classical logic, reading
+   * goals in the widest signature as `Prove` does.
+   */
+  private lazy val lra: Lra = Lra(prove.linarith, chain.classical, chain.widest.logic)
+
   /** What `Datatype` builds a type and its recursion theorem from, as the chain holds it. */
   private lazy val ground: Datatype.Ground = Datatype.Ground.of(chain)
 
@@ -1154,6 +1160,15 @@ final class Elaborate private (
 
         case Method.Arith(from) =>
           named(from).flatMap(supplied => fromLogic(arithmetic(supplied, goal))).flatMap(checked(_))
+
+        case Method.Lra(from) =>
+          for {
+            supplied <- named(from)
+            implication <- fromLogic(supplied.foldRight(Right(goal): Either[LogicError, Term])((f, acc) => acc.flatMap(logic.mkImp(f.conclusion, _))))
+            settled <- fromTactic(lra.prove(implication))
+            detached <- fromLogic(supplied.foldLeft(Right(settled): Either[LogicError, Kernel.Thm])((acc, f) => acc.flatMap(rules.mp(_, f))))
+            result <- checked(detached)
+          } yield result
 
         case Method.Rewrite(names) =>
           for {

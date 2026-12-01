@@ -377,6 +377,7 @@ class NotationBoundarySpec extends AnyFlatSpec with Matchers {
     ("Parser.scala", "text(index)") -> (Verdict.Text, "the character the lexer stopped at"),
     ("Parser.scala", "undetermined.size") -> (Verdict.Number, "how many types are still open"),
     ("Parser.scala", "value") -> (Verdict.Number, "the numeral whose type is undetermined"),
+    ("Lra.scala", "Lra.Limit") -> (Verdict.Name, "the name of the bound on the theory lemmas one goal learns"),
     ("Peano.scala", "name") -> (Verdict.Name, "the lemma's published name"),
     ("Peano.scala", "AddMonotoneBoth") -> (Verdict.Name, "the lemma's published name"),
     ("Primes.scala", "name") -> (Verdict.Name, "the lemma's published name"),
@@ -413,6 +414,8 @@ class NotationBoundarySpec extends AnyFlatSpec with Matchers {
     ("Propositional.scala", "why") ->
       (Verdict.Text, "Verdict.Undecided's and Verdict.Refused's own sentences, passed through"),
     ("Prove.scala", "why") -> (Verdict.Text, "Address.Nobody's own sentence, passed through"),
+    ("Lra.scala", "why") ->
+      (Verdict.Text, "Propositional.Verdict.Undecided's and Verdict.Refused's own sentences, passed through"),
     ("Language.scala", "what") ->
       (Verdict.Text, "a caller's own description of the shape it wanted"),
     // `Moves.refuse`, the one site of its file, which was `Pigeonhole.Builder.refuse` until the moves

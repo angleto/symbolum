@@ -325,6 +325,7 @@ qed
 | `ring` | `RING`, for equations of commutative rings |
 | `linarith`, `linarith from F, G` | `LINARITH` over the reals, with the facts named |
 | `arith`, `arith from F, G` | linear arithmetic over the naturals, with the facts named |
+| `lra`, `lra from F, G` | the connectives over propositional atoms and linear comparisons of the reals, with the facts named: `Lra`, below |
 | `rewrite F, G` | the equations named, until the goal is `T` or `t = t`. A rewrite whose walk ran out of steps, or grew the term past the ceiling, is refused naming which, and is never read as a normal form |
 | `rewrite F then M` | the equations, then `M` on what is left |
 | `simp`, `simp [F, G]` | the simp set, with the facts named added to it, until the goal is `T` or `t = t` |
@@ -378,6 +379,36 @@ qed
 
 theorem LENGTH_TWICE : !l. LENGTH (APPEND l l) = LENGTH l + LENGTH l by simp
 ```
+
+**`lra`** is for an argument: premises and a conclusion joined by `/\`, `\/`, `==>`, `~` and
+`<=>`, over propositional atoms and comparisons `<`, `<=` and `=` of linear terms over the reals.
+`auto` sends such a goal to one procedure by the shape of its conclusion, and neither one takes it
+alone: the propositional procedure reads `1000000 < chunks` as an atom with no meaning, and
+`LINARITH` cannot see through `==>` or `~`. `lra` asks the propositional procedure for an
+assignment of the atoms that makes the goal false, has `LINARITH` refute the comparisons of that
+assignment, `~(a < b)` read as `b <= a`, `~(a <= b)` as `b < a` and `~(a = b)` split into `a < b`
+and `b < a`, and puts the refutation in front of the goal as a lemma; then it asks again. The proof
+ends when the propositional procedure proves the goal with the lemmas in front, and every lemma and
+the last step are kernel theorems.
+
+```sym
+theorem SLOW : chunks:real = 2200000 ==> gpu_gb:real <= 4 ==> ((1000000 < chunks /\ gpu_gb <= 4) ==> ~fast) ==> ~fast by lra
+
+theorem INCONSISTENT : !chunks:real. chunks = 2200000 ==> chunks < 1000000 ==> F by lra
+
+theorem APART : !x:real. ~(x = 2) ==> 2 <= x ==> 2 < x by lra
+```
+
+A goal it does not prove is refused with an assignment of its atoms that makes it false and that no
+lemma rules out. When every atom is a variable, `T` or `F`, an equation between propositions or a
+comparison between linear terms over variables, the goal is false at that assignment and the refusal
+says so. Where an atom is an application such as `f x`, the assignment reads it as an unknown of its
+own, so `f x < 1 ==> 2 < f y ==> x = y ==> F` is refused although it is true, and the refusal says
+the assignment is about that reading and not about the goal. The quantities of an argument are best
+written as free variables with their type at the first mention, as in `SLOW`, rather than under `!`:
+a bound variable has no name in a term, so a refusal would print `fast` as the printer names a
+binder. The loop learns at most `Lra.Rounds`
+lemmas for one goal and a refusal at that bound names it. `docs/adr/0081` is the decision.
 
 A name in `from`, `rewrite`, `simp`, `exact` or `apply` is looked up in the proof first, then among the
 document's own theorems and definitions, then in the library (`docs/lemmas.md`). `find` in the
