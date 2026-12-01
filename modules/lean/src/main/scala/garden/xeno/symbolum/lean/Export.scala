@@ -2,7 +2,8 @@ package garden.xeno.symbolum.lean
 
 import garden.xeno.symbolum.checker.{Claim, Expr, Node, Parse, Step, Ty}
 
-import scala.collection.mutable
+import scala.annotation.tailrec
+import scala.util.control.NoStackTrace
 
 /**
  * A Symbolum proof, written as a Lean 4 file that Lean checks on its own.
@@ -46,8 +47,8 @@ object Export {
 
   /** The fixed part of every file, read from the resource next to this class. */
   lazy val Prelude: String = {
-    val stream = getClass.getResourceAsStream("Prelude.lean")
-    if (stream == null) throw new IllegalStateException("Prelude.lean is not on the classpath")
+    val stream = Option(getClass.getResourceAsStream("Prelude.lean"))
+      .getOrElse(throw new IllegalStateException("Prelude.lean is not on the classpath"))
     try new String(stream.readAllBytes(), "UTF-8")
     finally stream.close()
   }
@@ -147,7 +148,7 @@ object Export {
     catch { case refused: Refused => Left(refused.getMessage) }
 
   /** A refusal, thrown inside the writer and caught at its one entry point. */
-  private final class Refused(reason: String) extends Exception(reason, null, false, false)
+  private final class Refused(reason: String) extends Exception(reason) with NoStackTrace
 
   private def refuse(reason: String): Nothing = throw new Refused(reason)
 
@@ -188,33 +189,46 @@ object Export {
     private def typeVariable(name: String): String = quoted(s"ty#$name")
     private def boundName(depth: Int): String = s"«b#$depth»"
 
-    private val frees = mutable.HashMap.empty[Expr.Free, Int]
-    private def freeName(free: Expr.Free): String =
-      quoted(s"${free.name}#${frees.getOrElseUpdate(free, frees.size)}")
+    // Every free variable and every hypothesis the proof mentions, numbered densely in the order
+    // the record first mentions it. Numbered up front rather than on first use, so that a name is a
+    // property of the proof and not of the order the declarations happen to be written in.
+    private def numbered[A](all: Vector[A]): Map[A, Int] = all.distinct.zipWithIndex.toMap
 
-    private val hypotheses = mutable.HashMap.empty[Expr, Int]
+    private lazy val frees: Map[Expr.Free, Int] =
+      numbered(nodes.flatMap(node => (claimTerms(node.claim) ++ ownTerms(node.step)).flatMap(Expr.freeVariables)))
+
+    private lazy val hypotheses: Map[Expr, Int] =
+      numbered(nodes.flatMap { node =>
+        val own = node.step match {
+          case Step.Assumption(proposition) => Vector(proposition)
+          case Step.Antisymmetry => Expr.sidesOf(node.claim.conclusion).toVector.flatMap((p, q) => Vector(p, q))
+          case _ => Vector.empty
+        }
+        node.claim.hypotheses ++ own
+      })
+
+    private def freeName(free: Expr.Free): String =
+      quoted(s"${free.name}#${frees.getOrElse(free, refuse(s"`${free.name}` is a variable the proof does not mention"))}")
+
     private def hypothesisName(proposition: Expr): String =
-      s"«h#${hypotheses.getOrElseUpdate(proposition, hypotheses.size)}»"
+      s"«h#${hypotheses.getOrElse(proposition, refuse("a hypothesis is used that the proof does not mention"))}»"
 
     // ------------------------------------------------------------------ what the proof holds
 
-    private val constants = mutable.LinkedHashMap.empty[String, Option[Expr]]
-
-    /** Every constant in `expression` and in the definitions it reaches, with its origin. */
-    private def register(expression: Expr): Unit = expression match {
-      case Expr.Constant(name, _, origin) =>
-        constants.get(name) match {
-          case Some(known) if known != origin =>
-            refuse(s"two constants are both called `$name` and were defined differently")
-          case Some(_) => ()
-          case None =>
-            constants.put(name, origin)
-            origin.foreach(register)
-        }
-      case Expr.Apply(fn, argument) => register(fn); register(argument)
-      case Expr.Lambda(_, body) => register(body)
-      case _ => ()
-    }
+    /** `known` with every constant in `expression` and in the definitions it reaches, with its origin. */
+    private def register(known: Map[String, Option[Expr]], expression: Expr): Map[String, Option[Expr]] =
+      expression match {
+        case Expr.Constant(name, _, origin) =>
+          known.get(name) match {
+            case Some(seen) if seen != origin =>
+              refuse(s"two constants are both called `$name` and were defined differently")
+            case Some(_) => known
+            case None => origin.foldLeft(known.updated(name, origin))(register)
+          }
+        case Expr.Apply(fn, argument) => register(register(known, fn), argument)
+        case Expr.Lambda(_, body) => register(known, body)
+        case _ => known
+      }
 
     private def ownTerms(step: Step): Vector[Expr] = step match {
       case Step.Reflexivity(term) => Vector(term)
@@ -229,7 +243,8 @@ object Export {
 
     private def claimTerms(claim: Claim): Vector[Expr] = claim.hypotheses :+ claim.conclusion
 
-    nodes.foreach(node => (claimTerms(node.claim) ++ ownTerms(node.step)).foreach(register))
+    private val constants: Map[String, Option[Expr]] =
+      nodes.flatMap(node => claimTerms(node.claim) ++ ownTerms(node.step)).foldLeft(Map.empty)(register)
 
     private val typeDefs: Map[String, TypeDef] = {
       val found = nodes.collect {
@@ -248,7 +263,7 @@ object Export {
       }
     }
 
-    private val kinds: Map[String, Kind] = constants.toMap.map { case (name, origin) =>
+    private val kinds: Map[String, Kind] = constants.map { case (name, origin) =>
       val owner = typeDefs.collectFirst {
         case (typeName, definition)
             if (definition.absName == name || definition.repName == name) && origin.contains(definition.predicate) =>
@@ -362,20 +377,17 @@ object Export {
     // ------------------------------------------------------------------ dependencies
 
     private def mentioned(expression: Expr): Vector[Item] = {
-      val items = mutable.LinkedHashSet.empty[Item]
-      def types(t: Ty): Unit =
-        operators(t).filter(typeDefs.contains).foreach(name => items += TypeItem(name))
-      def go(current: Expr): Unit = current match {
+      def types(t: Ty): Vector[Item] =
+        operators(t).toVector.sorted.filter(typeDefs.contains).map(TypeItem.apply)
+      def go(current: Expr): Vector[Item] = current match {
         case Expr.Free(_, t) => types(t)
         case Expr.Constant(name, t, _) =>
-          types(t)
-          if (kinds(name) != Kind.Primitive) items += ConstItem(name)
-        case Expr.Apply(fn, argument) => go(fn); go(argument)
-        case Expr.Lambda(binder, body) => types(binder); go(body)
-        case Expr.Bound(_) => ()
+          types(t) ++ Option.when(kinds(name) != Kind.Primitive)(ConstItem(name))
+        case Expr.Apply(fn, argument) => go(fn) ++ go(argument)
+        case Expr.Lambda(binder, body) => types(binder) ++ go(body)
+        case Expr.Bound(_) => Vector.empty
       }
-      go(expression)
-      items.toVector
+      go(expression).distinct
     }
 
     private def stepTypes(step: Step): Vector[Item] = step match {
@@ -407,23 +419,25 @@ object Export {
 
     /** Every item the result needs, each after what it needs. Iterative: a proof is deep. */
     private def order(root: Item): Vector[Item] = {
-      val done = mutable.HashSet.empty[Item]
-      val open = mutable.HashSet.empty[Item]
-      val out = Vector.newBuilder[Item]
-      val stack = mutable.Stack[(Item, Boolean)]((root, false))
-      while (stack.nonEmpty) {
-        val (item, expanded) = stack.pop()
-        if (expanded) {
-          open -= item
-          if (done.add(item)) out += item
-        } else if (!done.contains(item)) {
-          if (open.contains(item)) refuse(s"the proof's definitions depend on each other in a cycle at $item")
-          open += item
-          stack.push((item, true))
-          dependencies(item).reverseIterator.filterNot(done.contains).foreach(d => stack.push((d, false)))
+      // The flag says which visit this is, as in `Proof.topological`: `false` pushes what the item
+      // needs ahead of a second entry for it, `true` is that entry and emits it. `open` holds what
+      // is between its two visits, and meeting one of those again is a cycle.
+      @tailrec
+      def step(pending: List[(Item, Boolean)], done: Set[Item], open: Set[Item], out: Vector[Item]): Vector[Item] =
+        pending match {
+          case Nil => out
+          case (item, true) :: rest =>
+            if (done.contains(item)) step(rest, done, open - item, out)
+            else step(rest, done + item, open - item, out :+ item)
+          case (item, false) :: rest =>
+            if (done.contains(item)) step(rest, done, open, out)
+            else {
+              if (open.contains(item)) refuse(s"the proof's definitions depend on each other in a cycle at $item")
+              val needed = dependencies(item).filterNot(done.contains).map((_, false)).toList
+              step(needed ++ ((item, true) :: rest), done, open + item, out)
+            }
         }
-      }
-      out.result()
+      step(List((root, false)), Set.empty, Set.empty, Vector.empty)
     }
 
     // ------------------------------------------------------------------ declarations
@@ -479,14 +493,12 @@ object Export {
       val all = claimTerms(claim)
       val types = all.flatMap(Expr.typeVariables).toSet.toList.sorted
       val variables = all.flatMap(Expr.freeVariables).distinct
-      variables.foreach(freeName)
       val hyps = claim.hypotheses.distinct
-      hyps.foreach(hypothesisName)
       Sequent(types, variables.sortBy(frees), hyps.sortBy(hypotheses))
     }
 
-    private val sequents = mutable.HashMap.empty[Int, Sequent]
-    private def sequent(index: Int): Sequent = sequents.getOrElseUpdate(index, sequentOf(nodes(index).claim))
+    private lazy val sequents: Vector[Sequent] = nodes.map(node => sequentOf(node.claim))
+    private def sequent(index: Int): Sequent = sequents(index)
 
     /**
      * A premise applied to its arguments, every one by name.
