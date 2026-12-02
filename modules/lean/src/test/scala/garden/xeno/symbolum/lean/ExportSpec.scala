@@ -65,6 +65,119 @@ class ExportSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  /**
+   * A record written by hand, which the kernel would never write and the checker reads anyway.
+   *
+   * The text format is read from wherever it comes from, so what the translation refuses is not
+   * bounded by what `Proof.write` produces. These two are records no theory could hold, and the
+   * point is that they are refused by name rather than translated into something.
+   */
+  private def handwritten(lines: String*): String =
+    garden.xeno.symbolum.checker.Parse.proof(lines.mkString("proof 2\n", "\n", "\n")) match {
+      case Right(proof) =>
+        Export.text(proof, Set.empty, "handwritten") match {
+          case Left(why) => why
+          case Right(_) => fail("a record no theory could hold was translated")
+        }
+      case Left(why) => fail(s"the handwritten record does not parse: $why")
+    }
+
+  it should "refuse two constants of one name with different definitions" in {
+    // `k` is `\x. x` once and `\x. (\y. y) x` once: equal as functions, different as definitions.
+    handwritten(
+      "y 0 o bool",
+      "y 1 o fun 0 0",
+      "t 0 b 0",
+      "t 1 l 0 0",
+      "t 2 c k 1 1",
+      "t 3 a 1 0",
+      "t 4 l 0 3",
+      "t 5 c k 1 4",
+      "s 0 refl 2 ; ; ; 5",
+      "end 0"
+    ) should include("two constants are both called `k`")
+  }
+
+  it should "refuse a type whose witness is stated about the type itself" in {
+    // `T` is carved out by `\x:T. x = x`, so declaring `T` needs its witness, and the witness
+    // mentions a value of `T`: no order of declarations puts both first.
+    handwritten(
+      "y 0 o bool",
+      "y 1 o T",
+      "y 2 o fun 1 0",
+      "y 3 o fun 1 2",
+      "t 0 c %3D 3 -",
+      "t 1 b 0",
+      "t 2 a 0 1",
+      "t 3 a 2 1",
+      "t 4 l 1 3",
+      "t 5 f w 1",
+      "t 6 a 4 5",
+      "s 0 axiom 6 ; ; ; 6",
+      "s 1 tydef T absT repT abs ; 0 ; ; 6",
+      "end 1"
+    ) should include("cycle")
+  }
+
+  /** Malformed records, each with the refusal it must be met with. One line of `proof 2` each. */
+  private val Malformed: Vector[(String, Vector[String], String)] = Vector(
+    ("a name Lean cannot quote",
+      Vector("y 0 o bool", "y 1 o fun 0 0", "t 0 b 0", "t 1 l 0 0", "t 2 c %C2%ABk%C2%BB 1 1", "s 0 refl 2 ; ; ; 2", "end 0"),
+      "guillemet"),
+    ("a type nothing defines",
+      Vector("y 0 o foo", "t 0 f x 0", "s 0 refl 0 ; ; ; 0", "end 0"),
+      "the type `foo` is used"),
+    ("a bound index with no binder",
+      Vector("y 0 o bool", "t 0 b 0", "s 0 refl 0 ; ; ; 0", "end 0"),
+      "dangling bound variable"),
+    ("a witness that is not a predicate applied to a term",
+      Vector("y 0 o bool", "t 0 f p 0", "s 0 axiom 0 ; ; ; 0", "s 1 tydef T absT repT abs ; 0 ; ; 0", "end 1"),
+      "not a predicate applied to a term"),
+    ("one type name carved out by two predicates",
+      Vector("y 0 o bool", "y 1 o fun 0 0", "t 0 b 0", "t 1 l 0 0", "t 2 f p 0", "t 3 a 1 2", "t 4 l 0 2",
+        "t 5 a 4 2", "s 0 axiom 3 ; ; ; 3", "s 1 axiom 5 ; ; ; 5", "s 2 tydef T absT repT abs ; 0 ; ; 3",
+        "s 3 tydef T absT repT abs ; 1 ; ; 5", "end 3"),
+      "two types are both called `T`"),
+    ("equality at a type that is not a function",
+      Vector("y 0 o bool", "t 0 c %3D 0 -", "s 0 refl 0 ; ; ; 0", "end 0"),
+      "`=` is used at a type that is not a function type"),
+    ("select at a type that is not a choice",
+      Vector("y 0 o bool", "t 0 c select 0 -", "s 0 refl 0 ; ; ; 0", "end 0"),
+      "`select` is used at a type"),
+    ("a definition with a free variable in it",
+      Vector("y 0 o bool", "t 0 f p 0", "t 1 c k 0 0", "s 0 refl 1 ; ; ; 1", "end 0"),
+      "the definition of `k` is not closed"),
+    ("a definition mentioning a type variable its type does not",
+      Vector("y 0 o bool", "y 1 v a", "y 2 o fun 1 1", "y 3 o fun 2 0", "y 4 o fun 2 3", "t 0 b 0", "t 1 l 1 0",
+        "t 2 c %3D 4 -", "t 3 a 2 1", "t 4 a 3 1", "t 5 c k 0 4", "s 0 refl 5 ; ; ; 5", "end 0"),
+      "the definition of `k` mentions a type variable"),
+    ("a transitivity concluding something that is not an equation",
+      Vector("y 0 o bool", "t 0 f p 0", "s 0 assume 0 ; ; 0 ; 0", "s 1 trans ; 0 0 ; 0 ; 0", "end 1"),
+      "step 1 is not an equation"),
+    ("a deduction concluding something that is not an equation",
+      Vector("y 0 o bool", "t 0 f p 0", "s 0 assume 0 ; ; 0 ; 0", "s 1 deduct ; 0 0 ; 0 ; 0", "end 1"),
+      "step 1 is not an equation"),
+    ("a congruence between two sides that are not applications",
+      Vector("y 0 o bool", "y 1 o fun 0 0", "y 2 o fun 0 1", "t 0 f p 0", "t 1 c %3D 2 -", "t 2 a 1 0", "t 3 a 2 0",
+        "s 0 refl 0 ; ; ; 3", "s 1 comb ; 0 0 ; ; 3", "end 1"),
+      "congruence whose side is not an application")
+  )
+
+  it should "refuse every malformed record by what is wrong with it" in {
+    Malformed.foreach { case (what, lines, refusal) =>
+      withClue(s"$what: ") {
+        handwritten(lines*) should include(refusal)
+      }
+    }
+  }
+
+  it should "refuse a lemma the chain does not hold, naming it" in {
+    Lean.of("NO_SUCH_LEMMA") match {
+      case Left(why) => why should include("no lemma called `NO_SUCH_LEMMA`")
+      case Right(_) => fail("a lemma nobody proved was written")
+    }
+  }
+
   private val binary: Option[String] = sys.env.get("SYMBOLUM_LEAN").filter(_.nonEmpty)
 
   /** The axioms Lean's own `#print axioms` may name, and nothing else. */

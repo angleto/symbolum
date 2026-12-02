@@ -426,9 +426,9 @@ object Export {
       def step(pending: List[(Item, Boolean)], done: Set[Item], open: Set[Item], out: Vector[Item]): Vector[Item] =
         pending match {
           case Nil => out
-          case (item, true) :: rest =>
-            if (done.contains(item)) step(rest, done, open - item, out)
-            else step(rest, done + item, open - item, out :+ item)
+          // A second visit is never to something already done: the only way to expand an item twice
+          // is to meet it while it is open, and that is refused below as a cycle.
+          case (item, true) :: rest => step(rest, done + item, open - item, out :+ item)
           case (item, false) :: rest =>
             if (done.contains(item)) step(rest, done, open, out)
             else {
