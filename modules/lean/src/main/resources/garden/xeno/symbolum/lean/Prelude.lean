@@ -1,5 +1,6 @@
 /-
-The fixed part of every file `Export` writes: what a Symbolum proof is translated INTO.
+The fixed part of every head `Export` writes: what a Symbolum proof is translated INTO. The head is
+the only part of an export Lean elaborates; the proof's steps follow it in the export format.
 
 The translation is a shallow embedding. A Symbolum type is a Lean `Type`, `bool` is `Prop`, a
 function type is a Lean arrow, and every type variable arrives with `[Nonempty _]`, because every
@@ -12,8 +13,8 @@ Symbolum is true of these. Everything else Symbolum has is a definition and is t
 What is NOT here, on purpose: any `axiom`. The three axioms Symbolum asks for are proved below as
 Lean statements, and the exported file proves each Symbolum axiom from them. If the translation of
 a connective were wrong, an exported axiom would fail to prove rather than be believed, and a
-false one believed would make the whole export prove anything. `#print axioms` on an exported
-theorem must answer Lean's own three and nothing else.
+false one believed would make the whole export prove anything. The only axioms an export carries
+are Lean's own three, and nanoda is told to refuse any other.
 -/
 
 set_option autoImplicit false
@@ -37,6 +38,20 @@ theorem eta_ax (α β : Type) : ∀ (t : α → β), (fun x => t x) = t :=
 theorem infinity_ax :
     ∃ (f : Nat → Nat), ∃ (z : Nat), (∀ x y, f x = f y → x = y) ∧ (∀ x, ¬ f x = z) :=
   ⟨Nat.succ, 0, fun _ _ h => Nat.succ.inj h, fun x h => Nat.succ_ne_zero x h⟩
+
+/-
+That every type is inhabited, written as three terms rather than left to instance search. The steps
+of a proof reach Lean's kernel without passing through the elaborator, so nothing searches for an
+instance there: each `Nonempty` a step needs is built from these and from the instance every type
+variable arrives with.
+-/
+
+theorem neProp : Nonempty Prop := ⟨True⟩
+
+theorem neNat : Nonempty Nat := ⟨0⟩
+
+theorem neFun (α β : Type) (h : Nonempty β) : Nonempty (α → β) :=
+  ⟨fun _ => Classical.choice h⟩
 
 /-
 A type definition. Symbolum's rule takes a predicate `P` and a theorem that something satisfies it,

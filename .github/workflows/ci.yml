@@ -104,8 +104,9 @@ jobs:
       # Wired to a task rather than written as a step for the reason the step it replaces was worth
       # nothing: a check somebody has to remember to invoke stops existing the day nobody does, and
       # a `-Xfatal-warnings` that has stopped arriving is silent by construction.
-      # Lean, for `ExportSpec` in `modules/lean`, which hands three exported lemmas to it and reads
-      # the verdict. Without a binary that half of the suite skips, so the step after this one names
+      # Lean, for `ExportSpec` in `modules/lean`, which exports three lemmas and hands each to the
+      # toolchain's two kernels, `leanchecker --from-export` and `nanoda_bin`, and reads both
+      # verdicts. Without a binary that half of the suite skips, so the step after this one names
       # the binary AND sets `SYMBOLUM_LEAN_REQUIRED`, which turns a lost binary into a red test
       # rather than a quiet skip. Both versions are pinned: the installer by its tag, the toolchain
       # by its release, so a Lean release cannot change this job's verdict without a commit here.
@@ -240,13 +241,26 @@ jobs:
       - name: Verify SBT installation
         run: sbt --version
 
+      # Lean, for the same reason the test job has it, and for one more: without a binary
+      # `ExportSpec`'s second half is cancelled, and what it would have executed is the half of
+      # `modules/lean` that builds an export and reads both kernels' verdicts. Measured on
+      # 2026-12-02, the lines the kernel route added read 69.29% here without Lean, a change judged
+      # on the half that cannot fail for the reason the module exists. Same pins as the test job.
+      - name: Setup Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh \
+            | sh -s -- -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          "$HOME/.elan/bin/lean" --version
+
       # Through the script and not the four sbt commands, for the reason the script's own header
       # gives: they are a sequence, sbt stops at the first failure, and a job that went red said
       # nothing about whether the floors had been asked or the suite had simply broken. Here that
       # is the difference between a red job somebody reads and a red job somebody reruns. The
       # script's last line is the verdict, and it names which of the three happened.
       - name: Coverage, with the floors enforced
-        run: sh tools/coverage-gate.sh
+        env:
+          SYMBOLUM_LEAN_REQUIRED: '1'
+        run: SYMBOLUM_LEAN="$HOME/.elan/bin/lean" sh tools/coverage-gate.sh
 
       # The second gate, and it answers a question the one above cannot: the floors are on a
       # module's AVERAGE, which is a property of the pair (module, suites that ran) rather than of

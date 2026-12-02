@@ -455,7 +455,7 @@ modules/tactics     the bridge: the algebra system as an oracle whose answers th
 modules/published   the proof documents this repository publishes, the checker and the notebook
 modules/lsp         the language server an editor starts, not published
 modules/examples    runnable demonstrations, not published
-modules/lean        a proof written as a Lean 4 file for Lean to check, not published
+modules/lean        a proof in Lean's export format for two kernels to check, not published
 docs/notation.md       every symbol, the prerequisites, and where to look things up
 docs/architecture.md   the correctness argument, and where a change is dangerous
 docs/examples.md       what has been proved, and how far the asked-for areas are

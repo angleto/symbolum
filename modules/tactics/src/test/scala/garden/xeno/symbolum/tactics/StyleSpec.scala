@@ -314,6 +314,14 @@ class StyleSpec extends AnyFlatSpec with Matchers {
         "at once and the atomic's own `updateAndGet` answers the wrong question here: it makes " +
         "the write safe by RE-APPLYING the command to a state its writer never read, which is " +
         "the reordering that file records rather than a defence against it"),
+    "Export.scala" ->
+      ("the tables of one body being written into Lean's export format, from a name, a level or an " +
+        "expression to the index the file gave it, plus each step's sequent and each constant's " +
+        "definitional height. The format refers to everything by index and nanoda refuses a record " +
+        "written twice under two indices, so a name or an expression met again has to be found " +
+        "rather than rewritten: on 2026-12-02 `RAT_LE_PAIRS` was 332 610 expression records for " +
+        "30 407 theorems. They live as long as one `Body`, which is one call of `Prepared.body`, " +
+        "start from what the head's export already holds, and never leave it"),
     "Server.scala" ->
       ("one `AtomicReference` holding the language server's client, the text of each open document " +
         "and its report, which is the whole state of a process an editor keeps for a session. The " +

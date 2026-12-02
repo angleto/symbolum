@@ -3,31 +3,48 @@ package garden.xeno.symbolum.lean
 import garden.xeno.symbolum.checker.{Claim, Expr, Node, Parse, Step, Ty}
 
 import scala.annotation.tailrec
+import scala.collection.mutable
 import scala.util.control.NoStackTrace
 
 /**
- * A Symbolum proof, written as a Lean 4 file that Lean checks on its own.
+ * A Symbolum proof, written for Lean's kernel to check.
  *
  * What it reads is the text `Proof.write` puts down, through `Parse`, which is the route that
- * shares no type with the kernel: the same input the second checker reads. What it writes is a
- * file that needs Lean's core library and nothing else, so `lean file.lean` is the whole of
- * checking it. `docs/adr/0081` is the decision, and the prelude next to this file is the fixed part
- * of every output.
+ * shares no type with the kernel: the same input the second checker reads. What it writes is in two
+ * parts, and `docs/adr/0081` is the decision behind both.
+ *
+ * == The head, in Lean's own language ==
+ *
+ * The prelude next to this file, the connectives the axioms are written with, a bridge for each of
+ * them, and each axiom the proof spends, **proved**: the bridges rewrite Symbolum's connectives into
+ * Lean's, and the prelude proves what is left. It is a few hundred lines, the same for every proof
+ * of one chain, and Lean elaborates it like any source file. It holds no `axiom`, so a connective
+ * translated wrongly makes a bridge or an axiom fail to prove rather than be believed.
+ *
+ * == The body, in Lean's export format ==
+ *
+ * Everything else: each defined constant, each defined type, and every step of the proof as a
+ * theorem whose type is that step's sequent, written as records of the NDJSON format `lean4export`
+ * produces and `leanchecker --from-export` and `nanoda_bin` read. They reach a kernel without
+ * passing through a parser or an elaborator, which is the reason for the format: on `NUM_LT_TOTAL`,
+ * 8 048 steps, the same steps written as Lean source took Lean 134 s, of which its kernel spent
+ * 5.7 s, and the body takes Lean's kernel 2.8 s and nanoda's 0.9 s. A library of four million steps
+ * is a day of elaboration and minutes of checking.
+ *
+ * What the elaborator did for the source, the writer does here. Every implicit argument is passed,
+ * every `Nonempty` instance is built from the prelude's three and from the instance each type
+ * variable arrives with, and every argument is in the position the callee's own telescope puts it,
+ * which the writer knows because it wrote that telescope.
  *
  * == The encoding ==
  *
- * Shallow. A type is a Lean type, `bool` is `Prop`, and every step of the proof is a Lean theorem
- * whose statement is that step's sequent: its type variables, then its free variables, then its
- * hypotheses as parameters, and its conclusion as the type. A step proves its statement by applying
- * the theorems of its premises, with every argument passed by name, so the order Lean happens to
- * give the parameters is nowhere in the call. Each statement is written out rather than inferred,
- * which is what makes the output a second checker rather than a transcript: Lean confirms that
- * every intermediate sequent is the one Symbolum claims, not only the last.
- *
- * The ten rules map onto five lemmas of Lean's core and two of its terms: `rfl` for reflexivity, for
- * beta and for a definition, `Eq.trans`, `congr`, `funext` for abstraction, `Eq.mp`, and `propext`
- * over an `Iff` for the antisymmetry rule. Instantiation of a term or a type variable is
- * application, which in Lean is substitution in the same capture-free sense.
+ * Shallow. A type is a Lean type, `bool` is `Prop`, a function type is an arrow, `ind` is `Nat`, a
+ * type variable is a binder of type `Type` followed by its `Nonempty`. Equality is `Eq` and `select`
+ * is `Classical.epsilon`. A step's theorem binds its type variables, then its free variables, then
+ * its hypotheses, and states its conclusion. The ten rules become `rfl` for reflexivity, beta and a
+ * definition, `Eq.trans`, `congr`, `funext` for abstraction, `Eq.mp`, `propext` of `Iff.intro` for
+ * the antisymmetry rule, and application for both instantiations. Every universe is 0 or 1, because
+ * every type here is a `Type` or `Prop`.
  *
  * == What it refuses, and why refusing is the point ==
  *
@@ -36,16 +53,10 @@ import scala.util.control.NoStackTrace
  * type operator other than `bool`, `fun`, `ind` and those the proof itself defines, an axiom not
  * among the ones the caller vouches for, two constants sharing a name with different definitions,
  * and a constant or type whose definition the proof does not carry.
- *
- * The axioms are not translated as axioms. Each is PROVED in Lean, from the prelude's native
- * statements and the bridge lemmas below, which rewrite the connectives Symbolum defines into
- * Lean's. If a connective were translated wrongly the bridge would fail to prove, and Lean would
- * say so; an axiom asserted instead would have been believed, and a false one would make every
- * exported theorem vacuous.
  */
 object Export {
 
-  /** The fixed part of every file, read from the resource next to this class. */
+  /** The fixed part of every head, read from the resource next to this class. */
   lazy val Prelude: String = {
     val stream = Option(getClass.getResourceAsStream("Prelude.lean"))
       .getOrElse(throw new IllegalStateException("Prelude.lean is not on the classpath"))
@@ -137,17 +148,147 @@ object Export {
     "all_goals first | exact SymP.select_ax _ | exact SymP.eta_ax _ _ | exact SymP.infinity_ax | exact fun _ => trivial"
 
   /**
-   * The proof `proof` as a Lean file, or why it cannot be one.
+   * The constants of Lean's own library the body refers to, which the head's export has to carry.
+   * A constant the body uses and this list lacks is one neither checker can find, and both refuse.
+   */
+  private val CoreConstants: Vector[String] = Vector(
+    "Eq", "rfl", "Eq.trans", "congr", "Eq.mp", "funext", "propext", "Iff.intro", "Classical.ofNonempty",
+    "Classical.choice", "Nonempty", "Nonempty.intro", "Subtype", "Subtype.mk", "Subtype.val", "Nat"
+  )
+
+  /** The constants of the prelude the body refers to. */
+  private val PreludeConstants: Vector[String] =
+    Vector("SymP.select", "SymP.tyAbs", "SymP.tyAbs_rep", "SymP.tyChar", "SymP.neProp", "SymP.neNat", "SymP.neFun")
+
+  /** An expression of Lean's kernel as the export format writes it: children by index. */
+  private[lean] enum Lx {
+    case BVar(index: Int)
+    case Sort(level: Int)
+    case Const(name: Int, levels: List[Int])
+    case App(fn: Int, argument: Int)
+    case Lam(name: Int, binder: Int, body: Int, info: String)
+    case Pi(name: Int, binder: Int, body: Int, info: String)
+  }
+
+  /**
+   * What the head's export already holds, which the body continues rather than repeats.
+   *
+   * Two constraints decide this, one from each checker. The format refuses an index bound twice,
+   * so the body's numbering starts past the head's. And nanoda refuses a name, a level or an
+   * expression written twice under two indices, which `leanexport` never does, so the body reuses
+   * the head's index for anything the head already wrote: on the first run without this, nanoda
+   * refused the level `1` the body had written again.
+   */
+  final class Seed private[lean] (
+    val names: Map[(Int, String), Int],
+    val nextName: Int,
+    val levelOne: Option[Int],
+    val nextLevel: Int,
+    val expressions: Map[Lx, Int],
+    val nextExpression: Int
+  )
+
+  object Seed {
+
+    /** Nothing written yet: a body that is the whole file. */
+    val Empty: Seed = new Seed(Map.empty, 1, None, 1, Map.empty, 0)
+
+    /** The head's export, read record by record, or the first record it could not read. */
+    def read(lines: Iterator[String]): Either[String, Seed] = {
+      import Json.Value.*
+      final case class Acc(
+        names: Map[(Int, String), Int] = Map.empty,
+        nextName: Int = 1,
+        levelOne: Option[Int] = None,
+        nextLevel: Int = 1,
+        expressions: Map[Lx, Int] = Map.empty,
+        nextExpression: Int = 0
+      )
+      def int(v: Option[Json.Value]): Option[Int] = v.collect { case Num(n) => n.toInt }
+      def expression(fields: Map[String, Json.Value]): Option[Lx] = {
+        def binder(o: Json.Value, make: (Int, Int, Int, String) => Lx): Option[Lx] = o match {
+          case Obj(b) =>
+            for {
+              n <- int(b.get("name")); t <- int(b.get("type")); body <- int(b.get("body"))
+              info <- b.get("binderInfo").collect { case Str(i) => i }
+            } yield make(n, t, body, info)
+          case _ => None
+        }
+        fields.collectFirst {
+          case ("bvar", Num(i)) => Some(Lx.BVar(i.toInt))
+          case ("sort", Num(l)) => Some(Lx.Sort(l.toInt))
+          case ("const", Obj(c)) =>
+            for {
+              n <- int(c.get("name"))
+              us <- c.get("us").collect { case Arr(items) => items.collect { case Num(u) => u.toInt }.toList }
+            } yield Lx.Const(n, us)
+          case ("app", Obj(a)) => for { f <- int(a.get("fn")); x <- int(a.get("arg")) } yield Lx.App(f, x)
+          case ("lam", o) => binder(o, Lx.Lam.apply)
+          case ("forallE", o) => binder(o, Lx.Pi.apply)
+        }.flatten
+      }
+      lines.zipWithIndex.foldLeft[Either[String, Acc]](Right(Acc())) { case (so, (line, number)) =>
+        so.flatMap { acc =>
+          Json.parse(line).left.map(why => s"line ${number + 1} of the head's export: $why").map {
+            case Obj(fields) =>
+              (int(fields.get("in")), int(fields.get("il")), int(fields.get("ie"))) match {
+                case (Some(id), _, _) =>
+                  val str = fields.get("str").collect { case Obj(f) => (int(f.get("pre")), f.get("str")) }
+                  val names = str match {
+                    case Some((Some(pre), Some(Str(part)))) => acc.names.updated((pre, part), id)
+                    case _ => acc.names
+                  }
+                  acc.copy(names = names, nextName = acc.nextName max (id + 1))
+                case (_, Some(id), _) =>
+                  val one = if (int(fields.get("succ")).contains(0)) Some(id) else acc.levelOne
+                  acc.copy(levelOne = one, nextLevel = acc.nextLevel max (id + 1))
+                case (_, _, Some(id)) =>
+                  val known = expression(fields).fold(acc.expressions)(n => acc.expressions.updated(n, id))
+                  acc.copy(expressions = known, nextExpression = acc.nextExpression max (id + 1))
+                case _ => acc
+              }
+            case _ => acc
+          }
+        }
+      }.map(a => new Seed(a.names, a.nextName, a.levelOne, a.nextLevel, a.expressions, a.nextExpression))
+    }
+  }
+
+  /**
+   * A proof made ready for Lean: the head as source, the names its export has to include, and the
+   * body, which is written once the head's export says where its numbering starts.
+   */
+  final class Prepared private[Export] (
+    val head: String,
+    val exported: Vector[String],
+    val root: String,
+    writer: Writer
+  ) {
+
+    /** The Lean name the last step is published under. */
+    def rootName: String = writer.rootName
+
+    /** The body, appended to `out`, or why it cannot be written. A refusal leaves `out` partial. */
+    def body(seed: Seed, out: java.io.Writer): Either[String, Unit] =
+      try Right(writer.writeBody(seed, out))
+      catch { case refused: Refused => Left(refused.getMessage) }
+  }
+
+  /**
+   * The proof `proof`, ready for Lean, or why it cannot be.
    *
    * `axioms` is every proposition the caller vouches for as an axiom of the theory the proof was
    * built in; an axiom step asserting anything else is refused rather than translated, since this
-   * file has no way of proving it and asserting it is what the design forbids.
+   * file has no way of proving it and asserting it is what the design forbids. `root` is the name
+   * the last step is published under, as `Symbolum.<root>`.
    */
-  def text(proof: Parse.Proof, axioms: Set[Expr], title: String): Either[String, String] =
-    try Right(new Writer(proof, axioms, title).write())
-    catch { case refused: Refused => Left(refused.getMessage) }
+  def prepare(proof: Parse.Proof, axioms: Set[Expr], root: String): Either[String, Prepared] =
+    try {
+      val writer = new Writer(proof, axioms, root)
+      Right(new Prepared(writer.head(), writer.exported, root, writer))
+    } catch { case refused: Refused => Left(refused.getMessage) }
 
-  /** A refusal, thrown inside the writer and caught at its one entry point. */
+  /** A refusal, thrown inside the writer and caught at its entry points. */
   private final class Refused(reason: String) extends Exception(reason) with NoStackTrace
 
   private def refuse(reason: String): Nothing = throw new Refused(reason)
@@ -170,12 +311,27 @@ object Export {
     case BridgeItem
   }
 
-  private final class Writer(proof: Parse.Proof, vouched: Set[Expr], title: String) {
+  /** A string as a JSON string literal. */
+  private def json(raw: String): String =
+    raw.map {
+      case '"' => "\\\""
+      case '\\' => "\\\\"
+      case '\n' => "\\n"
+      case '\r' => "\\r"
+      case '\t' => "\\t"
+      case c if c < ' ' => f"\\u${c.toInt}%04x"
+      case c => c.toString
+    }.mkString("\"", "", "\"")
+
+  private final class Writer(proof: Parse.Proof, vouched: Set[Expr], root: String) {
     import Item.*
 
     private val nodes: Vector[Node] = proof.nodes
+    if (nodes.isEmpty) refuse("the proof has no steps")
 
-    // ------------------------------------------------------------------ names
+    val rootName: String = s"Symbolum.$root"
+
+    // ------------------------------------------------------------------ names in the head's source
 
     private def quoted(raw: String): String = {
       if (raw.contains('«') || raw.contains('»'))
@@ -184,34 +340,8 @@ object Export {
     }
 
     private def constantName(name: String): String = s"Sym.${quoted(name)}"
-    private def typeName(name: String): String = s"SymT.${quoted(name)}"
-    private def stepName(index: Int): String = s"SymS.«$index»"
     private def typeVariable(name: String): String = quoted(s"ty#$name")
     private def boundName(depth: Int): String = s"«b#$depth»"
-
-    // Every free variable and every hypothesis the proof mentions, numbered densely in the order
-    // the record first mentions it. Numbered up front rather than on first use, so that a name is a
-    // property of the proof and not of the order the declarations happen to be written in.
-    private def numbered[A](all: Vector[A]): Map[A, Int] = all.distinct.zipWithIndex.toMap
-
-    private lazy val frees: Map[Expr.Free, Int] =
-      numbered(nodes.flatMap(node => (claimTerms(node.claim) ++ ownTerms(node.step)).flatMap(Expr.freeVariables)))
-
-    private lazy val hypotheses: Map[Expr, Int] =
-      numbered(nodes.flatMap { node =>
-        val own = node.step match {
-          case Step.Assumption(proposition) => Vector(proposition)
-          case Step.Antisymmetry => Expr.sidesOf(node.claim.conclusion).toVector.flatMap((p, q) => Vector(p, q))
-          case _ => Vector.empty
-        }
-        node.claim.hypotheses ++ own
-      })
-
-    private def freeName(free: Expr.Free): String =
-      quoted(s"${free.name}#${frees.getOrElse(free, refuse(s"`${free.name}` is a variable the proof does not mention"))}")
-
-    private def hypothesisName(proposition: Expr): String =
-      s"«h#${hypotheses.getOrElse(proposition, refuse("a hypothesis is used that the proof does not mention"))}»"
 
     // ------------------------------------------------------------------ what the proof holds
 
@@ -281,30 +411,32 @@ object Export {
       name -> kind
     }
 
+    private val axioms: Vector[Expr] = nodes.collect { case Node(_, Step.Axiom(p), _) => p }.distinct
+    axioms.foreach { p =>
+      if (!vouched.contains(p))
+        refuse("the proof rests on an axiom the caller does not vouch for, and an axiom is proved here or refused")
+    }
+    private val axiomIndex: Map[Expr, Int] = axioms.zipWithIndex.toMap
+
     // ------------------------------------------------------------------ types
 
     private def sortedVariables(ty: Ty): List[String] = Ty.variables(ty).toList.sorted
 
-    private def typeParameters(variables: List[String]): String =
-      variables.map(v => s" (${typeVariable(v)} : Type) [Nonempty ${typeVariable(v)}]").mkString
-
     private def typeOf(expression: Expr): Ty =
       Expr.typeOf(expression).getOrElse(refuse("a term in the proof is not well typed"))
-
-    private def ty(t: Ty): String = t match {
-      case Ty.Variable(name) => typeVariable(name)
-      case Ty.Operator("bool", Nil) => "Prop"
-      case Ty.Operator("fun", List(domain, codomain)) => s"(${ty(domain)} → ${ty(codomain)})"
-      case Ty.Operator(Individuals, Nil) => "Nat"
-      case Ty.Operator(name, arguments) if typeDefs.contains(name) =>
-        if (arguments.isEmpty) typeName(name) else s"(${typeName(name)}${arguments.map(a => " " + ty(a)).mkString})"
-      case Ty.Operator(name, _) =>
-        refuse(s"the type `$name` is used and the proof does not define it")
-    }
 
     private def operators(t: Ty): Set[String] = t match {
       case Ty.Variable(_) => Set.empty
       case Ty.Operator(name, arguments) => arguments.foldLeft(Set(name))(_ ++ operators(_))
+    }
+
+    /** That every type operator in `t` is one the translation gives a meaning to. */
+    private def known(t: Ty): Unit = t match {
+      case Ty.Variable(_) => ()
+      case Ty.Operator("bool", Nil) | Ty.Operator(Individuals, Nil) => ()
+      case Ty.Operator("fun", List(domain, codomain)) => known(domain); known(codomain)
+      case Ty.Operator(name, arguments) if typeDefs.contains(name) => arguments.foreach(known)
+      case Ty.Operator(name, _) => refuse(s"the type `$name` is used and the proof does not define it")
     }
 
     private def matchType(generic: Ty, instance: Ty, so: Map[String, Ty]): Map[String, Ty] =
@@ -334,45 +466,18 @@ object Export {
         case Some((domain, codomain)) if codomain == Ty.Bool => domain
         case _ => refuse(s"the predicate defining `$owner` is not a predicate")
       }
-      val parameters = Expr.typeVariables(definition.predicate).toList.sorted
-      (domain, Ty.Operator(owner, parameters.map(Ty.Variable.apply)))
+      (domain, Ty.Operator(owner, parameters(definition).map(Ty.Variable.apply)))
     }
 
-    // ------------------------------------------------------------------ terms
+    private def parameters(definition: TypeDef): List[String] =
+      Expr.typeVariables(definition.predicate).toList.sorted
 
-    private def term(expression: Expr, depth: Int, free: Expr.Free => String): String = expression match {
-      case Expr.Bound(index) =>
-        if (index >= depth) refuse("a term in the proof has a dangling bound variable")
-        boundName(depth - 1 - index)
-      case variable: Expr.Free => free(variable)
-      case Expr.Constant(name, instanceType, _) => constant(name, instanceType)
-      case Expr.Apply(fn, argument) => s"(${term(fn, depth, free)} ${term(argument, depth, free)})"
-      case Expr.Lambda(binder, body) =>
-        s"(fun (${boundName(depth)} : ${ty(binder)}) => ${term(body, depth + 1, free)})"
+    /** The type variables a constant is instantiated at, in the order its declaration binds them. */
+    private def instantiation(name: String, instanceType: Ty): List[Ty] = {
+      val generic = genericType(name)
+      val assignment = matchType(generic, instanceType, Map.empty)
+      sortedVariables(generic).map(assignment)
     }
-
-    private def constant(name: String, instanceType: Ty): String = kinds(name) match {
-      case Kind.Primitive if name == Equality =>
-        Ty.destFun(instanceType) match {
-          case Some((domain, _)) => s"(@Eq ${ty(domain)})"
-          case None => refuse("`=` is used at a type that is not a function type")
-        }
-      case Kind.Primitive =>
-        Ty.destFun(instanceType).flatMap((predicate, _) => Ty.destFun(predicate)) match {
-          case Some((domain, _)) => s"(SymP.select ${ty(domain)})"
-          case None => refuse("`select` is used at a type that is not `(a -> bool) -> a`")
-        }
-      case _ =>
-        val generic = genericType(name)
-        val assignment = matchType(generic, instanceType, Map.empty)
-        val arguments = sortedVariables(generic).map(v => " " + ty(assignment(v))).mkString
-        if (arguments.isEmpty) constantName(name) else s"(${constantName(name)}$arguments)"
-    }
-
-    private def closedTerm(expression: Expr): String =
-      term(expression, 0, variable => refuse(s"`${variable.name}` is free in a definition"))
-
-    private def contextTerm(expression: Expr): String = term(expression, 0, freeName)
 
     // ------------------------------------------------------------------ dependencies
 
@@ -414,11 +519,11 @@ object Export {
         val definition = typeDefs(name)
         StepItem(definition.witness) +: mentioned(definition.predicate)
       case BridgeItem =>
-        Bridges.map(_._1).filter(kinds.contains).map(ConstItem.apply)
+        Bridges.map(_._1).filter(kinds.contains).map(ConstItem.apply) ++ axioms.flatMap(mentioned)
     }
 
-    /** Every item the result needs, each after what it needs. Iterative: a proof is deep. */
-    private def order(root: Item): Vector[Item] = {
+    /** Every item `roots` need, each after what it needs. Iterative: a proof is deep. */
+    private def order(roots: List[Item]): Vector[Item] = {
       // The flag says which visit this is, as in `Proof.topological`: `false` pushes what the item
       // needs ahead of a second entry for it, `true` is that entry and emits it. `open` holds what
       // is between its two visits, and meeting one of those again is a cycle.
@@ -437,219 +542,591 @@ object Export {
               step(needed ++ ((item, true) :: rest), done, open + item, out)
             }
         }
-      step(List((root, false)), Set.empty, Set.empty, Vector.empty)
+      step(roots.map((_, false)), Set.empty, Set.empty, Vector.empty)
     }
 
-    // ------------------------------------------------------------------ declarations
-
-    private def declaration(item: Item): String = item match {
-      case ConstItem(name) =>
-        kinds(name) match {
-          case Kind.Defined(body) =>
-            val generic = typeOf(body)
-            if (!Expr.typeVariables(body).subsetOf(Ty.variables(generic)))
-              refuse(s"the definition of `$name` mentions a type variable its type does not")
-            if (Expr.freeVariables(body).nonEmpty || !Expr.isClosed(body))
-              refuse(s"the definition of `$name` is not closed")
-            s"noncomputable def ${constantName(name)}${typeParameters(sortedVariables(generic))} : ${ty(generic)} :=\n  ${closedTerm(body)}"
-          case _ => ""
+    private val items: Vector[Item] = order(List(StepItem(proof.theorem)))
+    // Every term a step carries has a type the translation knows, which is checked here rather
+    // than met halfway through writing the body. A dangling index is named before typing, since
+    // typing would only say the term is ill-typed.
+    items.foreach {
+      case StepItem(index) =>
+        (claimTerms(nodes(index).claim) ++ ownTerms(nodes(index).step)).foreach { e =>
+          if (!Expr.isClosed(e)) refuse("a term in the proof has a dangling bound variable")
+          known(typeOf(e))
         }
-
-      case TypeItem(name) => typeDeclaration(name, typeDefs(name))
-
-      case BridgeItem =>
-        Bridges.filter((name, _) => kinds.contains(name)).map(_._2).mkString("\n\n")
-
-      case StepItem(index) => stepDeclaration(index)
+      case _ => ()
     }
-
-    private def typeDeclaration(name: String, definition: TypeDef): String = {
-      val (domain, abstractType) = representation(name, definition)
-      val parameters = Expr.typeVariables(definition.predicate).toList.sorted
-      val binders = typeParameters(parameters)
-      val applied = ty(abstractType)
-      val predicate = closedTerm(definition.predicate)
-      val witness = nodes(definition.witness).claim
-      if (witness.hypotheses.nonEmpty) refuse(s"the witness of `$name` holds under an assumption")
-      val witnessCall = call(
-        definition.witness,
-        types = variable => if (parameters.contains(variable)) Some(typeVariable(variable)) else None,
-        free = _ => None,
-        hypothesis = _ => None
-      )
-      val default = s"(Classical.choice (inferInstanceAs (Nonempty $applied)))"
-      Vector(
-        s"abbrev ${typeName(name)}$binders : Type := Subtype $predicate",
-        s"noncomputable instance$binders : Nonempty $applied := ⟨⟨_, $witnessCall⟩⟩",
-        s"noncomputable def ${constantName(definition.absName)}$binders : ${ty(domain)} → $applied :=\n  SymP.tyAbs $predicate $default",
-        s"noncomputable def ${constantName(definition.repName)}$binders : $applied → ${ty(domain)} :=\n  Subtype.val"
-      ).mkString("\n\n")
-    }
-
-    /** A sequent's parts, in the order its Lean theorem takes them. */
-    private final case class Sequent(types: List[String], frees: Vector[Expr.Free], hypotheses: Vector[Expr])
-
-    private def sequentOf(claim: Claim): Sequent = {
-      val all = claimTerms(claim)
-      val types = all.flatMap(Expr.typeVariables).toSet.toList.sorted
-      val variables = all.flatMap(Expr.freeVariables).distinct
-      val hyps = claim.hypotheses.distinct
-      Sequent(types, variables.sortBy(frees), hyps.sortBy(hypotheses))
-    }
-
-    private lazy val sequents: Vector[Sequent] = nodes.map(node => sequentOf(node.claim))
-    private def sequent(index: Int): Sequent = sequents(index)
 
     /**
-     * A premise applied to its arguments, every one by name.
-     *
-     * A type variable the premise has and the caller does not assign is `Prop`, and a free variable
-     * the same is `Classical.ofNonempty`: what a rule eliminates, like the middle term of a
-     * transitivity, can be anything, and a premise holds at every instance. A hypothesis the caller
-     * cannot supply is a defect of the record rather than something to default, and is refused.
+     * What the head declares: the bridges' connectives and every constant an axiom mentions, with
+     * what those need. An axiom about a defined type would need the type, whose witness is a step,
+     * and steps are the body's, so that is refused rather than split across the two.
      */
-    private def call(
-      index: Int,
-      types: String => Option[String],
-      free: Expr.Free => Option[String],
-      hypothesis: Expr => Option[String]
-    ): String = {
-      val premise = sequent(index)
-      val typeArguments = premise.types.map(v => s" (${typeVariable(v)} := ${types(v).getOrElse("Prop")})")
-      val freeArguments = premise.frees.map(v => s" (${freeName(v)} := ${free(v).getOrElse("(Classical.ofNonempty)")})")
-      val hypothesisArguments = premise.hypotheses.map { h =>
-        val supplied = hypothesis(h).getOrElse(
-          refuse(s"step $index is used where one of its hypotheses is not available")
-        )
-        s" (${hypothesisName(h)} := $supplied)"
-      }
-      s"(${stepName(index)}${typeArguments.mkString}${freeArguments.mkString}${hypothesisArguments.mkString})"
-    }
-
-    /** The premise called with the conclusion's own names for everything they share. */
-    private def same(index: Int, at: Sequent, extraFrees: Set[Expr.Free] = Set.empty, extraHyps: Set[Expr] = Set.empty): String =
-      call(
-        index,
-        types = v => Option.when(at.types.contains(v))(typeVariable(v)),
-        free = v => Option.when(at.frees.contains(v) || extraFrees.contains(v))(freeName(v)),
-        hypothesis = h => Option.when(at.hypotheses.contains(h) || extraHyps.contains(h))(hypothesisName(h))
-      )
-
-    private def sides(index: Int): (Expr, Expr) =
-      Expr.sidesOf(nodes(index).claim.conclusion).getOrElse(refuse(s"step $index is not an equation"))
-
-    private def application(index: Int, expression: Expr): (Expr, Expr) = expression match {
-      case Expr.Apply(fn, argument) => (fn, argument)
-      case _ => refuse(s"step $index is a congruence whose side is not an application")
-    }
-
-    private def stepDeclaration(index: Int): String = {
-      val node = nodes(index)
-      val here = sequent(index)
-      val binders =
-        typeParameters(here.types) +
-          here.frees.map(v => s" (${freeName(v)} : ${ty(v.ty)})").mkString +
-          here.hypotheses.map(h => s" (${hypothesisName(h)} : ${contextTerm(h)})").mkString
-      val statement = contextTerm(node.claim.conclusion)
-      val premises = node.premises
-
-      val body = node.step match {
-        case Step.Reflexivity(_) | Step.BetaStep(_) | Step.Definition(_, _) => "rfl"
-
-        case Step.Assumption(proposition) => hypothesisName(proposition)
-
-        // The three below name their implicit arguments, from this step's own conclusion. Left to
-        // unification, Lean meets the statement after beta-reducing it, so a conclusion
-        // `f a = g b` whose `g b` is a redex is split at the wrong application and the step fails
-        // although it is right. The middle of a transitivity and the antecedent of an
-        // elimination are the exception: they may mention what this step does not bind, and the
-        // premise's own type fixes them.
-        case Step.Transitivity =>
-          val (left, right) = sides(index)
-          s"@Eq.trans ${ty(typeOf(left))} ${contextTerm(left)} _ ${contextTerm(right)} ${same(premises(0), here)} ${same(premises(1), here)}"
-        case Step.Congruence =>
-          val (left, right) = sides(index)
-          val (f, a) = application(index, left)
-          val (g, b) = application(index, right)
-          s"@congr ${ty(typeOf(a))} ${ty(typeOf(left))} ${contextTerm(f)} ${contextTerm(g)} ${contextTerm(a)} ${contextTerm(b)} ${same(premises(0), here)} ${same(premises(1), here)}"
-        case Step.EqualityElimination =>
-          s"@Eq.mp _ ${statement} ${same(premises(0), here)} ${same(premises(1), here)}"
-        case Step.Citation(_) => same(premises(0), here)
-
-        case Step.Abstraction(variable) =>
-          s"funext (fun (${freeName(variable)} : ${ty(variable.ty)}) => ${same(premises(0), here, extraFrees = Set(variable))})"
-
-        case Step.Antisymmetry =>
-          val (p, q) = Expr.sidesOf(node.claim.conclusion).getOrElse(refuse(s"step $index is not an equation"))
-          val forwards = same(premises(1), here, extraHyps = Set(p))
-          val backwards = same(premises(0), here, extraHyps = Set(q))
-          s"propext (Iff.intro (fun (${hypothesisName(p)} : ${contextTerm(p)}) => $forwards) (fun (${hypothesisName(q)} : ${contextTerm(q)}) => $backwards))"
-
-        case Step.Instantiation(substitution) =>
-          call(
-            premises(0),
-            types = v => Option.when(here.types.contains(v))(typeVariable(v)),
-            free = v =>
-              substitution.get(v).map(contextTerm).orElse(Option.when(here.frees.contains(v))(freeName(v))),
-            hypothesis = h => {
-              val image = Expr.substitute(substitution, h)
-              Option.when(here.hypotheses.contains(image))(hypothesisName(image))
+    private val headDefinitions: Vector[(String, Expr)] =
+      if (!items.contains(BridgeItem)) Vector.empty
+      else
+        order(List(BridgeItem)).filter(_ != BridgeItem).map {
+          case ConstItem(name) =>
+            kinds(name) match {
+              case Kind.Defined(body) => name -> body
+              case _ => refuse(s"an axiom or a connective needs `$name`, which the head cannot declare")
             }
-          )
+          case other => refuse(s"an axiom or a connective needs $other, which the head cannot declare")
+        }
 
-        case Step.TypeInstantiation(substitution) =>
-          call(
-            premises(0),
-            types = v => Some(ty(substitution.getOrElse(v, Ty.Variable(v)))),
-            free = v => {
-              val image = Expr.Free(v.name, Ty.substitute(substitution, v.ty))
-              Option.when(here.frees.contains(image))(freeName(image))
-            },
-            hypothesis = h => {
-              val image = Expr.substituteTypes(substitution, h)
-              Option.when(here.hypotheses.contains(image))(hypothesisName(image))
-            }
-          )
+    private val headConstants: Set[String] = headDefinitions.map(_._1).toSet
 
-        case Step.Axiom(proposition) =>
-          if (!vouched.contains(proposition))
-            refuse("the proof rests on an axiom the caller does not vouch for, and an axiom is proved here or refused")
-          val bridges = Bridges.map(_._1).filter(kinds.contains).map(BridgeNames)
-          s"by\n  try simp only [${bridges.mkString(", ")}]\n  $AxiomTactic"
+    // ------------------------------------------------------------------ the head, as source
 
-        case Step.TypeDefinition(name, _, _, half) =>
-          val definition = typeDefs(name)
-          val (_, abstractType) = representation(name, definition)
-          val default = s"(Classical.choice (inferInstanceAs (Nonempty ${ty(abstractType)})))"
-          val predicate = closedTerm(definition.predicate)
-          val variable = here.frees.headOption.getOrElse(refuse(s"step $index has no variable to state the bijection at"))
-          half match {
-            case Step.Half.AbstractionOfRepresentation =>
-              s"SymP.tyAbs_rep $predicate $default ${freeName(variable)}"
-            case Step.Half.Characterisation =>
-              s"SymP.tyChar $predicate $default ${freeName(variable)}"
-          }
-      }
-
-      s"theorem ${stepName(index)}$binders :\n    $statement :=\n  $body"
+    private def ty(t: Ty): String = t match {
+      case Ty.Variable(name) => typeVariable(name)
+      case Ty.Operator("bool", Nil) => "Prop"
+      case Ty.Operator("fun", List(domain, codomain)) => s"(${ty(domain)} → ${ty(codomain)})"
+      case Ty.Operator(Individuals, Nil) => "Nat"
+      case Ty.Operator(name, _) => refuse(s"the head cannot write the type `$name`")
     }
 
-    def write(): String = {
-      if (nodes.isEmpty) refuse("the proof has no steps")
-      val items = order(StepItem(proof.theorem))
-      val declarations = items.map(declaration).filter(_.nonEmpty)
+    private def typeParameters(variables: List[String]): String =
+      variables.map(v => s" (${typeVariable(v)} : Type) [Nonempty ${typeVariable(v)}]").mkString
+
+    private def closedTerm(expression: Expr, depth: Int = 0): String = expression match {
+      case Expr.Bound(index) =>
+        if (index >= depth) refuse("a term in the proof has a dangling bound variable")
+        boundName(depth - 1 - index)
+      case variable: Expr.Free => refuse(s"`${variable.name}` is free in an axiom or a definition the head writes")
+      case Expr.Constant(name, instanceType, _) =>
+        kinds(name) match {
+          case Kind.Primitive if name == Equality =>
+            Ty.destFun(instanceType) match {
+              case Some((domain, _)) => s"(@Eq ${ty(domain)})"
+              case None => refuse("`=` is used at a type that is not a function type")
+            }
+          case Kind.Primitive =>
+            Ty.destFun(instanceType).flatMap((predicate, _) => Ty.destFun(predicate)) match {
+              case Some((domain, _)) => s"(SymP.select ${ty(domain)})"
+              case None => refuse("`select` is used at a type that is not `(a -> bool) -> a`")
+            }
+          case _ =>
+            val arguments = instantiation(name, instanceType).map(a => " " + ty(a)).mkString
+            if (arguments.isEmpty) constantName(name) else s"(${constantName(name)}$arguments)"
+        }
+      case Expr.Apply(fn, argument) => s"(${closedTerm(fn, depth)} ${closedTerm(argument, depth)})"
+      case Expr.Lambda(binder, body) =>
+        s"(fun (${boundName(depth)} : ${ty(binder)}) => ${closedTerm(body, depth + 1)})"
+    }
+
+    private def definitionChecks(name: String, body: Expr): Ty = {
+      val generic = typeOf(body)
+      if (!Expr.typeVariables(body).subsetOf(Ty.variables(generic)))
+        refuse(s"the definition of `$name` mentions a type variable its type does not")
+      if (Expr.freeVariables(body).nonEmpty || !Expr.isClosed(body))
+        refuse(s"the definition of `$name` is not closed")
+      generic
+    }
+
+    def head(): String = {
+      val definitions = headDefinitions.map { (name, body) =>
+        val generic = definitionChecks(name, body)
+        s"noncomputable def ${constantName(name)}${typeParameters(sortedVariables(generic))} : ${ty(generic)} :=\n  ${closedTerm(body)}"
+      }
+      val bridges = if (!items.contains(BridgeItem)) Vector.empty else Bridges.filter((name, _) => kinds.contains(name)).map(_._2)
+      val usedBridges = Bridges.map(_._1).filter(kinds.contains).map(BridgeNames)
+      val axiomTheorems = axioms.map { p =>
+        s"theorem SymA.«${axiomIndex(p)}»${typeParameters(Expr.typeVariables(p).toList.sorted)} :\n    ${closedTerm(p)} := by\n" +
+          s"  try simp only [${usedBridges.mkString(", ")}]\n  $AxiomTactic"
+      }
       val header =
-        s"""-- $title
+        s"""-- $root
            |-- Written by garden.xeno.symbolum.lean.Export from Symbolum's proof record. Do not edit:
-           |-- regenerate it. `lean` on this file is the whole of checking it.
+           |-- regenerate it. The proof's steps are not here: they are in the export file written
+           |-- after this one is compiled, which `leanchecker --from-export` and `nanoda_bin` check.
            |
-           |-- A step binds every variable of its sequent and every bridge names every connective, so
-           |-- an unused binder or simp lemma is the shape of the record rather than a slip.
-           |set_option linter.unusedVariables false
+           |-- Every bridge names every connective, so an unused simp lemma is the shape of the head
+           |-- rather than a slip.
            |set_option linter.unusedSimpArgs false
            |""".stripMargin
-      val footer = s"#print axioms ${stepName(proof.theorem)}"
-      (Vector(header, Prelude) ++ declarations :+ footer).mkString("\n\n") + "\n"
+      (Vector(header, Prelude) ++ definitions ++ bridges ++ axiomTheorems).mkString("\n\n") + "\n"
+    }
+
+    /** The names the head's export has to carry: what the body refers to, and the body only. */
+    val exported: Vector[String] =
+      // Quoted as Lean writes a name: `leanexport` reads `Sym./\` as no constant at all, and
+      // exports nothing for it without saying so.
+      CoreConstants ++ PreludeConstants ++ headConstants.toVector.sorted.map(n => s"Sym.${quoted(n)}") ++
+        axioms.indices.map(i => s"SymA.«$i»")
+
+    // ------------------------------------------------------------------ the body, as export records
+
+    def writeBody(seed: Seed, out: java.io.Writer): Unit = new Body(seed, out).write()
+
+    /**
+     * One body being written. The tables make every name, level and expression one record however
+     * often it is used, which is what the format's indices are for and what keeps a step's sequent,
+     * repeated in its own type and in every caller's, written once.
+     */
+    private final class Body(seed: Seed, out: java.io.Writer) {
+
+      // ---------------------------------------------------------------- records
+
+      // Each table starts as what the head wrote. What the body adds is numbered densely from
+      // past the head, so the next index is that start plus how many the body has added.
+      private val names = mutable.HashMap.from(seed.names)
+
+      private def name(dotted: List[String]): Int =
+        dotted.foldLeft(0) { (parent, part) =>
+          names.getOrElseUpdate(
+            (parent, part), {
+              val id = seed.nextName + names.size - seed.names.size
+              out.write(s"""{"in":$id,"str":{"pre":$parent,"str":${json(part)}}}""" + "\n")
+              id
+            }
+          )
+        }
+
+      private val levelOne: Int = seed.levelOne.getOrElse {
+        out.write(s"""{"il":${seed.nextLevel},"succ":0}""" + "\n")
+        seed.nextLevel
+      }
+
+      private val expressions = mutable.HashMap.from(seed.expressions)
+
+      private def node(n: Lx): Int =
+        expressions.getOrElseUpdate(
+          n, {
+            val id = seed.nextExpression + expressions.size - seed.expressions.size
+            val record = n match {
+              case Lx.BVar(index) => s"""{"bvar":$index,"ie":$id}"""
+              case Lx.Sort(level) => s"""{"ie":$id,"sort":$level}"""
+              case Lx.Const(c, levels) => s"""{"const":{"name":$c,"us":[${levels.mkString(",")}]},"ie":$id}"""
+              case Lx.App(f, a) => s"""{"app":{"arg":$a,"fn":$f},"ie":$id}"""
+              case Lx.Lam(b, t, body, info) =>
+                s"""{"ie":$id,"lam":{"binderInfo":"$info","body":$body,"name":$b,"type":$t}}"""
+              case Lx.Pi(b, t, body, info) =>
+                s"""{"forallE":{"binderInfo":"$info","body":$body,"name":$b,"type":$t},"ie":$id}"""
+            }
+            out.write(record + "\n")
+            id
+          }
+        )
+
+      private def bvar(index: Int): Int = node(Lx.BVar(index))
+      private def const(dotted: String, levels: List[Int] = Nil): Int = node(Lx.Const(name(dotted.split('.').toList), levels))
+      private def constant(prefix: String, raw: String): Int = node(Lx.Const(name(List(prefix, raw)), Nil))
+      private def app(fn: Int, arguments: Int*): Int = arguments.foldLeft(fn)((f, a) => node(Lx.App(f, a)))
+      private def info(instance: Boolean): String = if (instance) "instImplicit" else "default"
+      private def lam(binder: String, ty: Int, body: Int, instance: Boolean = false): Int =
+        node(Lx.Lam(name(List(binder)), ty, body, info(instance)))
+      private def pi(binder: String, ty: Int, body: Int, instance: Boolean = false): Int =
+        node(Lx.Pi(name(List(binder)), ty, body, info(instance)))
+
+      private lazy val prop: Int = node(Lx.Sort(0))
+      private lazy val typ: Int = node(Lx.Sort(levelOne))
+      private val one = List(levelOne)
+
+      private def declare(kind: String, declName: String, ty: Int, value: Int, hints: String = ""): Unit = {
+        val n = name(declName.split('.').toList match {
+          case first :: rest if first == "Sym" || first == "SymT" || first == "SymI" || first == "SymS" || first == "Symbolum" =>
+            List(first, rest.mkString("."))
+          case parts => parts
+        })
+        val extra = if (kind == "def") s""","hints":$hints,"safety":"safe"""" else ""
+        out.write(s"""{"$kind":{"all":[$n]$extra,"levelParams":[],"name":$n,"type":$ty,"value":$value}}""" + "\n")
+      }
+
+      // ---------------------------------------------------------------- contexts
+
+      /**
+       * Where each thing a term can mention is bound, as a de Bruijn level: the type variables and
+       * their instances, the free variables and the hypotheses. A bound variable is the term's own
+       * and needs no entry. What has no entry is defaulted, as a premise holds at every instance: a
+       * type variable to `Prop`, a free variable to `Classical.ofNonempty` at its type.
+       */
+      private final case class Context(
+        types: Map[String, (Int, Int)],
+        frees: Map[Expr.Free, Int],
+        hypotheses: Map[Expr, Int],
+        depth: Int
+      ) {
+        def index(level: Int, at: Int): Int = at - 1 - level
+      }
+
+      private val Empty = Context(Map.empty, Map.empty, Map.empty, 0)
+
+      /** `t` as a Lean type, at `at` binders deep. */
+      private def leanType(t: Ty, c: Context, at: Int): Int = t match {
+        case Ty.Variable(v) => c.types.get(v).fold(prop)((level, _) => bvar(c.index(level, at)))
+        case Ty.Operator("bool", Nil) => prop
+        case Ty.Operator(Individuals, Nil) => const("Nat")
+        case Ty.Operator("fun", List(domain, codomain)) =>
+          pi("a", leanType(domain, c, at), leanType(codomain, c, at + 1))
+        case Ty.Operator(name, arguments) if typeDefs.contains(name) =>
+          app(constant("SymT", name), arguments.flatMap(a => List(leanType(a, c, at), instance(a, c, at)))*)
+        case Ty.Operator(name, _) => refuse(s"the type `$name` is used and the proof does not define it")
+      }
+
+      /** A proof that `t` is inhabited, at `at` binders deep. */
+      private def instance(t: Ty, c: Context, at: Int): Int = t match {
+        case Ty.Variable(v) => c.types.get(v).fold(const("SymP.neProp"))((_, level) => bvar(c.index(level, at)))
+        case Ty.Operator("bool", Nil) => const("SymP.neProp")
+        case Ty.Operator(Individuals, Nil) => const("SymP.neNat")
+        case Ty.Operator("fun", List(domain, codomain)) =>
+          app(const("SymP.neFun"), leanType(domain, c, at), leanType(codomain, c, at), instance(codomain, c, at))
+        case Ty.Operator(name, arguments) if typeDefs.contains(name) =>
+          app(constant("SymI", name), arguments.flatMap(a => List(leanType(a, c, at), instance(a, c, at)))*)
+        case Ty.Operator(name, _) => refuse(s"the type `$name` is used and the proof does not define it")
+      }
+
+      /** A type with every variable `c` does not bind defaulted to `bool`, as `leanType` reads it. */
+      private def defaulted(t: Ty, c: Context): Ty =
+        Ty.substitute(Ty.variables(t).filterNot(c.types.contains).map(_ -> Ty.Bool).toMap, t)
+
+      /** `expression` as a Lean term, at `at` binders deep, `local` of them its own lambdas. */
+      private def term(expression: Expr, c: Context, at: Int, local: Int = 0): Int = expression match {
+        case Expr.Bound(index) =>
+          if (index >= local) refuse("a term in the proof has a dangling bound variable")
+          bvar(index)
+        case variable: Expr.Free =>
+          c.frees.get(variable) match {
+            case Some(level) => bvar(c.index(level, at))
+            case None =>
+              val t = defaulted(variable.ty, c)
+              app(const("Classical.ofNonempty", one), leanType(t, c, at), instance(t, c, at))
+          }
+        case Expr.Constant(name, instanceType, _) =>
+          kinds(name) match {
+            case Kind.Primitive if name == Equality =>
+              Ty.destFun(instanceType) match {
+                case Some((domain, _)) => app(const("Eq", one), leanType(domain, c, at))
+                case None => refuse("`=` is used at a type that is not a function type")
+              }
+            case Kind.Primitive =>
+              Ty.destFun(instanceType).flatMap((predicate, _) => Ty.destFun(predicate)) match {
+                case Some((domain, _)) => app(const("SymP.select"), leanType(domain, c, at), instance(domain, c, at))
+                case None => refuse("`select` is used at a type that is not `(a -> bool) -> a`")
+              }
+            case _ =>
+              val arguments = instantiation(name, instanceType).flatMap(a => List(leanType(a, c, at), instance(a, c, at)))
+              app(constant("Sym", name), arguments*)
+          }
+        case Expr.Apply(fn, argument) => app(term(fn, c, at, local), term(argument, c, at, local))
+        case Expr.Lambda(binder, body) =>
+          lam(s"b#$local", leanType(binder, c, at), term(body, c, at + 1, local + 1))
+      }
+
+      // ---------------------------------------------------------------- telescopes
+
+      /** A sequent's parts, in the order its theorem binds them. */
+      private final case class Sequent(types: List[String], frees: Vector[Expr.Free], hypotheses: Vector[Expr])
+
+      private val sequents = mutable.HashMap.empty[Int, Sequent]
+
+      private def sequent(index: Int): Sequent =
+        sequents.getOrElseUpdate(
+          index, {
+            val claim = nodes(index).claim
+            val all = claimTerms(claim)
+            Sequent(all.flatMap(Expr.typeVariables).toSet.toList.sorted, all.flatMap(Expr.freeVariables).distinct, claim.hypotheses.distinct)
+          }
+        )
+
+      /** A binder of a telescope: its name, its type built in the context before it, its kind. */
+      private final case class Binder(name: String, ty: Int, instance: Boolean)
+
+      /** The binders of a sequent, outermost first, and the context inside all of them. */
+      private def telescope(s: Sequent): (Vector[Binder], Context) = {
+        val typed = s.types.foldLeft((Vector.empty[Binder], Empty)) { case ((binders, c), v) =>
+          val at = c.depth
+          // One binder in, the type variable is the nearest one.
+          val pair = Vector(
+            Binder(s"ty#$v", typ, instance = false),
+            Binder(s"inst#$v", app(const("Nonempty", one), bvar(0)), instance = true)
+          )
+          (binders ++ pair, c.copy(types = c.types.updated(v, (at, at + 1)), depth = at + 2))
+        }
+        val valued = s.frees.foldLeft(typed) { case ((binders, c), v) =>
+          (binders :+ Binder(v.name, leanType(v.ty, c, c.depth), instance = false),
+            c.copy(frees = c.frees.updated(v, c.depth), depth = c.depth + 1))
+        }
+        s.hypotheses.foldLeft(valued) { case ((binders, c), h) =>
+          (binders :+ Binder("h", term(h, c, c.depth), instance = false),
+            c.copy(hypotheses = c.hypotheses.updated(h, c.depth), depth = c.depth + 1))
+        }
+      }
+
+      /** The binders wrapped around `inner`, as a `∀` or a `fun`. */
+      private def wrap(binders: Vector[Binder], inner: Int, quantify: Boolean): Int =
+        binders.foldRight(inner) { (binder, body) =>
+          if (quantify) pi(binder.name, binder.ty, body, binder.instance)
+          else lam(binder.name, binder.ty, body, binder.instance)
+        }
+
+      // ---------------------------------------------------------------- calls
+
+      /**
+       * Step `index` applied to its arguments, in the order its theorem binds them. A type variable
+       * the caller does not assign is `Prop`, a free variable the same is `Classical.ofNonempty`, as
+       * in `term`; a hypothesis the caller cannot supply is a defect of the record, and is refused.
+       */
+      private def call(index: Int, c: Context, at: Int, types: String => Ty, free: Expr.Free => Option[Int], hypothesis: Expr => Option[Int]): Int = {
+        val premise = sequent(index)
+        val assignment = premise.types.map(v => v -> types(v)).toMap
+        val typeArguments = premise.types.flatMap { v =>
+          val t = defaulted(assignment(v), c)
+          List(leanType(t, c, at), instance(t, c, at))
+        }
+        val freeArguments = premise.frees.map { v =>
+          free(v).getOrElse {
+            val t = defaulted(Ty.substitute(assignment, v.ty), c)
+            app(const("Classical.ofNonempty", one), leanType(t, c, at), instance(t, c, at))
+          }
+        }
+        val hypothesisArguments = premise.hypotheses.map { h =>
+          hypothesis(h).getOrElse(refuse(s"step $index is used where one of its hypotheses is not available"))
+        }
+        app(constant("SymS", index.toString), (typeArguments ++ freeArguments ++ hypothesisArguments)*)
+      }
+
+      /** The premise called with this context's own binders for everything they share. */
+      private def same(index: Int, c: Context, at: Int): Int =
+        call(
+          index,
+          c,
+          at,
+          types = v => if (c.types.contains(v)) Ty.Variable(v) else Ty.Bool,
+          free = v => c.frees.get(v).map(level => bvar(c.index(level, at))),
+          hypothesis = h => c.hypotheses.get(h).map(level => bvar(c.index(level, at)))
+        )
+
+      private def sides(index: Int): (Expr, Expr) =
+        Expr.sidesOf(nodes(index).claim.conclusion).getOrElse(refuse(s"step $index is not an equation"))
+
+      private def application(index: Int, expression: Expr): (Expr, Expr) = expression match {
+        case Expr.Apply(fn, argument) => (fn, argument)
+        case _ => refuse(s"step $index is a congruence whose side is not an application")
+      }
+
+      /** A side of a premise's equation, read in this context with the premise's defaults. */
+      private def premiseSide(index: Int, left: Boolean, c: Context, at: Int): Int = {
+        val (l, r) = sides(index)
+        term(if (left) l else r, c, at)
+      }
+
+      // ---------------------------------------------------------------- steps
+
+      private def proofOf(index: Int, c: Context): Int = {
+        val node = nodes(index)
+        val at = c.depth
+        val premises = node.premises
+        node.step match {
+          case Step.Reflexivity(_) | Step.BetaStep(_) | Step.Definition(_, _) =>
+            val (left, _) = sides(index)
+            app(const("rfl", one), leanType(typeOf(left), c, at), term(left, c, at))
+
+          case Step.Assumption(proposition) =>
+            bvar(c.index(c.hypotheses.getOrElse(proposition, refuse("an assumption is not among its own hypotheses")), at))
+
+          case Step.Transitivity =>
+            val (left, right) = sides(index)
+            app(
+              const("Eq.trans", one),
+              leanType(typeOf(left), c, at),
+              term(left, c, at),
+              premiseSide(premises(0), left = false, c, at),
+              term(right, c, at),
+              same(premises(0), c, at),
+              same(premises(1), c, at)
+            )
+
+          case Step.Congruence =>
+            val (left, right) = sides(index)
+            val (f, a) = application(index, left)
+            val (g, b) = application(index, right)
+            app(
+              const("congr", List(levelOne, levelOne)),
+              leanType(typeOf(a), c, at),
+              leanType(typeOf(left), c, at),
+              term(f, c, at),
+              term(g, c, at),
+              term(a, c, at),
+              term(b, c, at),
+              same(premises(0), c, at),
+              same(premises(1), c, at)
+            )
+
+          case Step.EqualityElimination =>
+            app(
+              const("Eq.mp", List(0)),
+              premiseSide(premises(0), left = true, c, at),
+              term(node.claim.conclusion, c, at),
+              same(premises(0), c, at),
+              same(premises(1), c, at)
+            )
+
+          case Step.Citation(_) => same(premises(0), c, at)
+
+          case Step.Abstraction(variable) =>
+            val (left, right) = sides(index)
+            val (domain, codomain) = Ty.destFun(typeOf(left)).getOrElse(refuse(s"step $index abstracts to something not a function"))
+            val inner = c.copy(frees = c.frees.updated(variable, at), depth = at + 1)
+            app(
+              const("funext", List(levelOne, levelOne)),
+              leanType(domain, c, at),
+              lam("a", leanType(domain, c, at), leanType(codomain, c, at + 1)),
+              term(left, c, at),
+              term(right, c, at),
+              lam(variable.name, leanType(variable.ty, c, at), same(premises(0), inner, at + 1))
+            )
+
+          case Step.Antisymmetry =>
+            val (p, q) = sides(index)
+            def direction(premise: Int, assumed: Expr): Int = {
+              val inner = c.copy(hypotheses = c.hypotheses.updated(assumed, at), depth = at + 1)
+              lam("h", term(assumed, c, at), same(premise, inner, at + 1))
+            }
+            val (lp, lq) = (term(p, c, at), term(q, c, at))
+            app(const("propext"), lp, lq, app(const("Iff.intro"), lp, lq, direction(premises(1), p), direction(premises(0), q)))
+
+          case Step.Instantiation(substitution) =>
+            call(
+              premises(0),
+              c,
+              at,
+              types = v => if (c.types.contains(v)) Ty.Variable(v) else Ty.Bool,
+              free = v =>
+                substitution.get(v).map(term(_, c, at)).orElse(c.frees.get(v).map(level => bvar(c.index(level, at)))),
+              hypothesis = h => c.hypotheses.get(Expr.substitute(substitution, h)).map(level => bvar(c.index(level, at)))
+            )
+
+          case Step.TypeInstantiation(substitution) =>
+            call(
+              premises(0),
+              c,
+              at,
+              types = v => substitution.getOrElse(v, Ty.Variable(v)),
+              free = v => c.frees.get(Expr.Free(v.name, Ty.substitute(substitution, v.ty))).map(level => bvar(c.index(level, at))),
+              hypothesis = h => c.hypotheses.get(Expr.substituteTypes(substitution, h)).map(level => bvar(c.index(level, at)))
+            )
+
+          case Step.Axiom(proposition) =>
+            val variables = Expr.typeVariables(proposition).toList.sorted
+            app(
+              constant("SymA", axiomIndex(proposition).toString),
+              variables.flatMap(v => List(leanType(Ty.Variable(v), c, at), instance(Ty.Variable(v), c, at)))*
+            )
+
+          case Step.TypeDefinition(name, _, _, half) =>
+            val definition = typeDefs(name)
+            val (domain, abstractType) = representation(name, definition)
+            val variable = sequent(index).frees.headOption.getOrElse(refuse(s"step $index has no variable to state the bijection at"))
+            val lemma = half match {
+              case Step.Half.AbstractionOfRepresentation => "SymP.tyAbs_rep"
+              case Step.Half.Characterisation => "SymP.tyChar"
+            }
+            app(
+              const(lemma),
+              leanType(domain, c, at),
+              term(definition.predicate, c, at),
+              fallback(abstractType, c, at),
+              term(variable, c, at)
+            )
+        }
+      }
+
+      /** The element `abs` takes where the predicate fails: any, and `Classical.choice` names one. */
+      private def fallback(abstractType: Ty, c: Context, at: Int): Int =
+        app(const("Classical.choice", one), leanType(abstractType, c, at), instance(abstractType, c, at))
+
+      private def stepDeclaration(index: Int): Unit = {
+        val (binders, c) = telescope(sequent(index))
+        val statement = term(nodes(index).claim.conclusion, c, c.depth)
+        val ty = wrap(binders, statement, quantify = true)
+        val value = wrap(binders, proofOf(index, c), quantify = false)
+        declare("thm", s"SymS.$index", ty, value)
+        if (index == proof.theorem) declare("thm", rootName, ty, constant("SymS", index.toString))
+      }
+
+      // ---------------------------------------------------------------- definitions
+
+      private val heights = mutable.HashMap.empty[String, Int]
+
+      private def height(body: Expr): Int = body match {
+        case Expr.Constant(name, _, _) => heights.getOrElse(name, 0)
+        case Expr.Apply(f, a) => height(f) max height(a)
+        case Expr.Lambda(_, b) => height(b)
+        case _ => 0
+      }
+
+      /** Type parameters and their instances as binders, and the context they make. */
+      private def parameterBinders(variables: List[String]): (Vector[Binder], Context) =
+        telescope(Sequent(variables, Vector.empty, Vector.empty))
+
+      private def constantDeclaration(name: String): Unit = kinds(name) match {
+        case Kind.Defined(body) =>
+          val generic = definitionChecks(name, body)
+          val (binders, c) = parameterBinders(sortedVariables(generic))
+          val h = height(body) + 1
+          heights.update(name, h)
+          if (!headConstants.contains(name))
+            declare(
+              "def",
+              s"Sym.$name",
+              wrap(binders, leanType(generic, c, c.depth), quantify = true),
+              wrap(binders, term(body, c, c.depth), quantify = false),
+              s"""{"regular":$h}"""
+            )
+        case _ => ()
+      }
+
+      private def typeDeclaration(name: String): Unit = {
+        val definition = typeDefs(name)
+        val (domain, abstractType) = representation(name, definition)
+        val (binders, c) = parameterBinders(parameters(definition))
+        val at = c.depth
+        val predicate = term(definition.predicate, c, at)
+        val carrier = leanType(domain, c, at)
+        declare("def", s"SymT.$name", wrap(binders, typ, quantify = true), wrap(binders, app(const("Subtype", one), carrier, predicate), quantify = false), "\"abbrev\"")
+        val witness = nodes(definition.witness)
+        if (witness.claim.hypotheses.nonEmpty) refuse(s"the witness of `$name` holds under an assumption")
+        val element = witness.claim.conclusion match {
+          case Expr.Apply(_, element) => term(element, c, at)
+          case _ => refuse(s"the witness of `$name` is not a predicate applied to a term")
+        }
+        val witnessProof = same(definition.witness, c, at)
+        val abstractLean = leanType(abstractType, c, at)
+        declare(
+          "thm",
+          s"SymI.$name",
+          wrap(binders, app(const("Nonempty", one), abstractLean), quantify = true),
+          wrap(binders, app(const("Nonempty.intro", one), abstractLean, app(const("Subtype.mk", one), carrier, predicate, element, witnessProof)), quantify = false)
+        )
+        declare(
+          "def",
+          s"Sym.${definition.absName}",
+          wrap(binders, pi("a", carrier, leanType(abstractType, c, at + 1)), quantify = true),
+          wrap(binders, app(const("SymP.tyAbs"), carrier, predicate, fallback(abstractType, c, at)), quantify = false),
+          "{\"regular\":1}"
+        )
+        declare(
+          "def",
+          s"Sym.${definition.repName}",
+          wrap(binders, pi("a", abstractLean, leanType(domain, c, at + 1)), quantify = true),
+          wrap(binders, app(const("Subtype.val", one), carrier, predicate), quantify = false),
+          "{\"regular\":1}"
+        )
+      }
+
+      def write(): Unit = {
+        items.foreach {
+          case ConstItem(name) => constantDeclaration(name)
+          case TypeItem(name) => typeDeclaration(name)
+          case StepItem(index) => stepDeclaration(index)
+          // The head declares the bridges and what they need; those constants were met above as
+          // items of their own, which is where their heights were recorded.
+          case BridgeItem => ()
+        }
+        out.flush()
+      }
     }
   }
 }
