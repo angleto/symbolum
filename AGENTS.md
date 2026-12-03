@@ -295,7 +295,10 @@ session named would be a different tool with the same name.
   allowed Lean's three axioms and nothing else; both come with the toolchain. `ExportSpec` does the
   same when `SYMBOLUM_LEAN` names a binary, and fails rather than skipping when
   `SYMBOLUM_LEAN_REQUIRED=1` and none is named, which is how CI runs it. `docs/adr/0081` is the
-  decision and what a green run does not say.
+  decision and what a green run does not say. **`--library` in place of the lemma is the whole
+  library**, every entry as `Symbolum.<development>.<name>` and every step written once: about 45
+  minutes, a 2.6 GB file and three processes of 2.5 to 4 GB each, so a quiet machine. The run forks
+  at 5 GB of heap, and nothing in CI runs it.
 - **The same, in an editor:** `tools/sbt "lsp/runMain garden.xeno.symbolum.lsp.LanguageServer"` is a
   language server on its standard streams, for an editor to start rather than a person to run. It
   gives the checker's problems as diagnostics, the goal at the line under the cursor as a hover, and

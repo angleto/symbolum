@@ -133,7 +133,7 @@ class SerialisedSpec extends AnyFlatSpec with Matchers {
     val text = Proof.write(Replayed.entry("`0 < 1`").theorem)
 
     Check.text("") should be a Symbol("left")
-    Check.text("proof 2\nend 0") should be a Symbol("left")
+    Check.text(s"${Parse.Version}\nend 0") should be a Symbol("left")
     Check.text(text.replace("end", "stop")) should be a Symbol("left")
     Check.text(text.linesIterator.filterNot(_.startsWith("t 0 ")).mkString("\n")) should be a
       Symbol("left")

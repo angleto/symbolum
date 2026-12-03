@@ -86,6 +86,36 @@ another step's and asserts both kernels refuse, so the verdict that matters is s
 chosen for what they cross: `EXCLUDED_MIDDLE` spends `SELECT`, `NUM_SUC_INJECTIVE` spends
 `INFINITY` and the definition of `num`, `PAIR_INJECTIVE` a type definition with two parameters.
 
+## The library, as one export
+
+The library's proofs share subproofs by identity rather than by citation: on 2026-12-02 its 1 233
+entries were 4 325 441 distinct steps, only 1 258 of them citations, and exporting each lemma up to
+the next would have written 26 958 285 steps, because 3 025 839 sit under more than one lemma
+without being lemmas. So the unit is the library's whole graph, each step written once, and
+`Lean --library` writes it: every entry published as `Symbolum.<development>.<name>`.
+
+It goes through the same text as a single lemma. `Proof.write` takes several named theorems and
+writes one record, whose format became `proof 3` for the `n` record that names a step, and
+`Parse` reads it a line at a time, since as one string it is not something to hold. The body's
+expressions are held in `Arena`, four integers apiece: written as a map of objects, the first run
+held 5.0 GB of heap after a mixed collection, and with the arena the same export held 2.5 GB and
+ran under a 5 GB cap with no full collection.
+
+Measured on 2026-12-02 on this machine, the second run:
+
+| | |
+|---|---|
+| proof record | 242 MB |
+| export | 2 558 770 881 bytes, 4 327 155 declarations |
+| writing it, chain included | 1 264 s, under `-Xmx5g` |
+| `leanchecker --from-export` | 1 407 s, 3 995 MB, accepts |
+| `nanoda_bin` | 332 s, 3 122 MB, accepts |
+
+The two kernels' figures are of the first run's export, which differs from the second only in how
+a step's name is spelled. The writing was slower in the second run than in the first, 1 264 s
+against 853 s, on a machine whose load was not the same, so nothing here says the arena costs time.
+These are the figures of that day and are not kept current.
+
 ## Why not Lean source
 
 The first form of this decision, on 2026-12-01, wrote each step as a Lean `theorem` in source and
@@ -120,11 +150,9 @@ export binds it to `Nonempty` of the type before it, which a reading of the reco
 kernels checked. So it is not asked to print, and a reader of the statement has the record and
 Symbolum's own printing of the lemma rather than a Lean one. That is the gap this decision leaves.
 
-**It says nothing yet about the library as a whole.** The library is 4 325 441 distinct steps, and
-its proofs share subproofs by identity rather than by citation: only 1 258 steps are citations,
-and exporting each lemma up to the next would write 26 958 285 steps, because 3 025 839 steps sit
-under more than one lemma without being lemmas. So the unit is the library's whole graph, each step
-written once, and that is the next step of this decision, not part of it.
+**The library is checked whole, and that is a run measured here rather than a test.** Nothing in
+CI exports it: on this machine it takes about 45 minutes and three processes of 2.5 to 4 GB each,
+which is the record of the run below and not a gate.
 
 ## Alternatives rejected
 

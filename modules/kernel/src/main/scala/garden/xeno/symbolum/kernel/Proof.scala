@@ -36,8 +36,11 @@ import scala.annotation.tailrec
  */
 object Proof {
 
-  /** The format's version, which a reader checks before anything else; two since `cite`. */
-  val Version: String = "proof 2"
+  /**
+   * The format's version, which a reader checks before anything else: two since `cite`, three since
+   * a record can name several of its steps, for a whole library written as one table.
+   */
+  val Version: String = "proof 3"
 
   /**
    * How many step records [[write]] puts down for `theorem`, without writing them.
@@ -49,11 +52,40 @@ object Proof {
    * and forced a full compaction, since a proof that cites the library is written with the library
    * beneath it, and every term it reaches is put in a table to be numbered.
    */
-  def steps(theorem: Kernel.Thm): Int = topological(theorem).length
+  def steps(theorem: Kernel.Thm): Int = topological(List(theorem)).length
 
   /** A theorem, as text. */
   def write(theorem: Kernel.Thm): String = {
-    val out = new StringBuilder
+    val out = new java.lang.StringBuilder
+    records(List(theorem), Vector.empty, out)
+    out.toString
+  }
+
+  /**
+   * Several theorems as one record, each step written once however many of them rest on it, and
+   * each theorem named by an `n` record; `end` names the last. Written to `out` as it is produced,
+   * because the whole library is 4 325 441 distinct steps and its text is not something to hold as
+   * one string.
+   *
+   * The names are the caller's and are refused when two are the same or one is empty, since a
+   * reader asked for a name has to get one step back. Two names on one theorem are two records.
+   */
+  def write(named: Vector[(String, Kernel.Thm)], out: java.lang.Appendable): Either[String, Unit] = {
+    val names = named.map(_._1)
+    if (named.isEmpty) Left("there is no theorem to write")
+    else if (names.exists(_.isEmpty)) Left("a theorem is named with the empty name")
+    else
+      names.diff(names.distinct).headOption match {
+        case Some(twice) => Left(s"`$twice` names two theorems")
+        case None => Right(records(named.map(_._2).toList, named, out))
+      }
+  }
+
+  private def records(
+    roots: List[Kernel.Thm],
+    named: Vector[(String, Kernel.Thm)],
+    out: java.lang.Appendable
+  ): Unit = {
     out.append(Version).append('\n')
 
     val types = scala.collection.mutable.HashMap.empty[Type, Int]
@@ -95,7 +127,7 @@ object Proof {
         id
     }
 
-    val ordered = topological(theorem)
+    val ordered = topological(roots)
     val stepIds = new java.util.IdentityHashMap[Kernel.Thm, Integer]
 
     ordered.zipWithIndex.foreach { case (current, id) =>
@@ -104,22 +136,16 @@ object Proof {
       val hypotheses = current.hypotheses.map(termId)
       val conclusion = termId(current.conclusion)
 
-      out
-        .append(s"s $id $rule")
-        .append(own.map(" " + _).mkString)
-        .append(" ;")
-        .append(premises.map(" " + _).mkString)
-        .append(" ;")
-        .append(hypotheses.map(" " + _).mkString)
-        .append(" ; ")
-        .append(conclusion)
-        .append('\n')
+      out.append(
+        s"s $id $rule${own.map(" " + _).mkString} ;${premises.map(" " + _).mkString} ;" +
+          s"${hypotheses.map(" " + _).mkString} ; $conclusion\n"
+      )
 
       stepIds.put(current, id)
     }
 
-    out.append(s"end ${ordered.length - 1}\n")
-    out.toString
+    named.foreach { case (name, theorem) => out.append(s"n ${stepIds.get(theorem)} ${encode(name)}\n") }
+    out.append(s"end ${stepIds.get(roots.last)}\n")
   }
 
   /** A rule's name and the fields it carries besides its premises. */
@@ -175,7 +201,7 @@ object Proof {
    * definition if the recursion is ever moved out of tail position, where the previous `while`
    * could only be read.
    */
-  private def topological(theorem: Kernel.Thm): Vector[Kernel.Thm] = {
+  private def topological(roots: List[Kernel.Thm]): Vector[Kernel.Thm] = {
     val seen = java.util.Collections.newSetFromMap(
       new java.util.IdentityHashMap[Kernel.Thm, java.lang.Boolean]
     )
@@ -197,7 +223,7 @@ object Proof {
           else step(rest, order)
       }
 
-    step(List((theorem, false)), Vector.empty)
+    step(roots.map((_, false)), Vector.empty)
   }
 
   /**

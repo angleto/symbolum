@@ -47,4 +47,29 @@ class ParseSpec extends AnyFlatSpec with Matchers {
     refusal("s 1 abs 0 ; 0 0 ; ; 0") should include("1 premise for abs, not 2")
     refusal("s 1 trans ; 0 ; ; 0") should include("2 premises for trans, not 1")
   }
+
+  /**
+   * A record naming several of its steps, which is how a library is written whole.
+   *
+   * What each refusal guards is that a reader asking for a name gets exactly one step back: a name
+   * on a step not yet read, a name given twice, and a record with no name at all.
+   */
+  "A named step" should "be read back by name, and refused when the name points nowhere or twice" in {
+    val named = (preamble ++ Vector("s 1 refl 0 ; ; ; 0", "n 0 FIRST", "n 1 SECOND%2FTWO", "end 1")).mkString("\n")
+    Parse.proof(named).map(_.names) shouldBe Right(Vector("FIRST" -> 0, "SECOND/TWO" -> 1))
+
+    def refused(lines: String*): String =
+      Parse.proof((preamble ++ lines).mkString("\n")) match {
+        case Left(why) => why
+        case Right(_) => fail(s"expected `${lines.mkString(" / ")}` to be refused")
+      }
+    refused("n 1 LATER", "end 0") should include("the named step exists")
+    refused("n 0 TWICE", "n 0 TWICE", "end 0") should include("`TWICE` names one step")
+    refused("n 0", "end 0") should include("`n` names one step and gives it one name")
+  }
+
+  it should "read the same from lines as from one text" in {
+    val text = (preamble ++ Vector("n 0 ONLY", "end 0")).mkString("\n")
+    Parse.proof(text.linesIterator) shouldBe Parse.proof(text)
+  }
 }

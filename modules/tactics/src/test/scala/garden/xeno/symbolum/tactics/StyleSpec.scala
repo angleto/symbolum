@@ -315,13 +315,19 @@ class StyleSpec extends AnyFlatSpec with Matchers {
         "the write safe by RE-APPLYING the command to a state its writer never read, which is " +
         "the reordering that file records rather than a defence against it"),
     "Export.scala" ->
-      ("the tables of one body being written into Lean's export format, from a name, a level or an " +
-        "expression to the index the file gave it, plus each step's sequent and each constant's " +
-        "definitional height. The format refers to everything by index and nanoda refuses a record " +
-        "written twice under two indices, so a name or an expression met again has to be found " +
-        "rather than rewritten: on 2026-12-02 `RAT_LE_PAIRS` was 332 610 expression records for " +
-        "30 407 theorems. They live as long as one `Body`, which is one call of `Prepared.body`, " +
-        "start from what the head's export already holds, and never leave it"),
+      ("the tables of one body being written into Lean's export format: names to the index the " +
+        "file gave them, each step's own name and sequent in arrays indexed by the step, and each " +
+        "constant's definitional height. The format refers to everything by index and nanoda " +
+        "refuses a record written twice under two indices, so what was written has to be found " +
+        "again rather than rewritten. They live as long as one `Body`, which is one call of " +
+        "`Prepared.body`, start from what the head's export already holds, and never leave it"),
+    "Arena.scala" ->
+      ("the expressions of one body as four integers apiece in fixed-size chunks, a hash index of " +
+        "their numbers replaced whole when it doubles, and the count, each cell a one-element " +
+        "collection. Measured on 2026-12-02: the whole library is 32.4 million expressions, and as " +
+        "a `HashMap` from a case class to its index they held 8.1 GB of heap after a collection, " +
+        "against 1.3 GB for the proof record being translated. It lives as long as the `Body` that " +
+        "owns it and never leaves it"),
     "Server.scala" ->
       ("one `AtomicReference` holding the language server's client, the text of each open document " +
         "and its report, which is the whole state of a process an editor keeps for a session. The " +

@@ -92,7 +92,7 @@ class ExportSpec extends AnyFlatSpec with Matchers {
    * when the proof is prepared or when its body is written, and either is a refusal.
    */
   private def refusal(vouched: garden.xeno.symbolum.checker.Parse.Proof => Set[garden.xeno.symbolum.checker.Expr], lines: String*): String =
-    garden.xeno.symbolum.checker.Parse.proof(lines.mkString("proof 2\n", "\n", "\n")) match {
+    garden.xeno.symbolum.checker.Parse.proof(lines.mkString(s"${garden.xeno.symbolum.checker.Parse.Version}\n", "\n", "\n")) match {
       case Right(proof) =>
         Export.prepare(proof, vouched(proof), "handwritten").flatMap(body) match {
           case Left(why) => why
@@ -266,7 +266,7 @@ class ExportSpec extends AnyFlatSpec with Matchers {
     val text = garden.xeno.symbolum.checker.Parse.proof(
       Vector("y 0 o bool", "y 1 o fun 0 0", "y 2 o fun 1 0", "y 3 o fun 1 2", "t 0 b 0", "t 1 l 0 0",
         "t 2 c k%22%5C%0A%09%0D%01 1 1", "t 3 c %3D 3 -", "t 4 a 3 2", "t 5 a 4 2", "s 0 refl 2 ; ; ; 5", "end 0")
-        .mkString("proof 2\n", "\n", "\n")
+        .mkString(s"${garden.xeno.symbolum.checker.Parse.Version}\n", "\n", "\n")
     ).flatMap(Export.prepare(_, Set.empty, "escaped")).flatMap(body).fold(why => fail(why), identity)
     val parts = text.linesIterator.map(Json.parse).collect {
       case Right(Json.Value.Obj(fields)) => fields.get("str")
@@ -411,6 +411,61 @@ class ExportSpec extends AnyFlatSpec with Matchers {
       verdicts.map(_.kernel) shouldBe Vector("Lean", "nanoda")
       verdicts.exists(_.accepted) shouldBe false
     }
+  }
+
+  /**
+   * Several lemmas as one export, the way the whole library is written, at a size a test can run.
+   * `NUM_SUC_INJECTIVE` and `NUM_LT_TOTAL` share the definition of `num`, so the shared steps are
+   * where writing each once shows; `EXCLUDED_MIDDLE` is given a second name, which is two published
+   * theorems over one step.
+   */
+  private lazy val several: (Export.Prepared, Vector[(String, Int)]) = {
+    val chain = garden.xeno.symbolum.theories.Chain.standard
+    val library = garden.xeno.symbolum.theories.Library.of(chain)
+    def theorem(name: String) = library.named(name).head.theorem
+    val named = Vector(
+      "first.EXCLUDED_MIDDLE" -> theorem("EXCLUDED_MIDDLE"),
+      "second.EXCLUDED_MIDDLE" -> theorem("EXCLUDED_MIDDLE"),
+      "NUM_SUC_INJECTIVE" -> theorem("NUM_SUC_INJECTIVE"),
+      "NUM_LT_TOTAL" -> theorem("NUM_LT_TOTAL")
+    )
+    val scratch = Files.createTempDirectory("symbolum-lean-several-")
+    scratch.toFile.deleteOnExit()
+    val prepared = Lean
+      .named(named, chain.naturals.theory.axioms.map(garden.xeno.symbolum.checker.Read.expr).toSet, "SEVERAL", scratch)
+      .fold(why => fail(why), identity)
+    (prepared, named.map((n, t) => n -> garden.xeno.symbolum.kernel.Proof.steps(t)))
+  }
+
+  "Several lemmas as one export" should "publish each under its name and write a shared step once" in {
+    val (prepared, steps) = several
+    prepared.published.map(_._1) shouldBe steps.map(p => s"Symbolum.${p._1}")
+    prepared.published.map(_._2).distinct.size shouldBe 3
+    prepared.rootName shouldBe "Symbolum.NUM_LT_TOTAL"
+
+    val text = body(prepared).fold(why => fail(why), identity)
+    val stepTheorems = text.linesIterator.count(line => line.startsWith("{\"thm\"")) - steps.size
+    // Fewer than the lemmas' steps added up, since the two over `num` share its definition, and at
+    // least the largest of them, since all of its steps are there.
+    stepTheorems should be < steps.drop(1).map(_._2).sum
+    stepTheorems should be >= steps.map(_._2).max
+  }
+
+  they should "be accepted by both kernels, every name included" in {
+    assume(binary.isDefined, "SYMBOLUM_LEAN names no Lean binary")
+    val (prepared, _) = several
+    val directory = Files.createTempDirectory("symbolum-lean-several-built-")
+    directory.toFile.deleteOnExit()
+    val file = Lean.build(prepared, toolchain, directory).fold(why => fail(why), identity)
+    val verdicts = Lean.check(file, toolchain).fold(why => fail(why), identity)
+    withClue(verdicts.map(v => s"${v.kernel}: ${v.output.take(3000)}").mkString("\n")) {
+      verdicts.forall(_.accepted) shouldBe true
+    }
+    val (names, all) = records(file)
+    val declared = all.flatMap(_.get("thm")).collect { case Json.Value.Obj(t) => t("name") }.collect {
+      case Json.Value.Num(n) => names(n.toInt)
+    }.toSet
+    prepared.published.map(_._1).toSet.subsetOf(declared) shouldBe true
   }
 
   "The pipeline" should "name a Lean binary wherever it requires one" in {

@@ -172,6 +172,24 @@ class DerivationSpec extends AnyFlatSpec with Matchers {
     Proof.steps(Cited.around) shouldBe Proof.write(Cited.around).linesIterator.count(_.startsWith("s "))
   }
 
+  it should "be written once under several theorems resting on it, each named" in {
+    // A citation of `through` holds `through` as its premise, so the two together are the steps of
+    // the citation and no more: a shared step is one record, and each name points at its own theorem.
+    val outer = Kernel.cite("G", Cited.through)
+    val out = new java.lang.StringBuilder
+    Proof.write(Vector("THROUGH" -> Cited.through, "OUTER" -> outer), out) shouldBe Right(())
+    val written = out.toString.linesIterator.toVector
+    written.count(_.startsWith("s ")) shouldBe Proof.steps(outer)
+    val named = written.filter(_.startsWith("n ")).map(_.split(' ').toVector).map(f => f(2) -> f(1).toInt).toMap
+    named.keySet shouldBe Set("THROUGH", "OUTER")
+    written.last shouldBe s"end ${named("OUTER")}"
+    written.find(_.startsWith(s"s ${named("OUTER")} ")).get should include(s" cite G ; ${named("THROUGH")} ;")
+
+    Proof.write(Vector.empty, out) shouldBe Left("there is no theorem to write")
+    Proof.write(Vector("" -> Cited.around), out) shouldBe Left("a theorem is named with the empty name")
+    Proof.write(Vector("A" -> Cited.around, "A" -> Cited.through), out) shouldBe Left("`A` names two theorems")
+  }
+
   /* ----------------------------------------- whether a theorem is one this theory would sign */
 
   "A theorem resting on nothing" should "be foreign to no theory that can state it" in {

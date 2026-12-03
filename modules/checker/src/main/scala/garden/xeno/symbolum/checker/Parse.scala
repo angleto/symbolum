@@ -29,11 +29,14 @@ import scala.annotation.tailrec
  * t 4 l 2 3                   an abstraction: the binder's type then the body
  * s 0 refl 4 ; ; ; 7          a step: rule, its own fields, premises, hypotheses, conclusion
  * s 1 cite NAT_ADD_SYM ; 0 ; ; 7   a published fact under its name, with its proof as the premise
+ * n 1 ADD_SYM                 a step the record names, for a record holding several theorems
  * end 12
  * }}}
  *
  * The three semicolons are always there, so a step is read by position and an empty section is not
- * a special case. The `end` line names the step the proof is of.
+ * a special case. The `end` line names the step the proof is of. An `n` record names a step, and a
+ * record holding a whole library names each theorem of it that way; two `n` records with one name
+ * are refused, since a reader asking for the name has to get one step back.
  *
  * == What it refuses ==
  *
@@ -46,15 +49,16 @@ import scala.annotation.tailrec
 object Parse {
 
   /** A proof, ready for `Check.table`, or why the text is not one. */
-  final case class Proof(nodes: Vector[Node], theorem: Int)
+  final case class Proof(nodes: Vector[Node], theorem: Int, names: Vector[(String, Int)] = Vector.empty)
 
   /**
    * The version this reader understands. A different one is refused rather than guessed at.
    *
    * Two since 2026-09-25, when `cite` became a rule: a reader of the first version would refuse a
    * proof holding one as naming a rule that does not exist, which is safe and says the wrong thing.
+   * Three since 2026-12-02, when a record could name its steps, for the same reason.
    */
-  val Version: String = "proof 2"
+  val Version: String = "proof 3"
 
   /**
    * What has been read so far, threaded through the records in order.
@@ -69,15 +73,24 @@ object Parse {
     types: Vector[Ty],
     terms: Vector[Expr],
     nodes: Vector[Node],
-    theorem: Option[Int]
+    theorem: Option[Int],
+    names: Vector[(String, Int)],
+    named: Set[String]
   )
 
   private object Tables {
-    val nothing: Tables = Tables(Vector.empty, Vector.empty, Vector.empty, None)
+    val nothing: Tables = Tables(Vector.empty, Vector.empty, Vector.empty, None, Vector.empty, Set.empty)
   }
 
-  def proof(text: String): Either[String, Proof] = {
-    val lines = text.linesIterator.map(_.trim).filter(_.nonEmpty).toVector
+  def proof(text: String): Either[String, Proof] = proof(text.linesIterator)
+
+  /**
+   * The same, read a line at a time, for a record too large to hold as one string: the library
+   * written whole is one, and the tables this builds are what a caller holds afterwards, not the
+   * text.
+   */
+  def proof(source: Iterator[String]): Either[String, Proof] = {
+    val lines = source.map(_.trim).filter(_.nonEmpty)
 
     def record(so: Tables, line: String): Either[String, Tables] = {
       val fields = line.split(' ').toVector
@@ -97,6 +110,19 @@ object Parse {
           readNode(fields, so.nodes.length, so.types, so.terms)
             .fold(because, value => Right(so.copy(nodes = so.nodes :+ value)))
 
+        case Some("n") =>
+          fields match {
+            case Vector(_, id, encoded) =>
+              val name = decode(encoded)
+              if (so.named.contains(name)) because(s"`$name` names one step")
+              else
+                number(id, so.nodes.length)
+                  .fold(because("the named step exists"))(step =>
+                    Right(so.copy(names = so.names :+ (name -> step), named = so.named + name))
+                  )
+            case _ => because("`n` names one step and gives it one name")
+          }
+
         case Some("end") =>
           fields match {
             case Vector(_, id) =>
@@ -112,25 +138,23 @@ object Parse {
     }
 
     @tailrec
-    def walk(remaining: Vector[String], so: Tables): Either[String, Tables] =
-      remaining.headOption match {
-        case None => Right(so)
-        case Some(line) =>
-          // The first refusal is the answer and reading stops. A reader shown the second malformed
-          // record of a file whose first one is already wrong is being told about the wrong one,
-          // and every record after a failure is read against a table that stopped advancing.
-          record(so, line) match {
-            case Left(why) => Left(why)
-            case Right(next) => walk(remaining.tail, next)
-          }
-      }
+    def walk(so: Tables): Either[String, Tables] =
+      if (!lines.hasNext) Right(so)
+      else
+        // The first refusal is the answer and reading stops. A reader shown the second malformed
+        // record of a file whose first one is already wrong is being told about the wrong one,
+        // and every record after a failure is read against a table that stopped advancing.
+        record(so, lines.next()) match {
+          case Left(why) => Left(why)
+          case Right(next) => walk(next)
+        }
 
-    if (!lines.headOption.contains(Version)) Left(s"the first line is `$Version`")
+    if (!lines.hasNext || lines.next() != Version) Left(s"the first line is `$Version`")
     else
-      walk(lines.tail, Tables.nothing).flatMap { read =>
+      walk(Tables.nothing).flatMap { read =>
         read.theorem
           .toRight("the text names no theorem, so there is nothing to check")
-          .map(claimed => Proof(read.nodes, claimed))
+          .map(claimed => Proof(read.nodes, claimed, read.names))
       }
   }
 

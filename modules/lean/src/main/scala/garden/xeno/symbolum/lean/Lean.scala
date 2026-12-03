@@ -36,6 +36,50 @@ object Lean {
     }
   }
 
+  /**
+   * Every lemma of the standard chain's library as one export, each published as
+   * `Symbolum.<development>.<name>` and every step written once however many lemmas rest on it.
+   *
+   * One export rather than one per lemma because the library's proofs share by identity and not by
+   * citation: measured on 2026-12-02, its 1 233 entries are 4 325 441 distinct steps, and exporting
+   * each up to the next lemma would write 26 958 285. The record is written to `scratch` and read
+   * back a line at a time, since as one string it is not something to hold.
+   */
+  def library(scratch: Path): Either[String, Export.Prepared] = {
+    val chain = Chain.standard
+    named(
+      Library.of(chain).entries.map(e => (s"${e.development}.${e.name}", e.theorem)),
+      chain.naturals.theory.axioms.map(Read.expr).toSet,
+      "LIBRARY",
+      scratch
+    )
+  }
+
+  /**
+   * Several theorems as one export, each published as `Symbolum.<name>`, through one proof record
+   * written to `scratch` and read back a line at a time. `root` names the files.
+   */
+  def named(
+    theorems: Vector[(String, Kernel.Thm)],
+    axioms: Set[garden.xeno.symbolum.checker.Expr],
+    root: String,
+    scratch: Path
+  ): Either[String, Export.Prepared] = {
+    Files.createDirectories(scratch)
+    val record = scratch.resolve(s"$root.proof")
+    val writer = Files.newBufferedWriter(record, StandardCharsets.UTF_8)
+    val written =
+      try Proof.write(theorems, writer)
+      finally writer.close()
+    written
+      .flatMap { _ =>
+        val lines = Files.lines(record, StandardCharsets.UTF_8)
+        try Parse.proof(lines.iterator().asScala)
+        finally lines.close()
+      }
+      .flatMap(Export.prepare(_, axioms, root))
+  }
+
   /** A theorem, ready for Lean, through the same text the independent checker reads. */
   def theorem(
     theorem: Kernel.Thm,
@@ -175,10 +219,11 @@ object Lean {
 
   def main(arguments: Array[String]): Unit = arguments.toList match {
     case List(name, output) =>
+      // `--library` is the whole library, every lemma under its development's name.
       val outcome = for {
         lean <- sys.env.get("SYMBOLUM_LEAN").filter(_.nonEmpty).toRight("SYMBOLUM_LEAN names no `lean` binary")
         toolchain <- Toolchain.of(lean)
-        prepared <- of(name)
+        prepared <- if (name == "--library") library(Path.of(output)) else of(name)
         exportFile <- build(prepared, toolchain, Path.of(output))
         verdicts <- check(exportFile, toolchain)
       } yield (exportFile, verdicts)
@@ -192,7 +237,7 @@ object Lean {
           sys.exit(1)
       }
     case _ =>
-      System.err.println("usage: Lean LEMMA DIRECTORY   (SYMBOLUM_LEAN names a lean binary)")
+      System.err.println("usage: Lean LEMMA|--library DIRECTORY   (SYMBOLUM_LEAN names a lean binary)")
       sys.exit(2)
   }
 }

@@ -268,6 +268,9 @@ object Export {
     /** The Lean name the last step is published under. */
     def rootName: String = writer.rootName
 
+    /** Every Lean name a step is published under, with the step: the record's names, or `root`. */
+    def published: Vector[(String, Int)] = writer.published.map((n, at) => (s"Symbolum.$n", at))
+
     /** The body, appended to `out`, or why it cannot be written. A refusal leaves `out` partial. */
     def body(seed: Seed, out: java.io.Writer): Either[String, Unit] =
       try Right(writer.writeBody(seed, out))
@@ -279,8 +282,10 @@ object Export {
    *
    * `axioms` is every proposition the caller vouches for as an axiom of the theory the proof was
    * built in; an axiom step asserting anything else is refused rather than translated, since this
-   * file has no way of proving it and asserting it is what the design forbids. `root` is the name
-   * the last step is published under, as `Symbolum.<root>`.
+   * file has no way of proving it and asserting it is what the design forbids. Each step the record
+   * names is published under its name, as `Symbolum.<name>`, which is how a whole library is
+   * exported; a record naming none publishes its last step under `root`. `root` also names the
+   * files a build writes.
    */
   def prepare(proof: Parse.Proof, axioms: Set[Expr], root: String): Either[String, Prepared] =
     try {
@@ -311,6 +316,27 @@ object Export {
     case BridgeItem
   }
 
+  /** The binder kinds the export format names, in the order `key` numbers them. */
+  private val BinderInfos: Vector[String] = Vector("default", "implicit", "strictImplicit", "instImplicit")
+
+  /**
+   * An expression as the four integers an `Arena` compares, or nothing for one the body never
+   * writes: a constant with more than two universe levels, or a binder kind the format does not
+   * name. The head may hold those, and they are left out of the table rather than refused, since
+   * nothing the body writes can be one of them.
+   */
+  private[lean] def key(n: Lx): Option[(Int, Int, Int, Int)] = n match {
+    case Lx.BVar(index) => Some((0, index, 0, 0))
+    case Lx.Sort(level) => Some((1, level, 0, 0))
+    case Lx.Const(c, Nil) => Some((2, c, 0, 0))
+    case Lx.Const(c, List(u)) => Some((3, c, u, 0))
+    case Lx.Const(c, List(u, v)) => Some((4, c, u, v))
+    case Lx.Const(_, _) => None
+    case Lx.App(f, a) => Some((5, f, a, 0))
+    case Lx.Lam(b, t, body, info) => Some(BinderInfos.indexOf(info)).filter(_ >= 0).map(i => (6 + i, b, t, body))
+    case Lx.Pi(b, t, body, info) => Some(BinderInfos.indexOf(info)).filter(_ >= 0).map(i => (10 + i, b, t, body))
+  }
+
   /** A string as a JSON string literal. */
   private def json(raw: String): String =
     raw.map {
@@ -329,7 +355,15 @@ object Export {
     private val nodes: Vector[Node] = proof.nodes
     if (nodes.isEmpty) refuse("the proof has no steps")
 
-    val rootName: String = s"Symbolum.$root"
+    /**
+     * The steps published under a name of their own. A step two names point at is published under
+     * both, each a theorem whose value is the step's own, so neither costs a second check of it.
+     */
+    val published: Vector[(String, Int)] = if (proof.names.nonEmpty) proof.names else Vector(root -> proof.theorem)
+
+    private val publishedAt: Map[Int, Vector[String]] = published.groupMap(_._2)(_._1)
+
+    val rootName: String = s"Symbolum.${published.last._1}"
 
     // ------------------------------------------------------------------ names in the head's source
 
@@ -545,7 +579,7 @@ object Export {
       step(roots.map((_, false)), Set.empty, Set.empty, Vector.empty)
     }
 
-    private val items: Vector[Item] = order(List(StepItem(proof.theorem)))
+    private val items: Vector[Item] = order(published.map(p => StepItem(p._2)).distinct.toList)
     // Every term a step carries has a type the translation knows, which is checked here rather
     // than met halfway through writing the body. A dangling index is named before typing, since
     // typing would only say the term is ill-typed.
@@ -673,11 +707,20 @@ object Export {
       // past the head, so the next index is that start plus how many the body has added.
       private val names = mutable.HashMap.from(seed.names)
 
+      /** How many names the body has written, in one cell: the map's and the steps' together. */
+      private val namesWritten = new Array[Int](1)
+
+      private def nextName(): Int = {
+        val id = seed.nextName + namesWritten(0)
+        namesWritten(0) += 1
+        id
+      }
+
       private def name(dotted: List[String]): Int =
         dotted.foldLeft(0) { (parent, part) =>
           names.getOrElseUpdate(
             (parent, part), {
-              val id = seed.nextName + names.size - seed.names.size
+              val id = nextName()
               out.write(s"""{"in":$id,"str":{"pre":$parent,"str":${json(part)}}}""" + "\n")
               id
             }
@@ -689,26 +732,40 @@ object Export {
         seed.nextLevel
       }
 
-      private val expressions = mutable.HashMap.from(seed.expressions)
+      // The expressions, in an `Arena`: the whole library is 32.4 million of them, which as a map
+      // of objects held 8.1 GB. The head's are interned first and keep the head's indices; what the
+      // body adds is numbered densely from past the head.
+      private val arena = new Arena
 
-      private def node(n: Lx): Int =
-        expressions.getOrElseUpdate(
-          n, {
-            val id = seed.nextExpression + expressions.size - seed.expressions.size
-            val record = n match {
-              case Lx.BVar(index) => s"""{"bvar":$index,"ie":$id}"""
-              case Lx.Sort(level) => s"""{"ie":$id,"sort":$level}"""
-              case Lx.Const(c, levels) => s"""{"const":{"name":$c,"us":[${levels.mkString(",")}]},"ie":$id}"""
-              case Lx.App(f, a) => s"""{"app":{"arg":$a,"fn":$f},"ie":$id}"""
-              case Lx.Lam(b, t, body, info) =>
-                s"""{"ie":$id,"lam":{"binderInfo":"$info","body":$body,"name":$b,"type":$t}}"""
-              case Lx.Pi(b, t, body, info) =>
-                s"""{"forallE":{"binderInfo":"$info","body":$body,"name":$b,"type":$t},"ie":$id}"""
-            }
-            out.write(record + "\n")
-            id
+      private val headIndices: Array[Int] =
+        seed.expressions.toVector.sortBy(_._2).flatMap((n, id) => key(n).map { k =>
+          arena.intern(k._1, k._2, k._3, k._4)
+          id
+        }).toArray
+
+      private def fileIndex(local: Int): Int =
+        if (local < headIndices.length) headIndices(local) else seed.nextExpression + local - headIndices.length
+
+      private def node(n: Lx): Int = {
+        val (kind, a, b, c) = key(n).getOrElse(refuse(s"the body cannot write $n"))
+        val interned = arena.intern(kind, a, b, c)
+        if (interned >= 0) fileIndex(interned)
+        else {
+          val id = fileIndex(-interned - 1)
+          val record = n match {
+            case Lx.BVar(index) => s"""{"bvar":$index,"ie":$id}"""
+            case Lx.Sort(level) => s"""{"ie":$id,"sort":$level}"""
+            case Lx.Const(c, levels) => s"""{"const":{"name":$c,"us":[${levels.mkString(",")}]},"ie":$id}"""
+            case Lx.App(f, a) => s"""{"app":{"arg":$a,"fn":$f},"ie":$id}"""
+            case Lx.Lam(b, t, body, info) =>
+              s"""{"ie":$id,"lam":{"binderInfo":"$info","body":$body,"name":$b,"type":$t}}"""
+            case Lx.Pi(b, t, body, info) =>
+              s"""{"forallE":{"binderInfo":"$info","body":$body,"name":$b,"type":$t},"ie":$id}"""
           }
-        )
+          out.write(record + "\n")
+          id
+        }
+      }
 
       private def bvar(index: Int): Int = node(Lx.BVar(index))
       private def const(dotted: String, levels: List[Int] = Nil): Int = node(Lx.Const(name(dotted.split('.').toList), levels))
@@ -720,16 +777,38 @@ object Export {
       private def pi(binder: String, ty: Int, body: Int, instance: Boolean = false): Int =
         node(Lx.Pi(name(List(binder)), ty, body, info(instance)))
 
+      /**
+       * Each step's name, `SymS.<index>` with the index as a numeric component, by step rather than
+       * in `names`: they are one per step, 4.3 million for the library, and an array indexed by the
+       * step holds each in four bytes. Zero is not yet written, since zero is the anonymous name.
+       */
+      private val stepNames = new Array[Int](nodes.length)
+
+      private def stepName(index: Int): Int =
+        if (stepNames(index) != 0) stepNames(index)
+        else {
+          // The parent first: a record refers only to what is already written.
+          val parent = name(List("SymS"))
+          val id = nextName()
+          out.write(s"""{"in":$id,"num":{"i":$index,"pre":$parent}}""" + "\n")
+          stepNames(index) = id
+          id
+        }
+
+      private def step(index: Int): Int = node(Lx.Const(stepName(index), Nil))
+
       private lazy val prop: Int = node(Lx.Sort(0))
       private lazy val typ: Int = node(Lx.Sort(levelOne))
       private val one = List(levelOne)
 
-      private def declare(kind: String, declName: String, ty: Int, value: Int, hints: String = ""): Unit = {
-        val n = name(declName.split('.').toList match {
-          case first :: rest if first == "Sym" || first == "SymT" || first == "SymI" || first == "SymS" || first == "Symbolum" =>
+      private def declare(kind: String, declName: String, ty: Int, value: Int, hints: String = ""): Unit =
+        declareNamed(kind, name(declName.split('.').toList match {
+          case first :: rest if first == "Sym" || first == "SymT" || first == "SymI" || first == "Symbolum" =>
             List(first, rest.mkString("."))
           case parts => parts
-        })
+        }), ty, value, hints)
+
+      private def declareNamed(kind: String, n: Int, ty: Int, value: Int, hints: String = ""): Unit = {
         val extra = if (kind == "def") s""","hints":$hints,"safety":"safe"""" else ""
         out.write(s"""{"$kind":{"all":[$n]$extra,"levelParams":[],"name":$n,"type":$ty,"value":$value}}""" + "\n")
       }
@@ -819,16 +898,18 @@ object Export {
       /** A sequent's parts, in the order its theorem binds them. */
       private final case class Sequent(types: List[String], frees: Vector[Expr.Free], hypotheses: Vector[Expr])
 
-      private val sequents = mutable.HashMap.empty[Int, Sequent]
+      /** Each step's sequent once computed, by step: a step's own theorem and every caller ask for it. */
+      private val sequents = Array.fill(nodes.length)(Option.empty[Sequent])
 
       private def sequent(index: Int): Sequent =
-        sequents.getOrElseUpdate(
-          index, {
-            val claim = nodes(index).claim
-            val all = claimTerms(claim)
+        sequents(index).getOrElse {
+          val claim = nodes(index).claim
+          val all = claimTerms(claim)
+          val computed =
             Sequent(all.flatMap(Expr.typeVariables).toSet.toList.sorted, all.flatMap(Expr.freeVariables).distinct, claim.hypotheses.distinct)
-          }
-        )
+          sequents(index) = Some(computed)
+          computed
+        }
 
       /** A binder of a telescope: its name, its type built in the context before it, its kind. */
       private final case class Binder(name: String, ty: Int, instance: Boolean)
@@ -884,7 +965,7 @@ object Export {
         val hypothesisArguments = premise.hypotheses.map { h =>
           hypothesis(h).getOrElse(refuse(s"step $index is used where one of its hypotheses is not available"))
         }
-        app(constant("SymS", index.toString), (typeArguments ++ freeArguments ++ hypothesisArguments)*)
+        app(step(index), (typeArguments ++ freeArguments ++ hypothesisArguments)*)
       }
 
       /** The premise called with this context's own binders for everything they share. */
@@ -1042,8 +1123,10 @@ object Export {
         val statement = term(nodes(index).claim.conclusion, c, c.depth)
         val ty = wrap(binders, statement, quantify = true)
         val value = wrap(binders, proofOf(index, c), quantify = false)
-        declare("thm", s"SymS.$index", ty, value)
-        if (index == proof.theorem) declare("thm", rootName, ty, constant("SymS", index.toString))
+        declareNamed("thm", stepName(index), ty, value)
+        publishedAt.getOrElse(index, Vector.empty).foreach { n =>
+          declare("thm", s"Symbolum.$n", ty, step(index))
+        }
       }
 
       // ---------------------------------------------------------------- definitions

@@ -1225,6 +1225,12 @@ lazy val lean = (project in file("modules/lean"))
   .settings(
     name := "symbolum-lean",
     publish / skip := true,
+    // `runMain` in a JVM of its own, at a heap measured for the whole library rather than the
+    // launcher's 2048 MB, which is the compiler's: on 2026-12-02 the library export held 2.5 GB
+    // after a mixed collection and ran under 5 GB with no full one. `-Xss` because the proof
+    // record's terms are walked recursively and a numeral is deep.
+    Compile / run / fork := true,
+    Compile / run / javaOptions ++= Seq("-Xmx5g", "-Xss512m"),
     // No floor yet: the first measurement is taken with Lean present, since half of what the
     // suite exercises is the path Lean is asked about. Stated rather than set to zero.
     coverageFailOnMinimum := false
