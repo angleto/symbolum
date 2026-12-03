@@ -1,6 +1,6 @@
 # 0082. `num` is Lean's `Nat` and `real` is Mathlib's `ℝ`, proved in Lean
 
-- **Status:** proposed
+- **Status:** accepted on 2026-12-03 by the owner, who had not read it; a reading is still owed
 - **Date:** 2026-12-03
 - **Extends:** `docs/adr/0081`
 

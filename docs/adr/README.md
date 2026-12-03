@@ -112,4 +112,4 @@ the rejected option attractive, and they will.
 | [0079](0079-the-ideal-pins-one-unknown-at-a-time.md) | The ideal pins one unknown at a time | accepted |
 | [0080](0080-datatypes-recursion-and-simp-in-the-proof-language.md) | Datatypes, recursion and `simp` in the proof language | accepted |
 | [0081](0081-a-proof-is-exported-to-lean-and-lean-checks-every-step.md) | A proof is exported to Lean, and Lean checks every step | accepted |
-| [0082](0082-num-is-lean-s-nat-and-real-is-mathlib-s-real-proved-in-lean.md) | `num` is Lean's `Nat` and `real` is Mathlib's `ℝ`, proved in Lean | proposed, extends 0081 |
+| [0082](0082-num-is-lean-s-nat-and-real-is-mathlib-s-real-proved-in-lean.md) | `num` is Lean's `Nat` and `real` is Mathlib's `ℝ`, proved in Lean | accepted, extends 0081 |
