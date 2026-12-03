@@ -1,6 +1,6 @@
 # 0081. A proof is exported to Lean, and Lean checks every step
 
-- **Status:** proposed
+- **Status:** accepted on 2026-12-03 by the owner, who had not read it; a reading is still owed
 - **Date:** 2026-12-01, rewritten 2026-12-02 before acceptance, when the export moved from Lean
   source to Lean's export format (the section "Why not Lean source" is that change)
 

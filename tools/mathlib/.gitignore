@@ -1,0 +1,2 @@
+# What `lake update` and `lake exe cache get` fetch: Mathlib and its dependencies, about 7.4 GB.
+.lake/

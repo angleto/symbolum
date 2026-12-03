@@ -1,0 +1,9 @@
+# The Mathlib the reals' alignment is checked against, pinned to the toolchain the export is built
+# with: an `.olean` is read only by the Lean that wrote it. `docs/adr/0082` says how it is used.
+name = "align"
+defaultTargets = []
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.36.0"

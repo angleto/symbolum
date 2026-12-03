@@ -108,7 +108,7 @@ object Lean {
   }
 
   /** A command's exit code and its output, standard error included, or why it did not finish. */
-  private def run(
+  private[lean] def run(
     command: Vector[String],
     directory: Option[Path],
     environment: Map[String, String],

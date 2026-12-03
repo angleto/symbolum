@@ -299,6 +299,14 @@ session named would be a different tool with the same name.
   library**, every entry as `Symbolum.<development>.<name>` and every step written once: about 45
   minutes, a 2.6 GB file and three processes of 2.5 to 4 GB each, so a quiet machine. The run forks
   at 5 GB of heap, and nothing in CI runs it.
+- **Reading `num` as Lean's `Nat` and `real` as Mathlib's `ℝ`:** with `SYMBOLUM_LEAN` naming a
+  `lean` binary, `tools/sbt "lean/runMain garden.xeno.symbolum.lean.Align out tools/mathlib"`. It
+  exports the lemmas `AlignNat.lean` and `AlignReal.lean` name, has both kernels check them, makes
+  the export a Lean module and compiles the two files, which build the isomorphisms out of Symbolum's
+  proved laws and read a few theorems as theorems about `Nat` and `ℝ`; it accepts only when every
+  `#print axioms` names Lean's three. Without `tools/mathlib` it does the naturals alone, in about a
+  minute, which `AlignSpec` does in CI. The reals need Mathlib built there first, `lake update && lake
+  exe cache get`, 7.4 GB, and take about a quarter of an hour. `docs/adr/0082` is the decision.
 - **The same, in an editor:** `tools/sbt "lsp/runMain garden.xeno.symbolum.lsp.LanguageServer"` is a
   language server on its standard streams, for an editor to start rather than a person to run. It
   gives the checker's problems as diagnostics, the goal at the line under the cursor as a hover, and
