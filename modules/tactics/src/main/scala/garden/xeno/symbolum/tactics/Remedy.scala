@@ -308,6 +308,17 @@ object Remedy {
     case ProvableOnlyUnder(_, conditions) =>
       AcceptTheConditions(conditions.map(write(_, reals)))
 
+    // The theory's own next step where it stopped short; otherwise the goal is settled false, or the
+    // reading is too coarse to say, and a reader decides which atom read as an unknown meant more.
+    case refusal @ SurvivingAssignment(goal, assignment, theory, _, faithful) =>
+      theory.filterNot(_ => refusal.decided) match {
+        case Some(stopped) => of(stopped, reals)
+        case None =>
+          val values = assignment.map { case (atom, value) => s"${write(atom, reals)} := $value" }.mkString(", ")
+          if (faithful) Settled(s"${write(goal, reals)} fails at $values, which satisfies every theory lemma the loop learned")
+          else APersonLooks(s"an atom of ${write(goal, reals)} means more than the unknown it was read as; the assignment $values is about that reading")
+      }
+
     case NotLegible(term, readBack) =>
       ReportADefect(
         readBack.fold(s"${write(term, reals)} prints as text this theory's reader cannot read back")(

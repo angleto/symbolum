@@ -125,6 +125,43 @@ final case class EvaluatesOtherwise(goal: Term, evaluated: Kernel.Thm) extends T
     s"expected ${show(evaluated.conclusion)}, which is what this evaluates to, found ${show(goal)}"
 }
 
+/**
+ * An assignment of the goal's atoms that falsifies it and that no theory lemma rules out: what
+ * `Lra` reports when its loop ends without a proof.
+ *
+ * `theory` is `Linarith`'s refusal of the assignment's comparisons, and `None` where the assignment
+ * has no comparison in it and the goal fails as a propositional formula. `lemmas` is how many theory
+ * lemmas were learned before this assignment came back. `faithful` says whether every atom is one
+ * whose reading here is its meaning: a Boolean variable, a truth value, a Boolean equation, or a
+ * comparison of linear forms over variables. Only then, and only where `Linarith` decided, is the
+ * goal false, and [[TacticError.standing]] answers `Decided` for exactly that case. Everywhere else
+ * the assignment is about the atoms as this procedure reads them, `f x` and `f y` as two unknowns,
+ * and it says nothing about the goal; the message says which of the two it is.
+ */
+final case class SurvivingAssignment(
+  goal: Term,
+  assignment: Vector[(Term, Boolean)],
+  theory: Option[LogicError],
+  lemmas: Int,
+  faithful: Boolean
+) extends TacticError {
+  def render(show: Term => String): String = {
+    val values = assignment.map { case (atom, value) => s"${show(atom)} := $value" }.mkString(", ")
+    val learned = s"after $lemmas theory ${if (lemmas == 1) "lemma" else "lemmas"}"
+    val reading =
+      if (faithful && decided) "so the goal is false there"
+      else "with its atoms read as independent unknowns, so this is about that reading and not about the goal"
+    theory match {
+      case None => s"the goal fails at $values, $learned, and no comparison is among its atoms: $reading"
+      case Some(reason) =>
+        s"the goal fails at $values, $learned, and LINARITH does not refute its comparisons (${reason.render(show)}): $reading"
+    }
+  }
+
+  /** Whether `Linarith`, where it was asked, decided rather than stopped. */
+  def decided: Boolean = theory.forall(_.standing == LogicError.Standing.Decided)
+}
+
 /** A failure from the layer below. */
 final case class FromLogic(error: LogicError) extends TacticError {
   def render(show: Term => String): String = error.render(show)
@@ -155,6 +192,10 @@ object TacticError {
     case FromLogic(reason) => Some(reason.standing)
     case NotCertified(_, reason) => Some(reason.standing)
     case EvaluatesOtherwise(_, _) => Some(LogicError.Standing.Unread)
+    case refusal @ SurvivingAssignment(_, _, theory, _, faithful) =>
+      if (!refusal.decided) theory.map(_.standing)
+      else if (faithful) Some(LogicError.Standing.Decided)
+      else Some(LogicError.Standing.Unread)
     case OutsideFragment(_, _) | BeyondBudget(_, _) | NotLegible(_, _) | ProvableOnlyUnder(_, _) =>
       None
   }

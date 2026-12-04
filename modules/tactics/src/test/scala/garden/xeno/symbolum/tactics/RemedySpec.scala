@@ -679,7 +679,12 @@ class RemedySpec extends AnyFlatSpec with Matchers {
       NotLegible(x, None),
       NotLegible(x, Some(x)),
       ProvableOnlyUnder(x, Vector(x)),
-      EvaluatesOtherwise(x, Kernel.refl(x))
+      EvaluatesOtherwise(x, Kernel.refl(x)),
+      // `Lra`'s refusal takes three arms: settled where every atom reads as itself, a person looks
+      // where one does not, and the theory's own remedy where `Linarith` stopped short.
+      SurvivingAssignment(x, Vector(x -> false), None, 0, faithful = true),
+      SurvivingAssignment(x, Vector(x -> false), None, 0, faithful = false),
+      SurvivingAssignment(x, Vector(x -> false), Some(BoundReached("a limit", 2, 1, x)), 1, faithful = true)
     )
 
   "Every refusal in the census" should "produce a next step that says something" in {

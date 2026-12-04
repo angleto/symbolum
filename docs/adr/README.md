@@ -113,3 +113,4 @@ the rejected option attractive, and they will.
 | [0080](0080-datatypes-recursion-and-simp-in-the-proof-language.md) | Datatypes, recursion and `simp` in the proof language | accepted |
 | [0081](0081-a-proof-is-exported-to-lean-and-lean-checks-every-step.md) | A proof is exported to Lean, and Lean checks every step | accepted |
 | [0082](0082-num-is-lean-s-nat-and-real-is-mathlib-s-real-proved-in-lean.md) | `num` is Lean's `Nat` and `real` is Mathlib's `ℝ`, proved in Lean | accepted, extends 0081 |
+| [0083](0083-an-argument-over-linear-comparisons-is-proved-by-lazy-smt.md) | An argument over linear comparisons is proved by lazy SMT | accepted |
