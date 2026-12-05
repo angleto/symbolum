@@ -46,4 +46,34 @@ class ParallelSpec extends AnyFlatSpec with Matchers {
     Parallel.map(Vector(1, 2, 3), threads = 1)(_ => Thread.currentThread.getName) shouldBe
       Vector(caller, caller, caller)
   }
+
+  "How many at once" should "be every processor the JVM sees when nothing is set" in {
+    Parallel.threadsFrom(None) shouldBe Runtime.getRuntime.availableProcessors
+  }
+
+  it should "be the number set, around whatever blanks the shell left" in {
+    Parallel.threadsFrom(Some("3")) shouldBe 3
+    Parallel.threadsFrom(Some(" 12 ")) shouldBe 12
+  }
+
+  it should "reach the fork as the property, exactly as `SYMBOLUM_THREADS` was set" in {
+    // The fork inherits the launcher's environment, so the variable and the property the build
+    // derives from it can be compared here. Vacuous when the variable is unset, which is every
+    // run in CI: `tools/verify/perturb-parallel-readings.sh` sets it, and its third perturbation,
+    // the build's option served from sbt's cache, is the defect this was written for.
+    sys.env.get("SYMBOLUM_THREADS").foreach { set =>
+      Option(System.getProperty(Parallel.ThreadsProperty)) shouldBe Some(set)
+    }
+  }
+
+  it should "refuse, by the property's name, anything that is not a positive whole number" in {
+    // A value read as the default instead would run on every processor and look like a fast
+    // machine, or, read as one, like a slow one; so each of these has to stop the run, and say
+    // which setting stopped it and what it held.
+    for (text <- Vector("abc", "0", "-4", "2.5", "", "8 threads")) {
+      val refused = intercept[IllegalArgumentException](Parallel.threadsFrom(Some(text)))
+      refused.getMessage should include(Parallel.ThreadsProperty)
+      refused.getMessage should include(s"'$text'")
+    }
+  }
 }

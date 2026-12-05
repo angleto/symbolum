@@ -297,7 +297,17 @@ lazy val commonSettings = Seq(
   // in one place; set, `SYMBOLUM_THREADS` is handed over as it is and refused there by name if it
   // is not a positive whole number. One fork with threads rather than several forks, because the
   // threads share the one chain the fork builds: `Parallel`'s comment has the measurement.
-  Test / javaOptions ++= sys.env.get("SYMBOLUM_THREADS").map(value => s"-Dsymbolum.threads=$value").toSeq,
+  //
+  // Uncached, and read when the task runs rather than when the build loads, because sbt 2 caches
+  // a task by its inputs and an environment variable is not one of them. Written as an append
+  // until 2026-12-04, the option was served from the disk cache of whichever run computed it
+  // first: measured that day, `SYMBOLUM_THREADS=abc` gave `show tactics/Test/javaOptions` the two
+  // heap options alone, "cache 100%", and a corpus suite ran green at the default rather than being
+  // refused, which is the silent default the refusal in `Parallel` exists to prevent.
+  Test / javaOptions := Def.uncached(
+    (Test / javaOptions).value ++
+      sys.env.get("SYMBOLUM_THREADS").map(value => s"-Dsymbolum.threads=$value").toSeq
+  ),
   // Uncached, because sbt 2 caches a task's result by serialising it and `ForkOptions` has no
   // serialisation; the value is recomputed on every run, which costs nothing.
   Test / forkOptions := Def.uncached(

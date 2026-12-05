@@ -20,6 +20,7 @@ import scala.jdk.CollectionConverters.*
  * for 2.6 s in all over a whole run at 1 GB, so the test fork's heap is not what limits it. The
  * speed-up read 1.2 to 3.0 and is not quoted as a figure: the machine's load average was 40 to 46
  * on 8 cores throughout, other sessions' work, and a figure taken there is a figure about them.
+ * That probe was not kept; `ReadingsSpec` asks the same question of a sample on every run.
  *
  * **The order of the answers is the order of the questions**, whatever order the threads finish
  * in, so a caller that writes the answers down writes them as a sequential pass would.
@@ -36,8 +37,15 @@ object Parallel {
    * number is refused by name rather than read as the default, since a typo that silently ran one
    * thread would look like a slow machine.
    */
-  lazy val threads: Int =
-    Option(System.getProperty(ThreadsProperty)) match {
+  lazy val threads: Int = threadsFrom(Option(System.getProperty(ThreadsProperty)))
+
+  /**
+   * [[threads]] read from the setting it is given rather than from the JVM's properties, which are
+   * read once per JVM and so cannot be put a wrong value by the test that asks whether one is
+   * refused.
+   */
+  private[tactics] def threadsFrom(setting: Option[String]): Int =
+    setting match {
       case None => Runtime.getRuntime.availableProcessors
       case Some(text) =>
         text.trim.toIntOption.filter(_ > 0).getOrElse(

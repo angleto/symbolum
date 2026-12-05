@@ -218,10 +218,13 @@ final class Propose private (val novelty: Novelty, val library: Library, val log
    * reports what a pass spent reports what the prover spent on its claims, whichever pass happened
    * to ask first. What the memory costs is every reading held; `ProposeSpec` held all of them for
    * the life of its suite already.
+   *
+   * `threads` is how many claims are read at once, [[Parallel.threads]] unless the caller says
+   * otherwise; `ReadingsSpec` says otherwise, to compare a sequential pass with a parallel one.
    */
-  def readings(of: Vector[Proposal]): Vector[Taken] = {
+  def readings(of: Vector[Proposal], threads: Int = Parallel.threads): Vector[Taken] = {
     val unread = of.map(_.claim).distinct.filterNot(read.containsKey)
-    Parallel.map(unread) { claim =>
+    Parallel.map(unread, threads) { claim =>
       val started = System.nanoTime()
       val reading = novelty.of(claim).toOption
       Taken(reading, (System.nanoTime() - started) / 1000000L)
