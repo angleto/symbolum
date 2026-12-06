@@ -106,6 +106,43 @@ class InductiveSpec extends AnyFlatSpec with Matchers {
     wrong.problems.map(_.reason).mkString should include("the cases are LEAF (or 1), NODE (or 2)")
   }
 
+  it should "keep its principle and its constructors across a definition by a term written after it" in {
+    // A `define NAME := TERM` used to rebuild the scope without the document's datatypes, so the
+    // theory kept the constants and facts while `induction` and a later definition by recursion
+    // no longer knew the type was a datatype. The control is the same text with the definition
+    // removed, and the definition is asserted defined, so neither half can pass by its absence.
+    // Seen failing at b0507e13, on LEAVES: "no argument of LEAVES here is a constructor of a datatype".
+    val after = trees +
+      """
+        |define ONE := \x:num. x
+        |
+        |define LEAVES : tree -> num
+        |  LEAVES LEAF = 1
+        |  LEAVES (NODE l x r) = LEAVES l + LEAVES r
+        |end
+        |
+        |theorem MIRROR_MIRROR : !t. MIRROR (MIRROR t) = t
+        |proof
+        |  fix t
+        |  induction t
+        |  case LEAF:
+        |    simp
+        |  case NODE l x r ihl ihr:
+        |    simp [ihl, ihr]
+        |  end
+        |qed
+        |""".stripMargin
+    entry(after, "ONE").status shouldBe Elaborate.Status.Defined
+    withClue(entry(after, "LEAVES").problems.map(_.reason).mkString("\n")) {
+      entry(after, "LEAVES").status shouldBe Elaborate.Status.Defined
+    }
+    proved(after, "MIRROR_MIRROR")
+    val control = after.replace("define ONE := \\x:num. x\n", "")
+    control should not include ("define ONE")
+    entry(control, "LEAVES").status shouldBe Elaborate.Status.Defined
+    proved(control, "MIRROR_MIRROR")
+  }
+
   it should "refuse a name one of its facts would take" in {
     val clash = entry("theorem TREE_CASES : T by auto\n" + trees, "tree")
     clash.status shouldBe Elaborate.Status.Refused

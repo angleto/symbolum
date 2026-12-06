@@ -110,7 +110,7 @@ object Published {
     val missing = names.filterNot(name => checked.find(name).isDefined).map(name => s"$name: no document of that name could be read")
     val failing = checked.done.filterNot(_.report.ok).map(done => s"${done.name} does not check:\n${done.report.render}")
     val chain = elaborate.chain.widest
-    val base = Elaborate.Scope(chain.theory, chain.notation, chain.logic)
+    val base = Elaborate.Scope(chain.theory, chain.notation, chain.logic, Map.empty)
 
     // The one theory: every published definition made again, in the order the documents were checked.
     val (scope, clashes) = checked.done.foldLeft((base, Vector.empty[String])) { case ((current, refused), done) =>

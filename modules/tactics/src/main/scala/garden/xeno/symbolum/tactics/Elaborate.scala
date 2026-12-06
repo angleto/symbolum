@@ -87,7 +87,7 @@ final class Elaborate private (
    * the caller hands it.
    */
   def check(document: Document.Parsed, imported: Imported): Report = {
-    val base = Scope(chain.widest.theory, chain.widest.notation, chain.widest.logic)
+    val base = Scope(chain.widest.theory, chain.widest.notation, chain.widest.logic, Map.empty)
     val (start, refusals) = imported.definitions.foldLeft((base, Vector.empty[Problem])) {
       case ((scope, problems), definition) =>
         make(scope, definition.made) match {
@@ -235,7 +235,7 @@ final class Elaborate private (
           term <- Parser.term(scope.theory, scope.notation, body)
           pair <- LogicError.lift(Kernel.defineConstant(scope.theory, name, term))
           logic <- scope.logic.over(pair._1)
-        } yield (pair._2, Scope(pair._1, scope.notation, logic))
+        } yield (pair._2, scope.copy(theory = pair._1, logic = logic))
         outcome match {
           case Right((definition, wider)) =>
             val made = Term.destEq(definition.conclusion).map { case (_, body) => Made.Constant(name, body) }
@@ -1311,8 +1311,13 @@ object Elaborate {
    * The signature a document is read against, which grows with its definitions, and the datatypes
    * declared in it by type name: what a definition by recursion recurses over and what `induction`
    * finds a principle for.
+   *
+   * `datatypes` has no default, so that every construction says what it carries. It had one until
+   * 2026-12-06, and the scope a `define NAME := TERM` built from it dropped every datatype declared
+   * before: the theory kept their constants and facts, while `induction` found no principle and a
+   * later definition by recursion found no constructor. `InductiveSpec` holds the case.
    */
-  final case class Scope(theory: Theory, notation: Notation, logic: Logic, datatypes: Map[String, Datatype] = Map.empty) extends Signature
+  final case class Scope(theory: Theory, notation: Notation, logic: Logic, datatypes: Map[String, Datatype]) extends Signature
 
   /**
    * What a declaration added to the theory, as a document importing it makes it again: see
