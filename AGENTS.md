@@ -77,11 +77,13 @@ session named would be a different tool with the same name.
   A suite that got slower is how that was found.
 - **One module:** `tools/sbt kernel/test`, `tools/sbt theories/test`, and so on
 - **One suite:** `tools/sbt "core/testOnly garden.xeno.symbolum.CanonicalFormSpec"`. **Read its
-  log, not its exit code**: under sbt 2.0.9 a forked test failing with a message longer than about
-  64 KB reaches sbt as no failure, `[success]` and exit 0 over ScalaTest's own `failed 1`, and "the
-  standard chain does not build" is that long as a rule. `test` and `testFull` also read
-  ScalaTest's reports and refuse; `testOnly` and `testQuick` do not. `project/ForkedVerdict.scala`
-  has the measurement, Mycelium card `f0016ec8` the record.
+  log as well as its exit code**: a suite that ends its fork with exit code 0, `sys.exit(0)` from
+  the code under test, reports nothing, and sbt reads that as `[success]` and exit 0 over
+  ScalaTest's own `Suites: completed 0`; a fork that dies with any other code fails the run.
+  `test` and `testFull` also require one ScalaTest report per discovered suite and refuse;
+  `testOnly` and `testQuick` do not. Under sbt 2.0.9 a test failing with a message longer than
+  about 64 KB read green the same way, and since 2.1.2 sbt refuses it under every command.
+  `project/ForkedVerdict.scala` has both measurements, Mycelium card `f0016ec8` the record.
 - **The check that `-Xfatal-warnings` arrives:** `tools/sbt fatalWarnings`, and it is **not a
   command anybody has to remember**: `Test / test` on the root depends on it, so every
   `tools/sbt test` and every CI run of it pays for the check, at no step of its own. It reads the
