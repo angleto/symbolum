@@ -7,16 +7,32 @@
 # The `ref` input below selects a commit, never a version.
 name: Publish Package
 
+# Pushing a release tag publishes it. Until 2026-12-06 this workflow ran only when somebody
+# dispatched it, under a comment saying the automatic trigger was off to avoid Actions billing; the
+# repository is public, where standard runners are not billed, and what the manual trigger bought
+# instead was that it was forgotten: 7.0.6 to 7.0.9 were tagged and never published. The trigger is
+# the tag and not `release: created`, because a release here is a tag, and this workflow creates
+# the GitHub release itself from `docs/releases/<tag>.md` below. The pattern is the one the version
+# step enforces, three numbers and no `v`, so a tag it would refuse does not start a run at all.
+#
+# Dispatch stays, with a tag in `ref`, for publishing a tag that was pushed before this trigger
+# existed or whose run failed.
 on:
-  # Automatic triggers disabled to avoid GitHub Actions billing
-  # release:
-  #   types: [created]
+  push:
+    tags: [ '[0-9]*.[0-9]*.[0-9]*' ]
   workflow_dispatch:
     inputs:
       ref:
         description: 'Tag to publish (e.g. 7.0.1). Defaults to the current branch tip, which will be refused unless it is exactly a tag.'
         required: false
         default: ''
+
+# One run per tag, so a push and a dispatch of the same tag do not publish twice. The group is per
+# tag and not one for the whole workflow, because GitHub keeps one run pending per group and cancels
+# the older pending one: under a single group, four tags dispatched together publish two.
+concurrency:
+  group: publish-${{ github.event.inputs.ref || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -117,17 +133,35 @@ jobs:
       - name: Build the distribution
         run: sbt "dist/Universal/packageZipTarball"
 
+      # The release is created here when the tag has none, with the tag's own release note as its
+      # text. Until 2026-12-06 a missing release was a warning and the tarball was built and thrown
+      # away, which is what happened to every tag after 7.0.1: only that one had a release. A tag
+      # with no note under `docs/releases/` is refused rather than given an empty release, since
+      # the convention writes the note before the tag, and a release with no text says nothing
+      # about what changed.
       - name: Attach the distribution to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           VERSION="${{ steps.version.outputs.version }}"
           TARBALL="target/out/jvm/scala-3.3.5/symbolum-dist/universal/symbolum-${VERSION}.tgz"
+          NOTES="docs/releases/${VERSION}.md"
           ls -l "$TARBALL"
           if gh release view "$VERSION" >/dev/null 2>&1; then
             gh release upload "$VERSION" "$TARBALL" --clobber
           else
-            echo "::warning::No release named $VERSION, so the distribution was built and not attached."
+            if [ ! -f "$NOTES" ]; then
+              echo "::error::$NOTES does not exist at this tag, so there is no text for the release."
+              exit 1
+            fi
+            # Marked latest only if no release tag is higher, so that publishing an older tag
+            # late does not take "latest" from a newer one, whatever order the runs finish in.
+            HIGHEST="$(git tag -l '[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)"
+            LATEST=false
+            if [ "$VERSION" = "$HIGHEST" ]; then LATEST=true; fi
+            gh release create "$VERSION" "$TARBALL" --verify-tag --title "$VERSION" \
+              --notes-file "$NOTES" --latest="$LATEST"
           fi
 
       - name: Create package summary
@@ -157,7 +191,7 @@ jobs:
             echo ""
             echo "### The distribution"
             echo ""
-            echo "\`symbolum-$VERSION.tgz\`, attached to the release when one exists for this tag."
+            echo "\`symbolum-$VERSION.tgz\`, attached to the release of this tag."
             echo "It carries every module's jar and a launcher for each entry point:"
             echo "\`bin/symbolum-ask\`, \`bin/symbolum-find\`, \`bin/symbolum-notebook\`,"
             echo "\`bin/symbolum-repl\`, \`bin/symbolum-what-a-claim-costs\`, and"
