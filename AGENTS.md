@@ -867,3 +867,13 @@ same change: a document naming a file that is gone gets consulted and believed.
 
 **Ask before anything irreversible or outward-facing.** Approval for one action is not approval for
 the next.
+
+**Every commit says what it was for, in a trailer.** The last paragraph of the message is
+`Change: feature`, `Change: improvement` or `Change: correction`. A correction adds `Corrects:` with
+the sha of the commit that was wrong, or the Mycelium task id it belonged to, and `Found-by:` with
+the stage that surfaced it: `self`, `review`, `verify`, `gate`, `ci`, `use` or `person`. A
+refactoring chosen because a better structure was seen is an improvement; one forced because the
+first structure did not hold is a correction, and only its author knows which. Merges carry no
+trailer. The reason is measurement: how much of the work is rework, how old a defect was when it
+was found, and which stage let it through can be read from the history only if each commit
+declared it, and on 2026-12-06 none of 663 commits had.
