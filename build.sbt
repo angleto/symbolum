@@ -197,7 +197,7 @@ lazy val commonSettings = Seq(
   Test / testOptions += Tests.Argument(TestFrameworks.ScalaTest, "-oD"),
 
   // Where ScalaTest writes the reports `Test / testFull` reads its verdict from, emptied before each
-  // run. `project/ForkedVerdict.scala` has why, measured on 2026-11-24, Mycelium card f0016ec8.
+  // run. `project/ForkedVerdict.scala` has why, and what it stopped doing under sbt 2.1.2.
   Test / testOptions ++= ForkedVerdict.options(target.value),
 
   /*
@@ -240,11 +240,11 @@ lazy val commonSettings = Seq(
   Test / test := Def.uncached((Test / testFull).value),
 
   /*
-   * The whole suite's verdict is also read from ScalaTest's own reports, after sbt's: a failure with
-   * a long message reached sbt's result as none, measured on 2026-11-24, Mycelium card f0016ec8.
-   * Here, on `testFull`, because `test` is this task and the coverage gate calls this task by name.
-   * `project/ForkedVerdict.scala` has the measurement, why it is not a `Tests.Cleanup`, and that
-   * `testOnly` and `testQuick` are not covered.
+   * The whole suite's verdict also requires one ScalaTest report per discovered suite, after sbt's
+   * own: a suite that ends its fork with exit code 0 reports nothing, and sbt 2.1.2 reads that as a
+   * pass, measured on 2026-12-06. Here, on `testFull`, because `test` is this task and the coverage gate calls this
+   * task by name. `project/ForkedVerdict.scala` has the measurement, why it is not a
+   * `Tests.Cleanup`, and that `testOnly` and `testQuick` are not covered.
    */
   Test / testFull := Def.uncached {
     val result = (Test / testFull).value
