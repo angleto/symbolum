@@ -138,10 +138,29 @@ class LinarithSpec extends AnyFlatSpec with Matchers {
     // falsity as its goal, and falsity is a term the caller never wrote. What finished is a search
     // about the denial.
     linarith.prove("!x:real. ~(x = 0)") match {
-      case Left(DoesNotFollow(goal, _)) =>
+      case Left(DoesNotFollow(goal, _, _)) =>
         goal should not be reals.logic.falsity
         reals.show(goal) should include("~")
       case other => fail(s"expected a decision about the denial, got $other")
+    }
+  }
+
+  it should "name what it read as unknowns, so a decision over the fragment is not read as one about the claim" in {
+    // `f x` is a construction the fragment reads as an unknown, and the claim may hold of every f
+    // nobody has said anything about; the message names it. Beside it the same shape over a
+    // variable, where the decision is the whole answer and nothing is named: a refusal that named
+    // every atom would make the distinction empty.
+    linarith.prove("!f:real -> real. !x:real. 0 <= f x") match {
+      case Left(refusal @ DoesNotFollow(_, _, unknowns)) =>
+        unknowns.map(reals.show) shouldBe Vector("f x")
+        refusal.render(reals.show) should include("decides nothing about the claim")
+      case other => fail(s"expected a decision naming its unknowns, got $other")
+    }
+    linarith.prove("!x:real. 0 <= x") match {
+      case Left(refusal @ DoesNotFollow(_, _, unknowns)) =>
+        unknowns shouldBe empty
+        refusal.render(reals.show) should include("decided rather than merely unproved")
+      case other => fail(s"expected a decision over a variable, got $other")
     }
   }
 

@@ -95,12 +95,27 @@ final case class NotOfForm(expected: String, found: Term) extends LogicError {
  * refutes a claim is `Refutation`, which keeps its answers apart, and what files one as decided
  * false is `Cost.Outcome.Fails`. This says a search finished and found nothing, which is a fact
  * about the question and never about the world.
+ *
+ * **`unknowns` is what makes that caveat reach the reader**, and it is the goal's atoms that are
+ * not variables: a construction the fragment reads as an unknown, `COND p 1 0` or `LIVE t now r`,
+ * and a product of unknowns. Until 2026-12-07 the message said "decided rather than merely
+ * unproved" over `COND F 1 0 + LIVE u now ls <= 1`, which is true and which a case split on the
+ * guard proves, and a reader took the question for closed. With none, the atoms are variables and
+ * the sentence above is the whole of it; with some, the message names them and says a fact about
+ * them can change the answer. The standing stays `Decided`, because what it reports is unchanged:
+ * the search over the fragment finished.
  */
-final case class DoesNotFollow(goal: Term, procedure: String) extends LogicError {
+final case class DoesNotFollow(goal: Term, procedure: String, unknowns: Vector[Term] = Vector.empty) extends LogicError {
   def render(show: Term => String): String =
-    s"$procedure searched to the end: no non-negative combination of the hypotheses gives " +
-      s"${show(goal)}, and they are not contradictory either, so this is decided rather than " +
-      "merely unproved"
+    if (unknowns.isEmpty)
+      s"$procedure searched to the end: no non-negative combination of the hypotheses gives " +
+        s"${show(goal)}, and they are not contradictory either, so this is decided rather than " +
+        "merely unproved"
+    else
+      s"$procedure searched to the end of its fragment: no non-negative combination of the " +
+        s"hypotheses gives ${show(goal)}, reading ${unknowns.map(show).mkString(", ")} as " +
+        "unknowns. That decides nothing about the claim: a fact about what they stand for, or a " +
+        "case split that opens them, can change the answer"
 
   def standing: LogicError.Standing = LogicError.Standing.Decided
 }
