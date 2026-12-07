@@ -1210,17 +1210,25 @@ final class Linarith private (
     }
 
   /**
-   * The atoms of a conclusion that are not variables, which the search read as unknowns: what
+   * The atoms of a conclusion the fragment does not name, which the search read as unknowns: what
    * `DoesNotFollow` names so that a decision over the fragment is not read as one about the claim.
    * The denial of a comparison is read through its comparison, and a goal that is no comparison
    * has none to name.
+   *
+   * A variable is not one, and neither is a product of variables: the fragment is linear
+   * inequalities over atoms **where a product of unknowns is an atom**, and the products of the
+   * hypotheses are facts about exactly those atoms, so a decision over `x * y` is the procedure's
+   * own answer. `0 < x /\ 0 < y ==> 1 < x * y` is simply false and is told so plainly, which
+   * `RefusalSpec` asserts; an application like `f x` is what nothing here gives a meaning to.
    */
   private def unknownsIn(conclusion: Term): Vector[Term] = {
+    def monomial(term: Term): Boolean = term match {
+      case _: FVar => true
+      case App(App(Const(Real.Multiplication, _), left), right) => monomial(left) && monomial(right)
+      case _ => false
+    }
     val compared = reals.logic.destNot(conclusion).getOrElse(conclusion)
-    LinearForm.goal(reals, compared).toVector.flatMap(_._1.atoms).filter {
-      case _: FVar => false
-      case _ => true
-    }.sortBy(_.toString)
+    LinearForm.goal(reals, compared).toVector.flatMap(_._1.atoms).filterNot(monomial).sortBy(_.toString)
   }
 
   /**
