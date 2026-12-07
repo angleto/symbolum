@@ -1,6 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
+import garden.xeno.symbolum.theories.Domain
 
 /**
  * Documents that import each other, checked in the order their imports put them in.
@@ -33,7 +34,7 @@ import garden.xeno.symbolum.kernel.*
  */
 final class Workspace(elaborate: Elaborate, val source: String => Option[String]) {
   import Workspace.*
-  import Elaborate.{Imported, Problem, Report, Status}
+  import Elaborate.{Imported, Made, Problem, Report, Status}
 
   /**
    * Check the documents named, and every document they import, each after what it imports.
@@ -121,13 +122,37 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
       (closure(taken.name, read) + taken.name).foldLeft(found)((acc, reached) => if (acc.contains(reached)) acc else acc + (reached -> taken.line))
     }
     val seen = checked.done.filter(done => via.contains(done.name))
+    val shared = parsed.imports.flatMap(_.sharing).toSet
     val (imported, clashes) = seen.foldLeft((Imported.none, Vector.empty[Problem])) { case ((acc, clashing), done) =>
       val line = via(done.name)
-      val definitions = done.report.entries.collect {
-        case entry if entry.status == Status.Defined => entry.made.map(Imported.Definition(done.name, entry.name, _, line))
+      val offered = done.report.entries.collect {
+        case entry if entry.status == Status.Defined || entry.status == Status.Declared || entry.status == Status.Asserted =>
+          entry.made.map(Imported.Definition(done.name, entry.name, _, line))
       }.flatten
+      // The domain vocabulary is composed as `Domain.composeSharing` composes two domains: a name
+      // both declare is a clash unless this document says it is shared, and shared it must agree.
+      val (definitions, vocabularyClash) =
+        Domain.composeSharing(vocabulary("what is imported before it", acc.definitions), vocabulary(done.name, offered), shared) match {
+          case Right(_) =>
+            val before = acc.definitions.map(_.made).collect { case Made.Opaque(n) => n; case Made.Declared(n, _) => n }.toSet
+            (offered.filterNot(d => d.made match {
+              case Made.Opaque(n) => before.contains(n)
+              case Made.Declared(n, _) => before.contains(n)
+              case _ => false
+            }), Vector.empty)
+          case Left(clash) =>
+            val names = clash.names.toSet
+            val why = clash.kind match {
+              case Domain.Clash.Kind.TypeOperator | Domain.Clash.Kind.Constant =>
+                s"${clash.names.mkString(", ")} ${if (clash.names.size == 1) "is" else "are"} declared by ${done.name} and by a document imported before it; a declared name has no origin, so the two are one whatever each meant"
+              case _ =>
+                s"${clash.names.mkString(", ")} ${if (clash.names.size == 1) "is" else "are"} shared and declared differently by ${done.name} and by a document imported before it"
+            }
+            (offered.filterNot(d => names.contains(d.name)),
+              Vector(Problem(line, why, Some(s"rename it in one of them, or write `import ${done.name} sharing ${clash.names.mkString(", ")}` where both mean one"), None)))
+        }
       val facts = done.report.entries.collect {
-        case entry if entry.status == Status.Defined || entry.status == Status.Proved =>
+        case entry if entry.status == Status.Defined || entry.status == Status.Proved || entry.status == Status.Asserted =>
           entry.facts.map { case (fact, t) => fact -> Imported.Fact(done.name, Kernel.cite(fact, t), entry.simp.contains(fact)) }
       }.flatten
       val failures = done.report.entries.collect {
@@ -144,10 +169,19 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
       val fresh = (name: String) => before(name).isEmpty
       (Imported(acc.definitions ++ definitions.filter(d => fresh(d.name)),
         acc.facts ++ facts.filter(f => fresh(f._1)), acc.failures ++ failures.filter(f => fresh(f._1))),
-        clashing ++ clash)
+        clashing ++ vocabularyClash ++ clash)
     }
     (imported, problems ++ clashes)
   }
+
+  /** The types and constants of a domain among imported definitions, as the `Domain` they declare. */
+  private def vocabulary(name: String, definitions: Vector[Imported.Definition]): Domain =
+    Domain(
+      name,
+      definitions.collect { case Imported.Definition(_, _, Made.Opaque(n), _) => n -> 0 },
+      definitions.collect { case Imported.Definition(_, _, Made.Declared(n, ty), _) => n -> ty },
+      Vector.empty
+    )
 
   /** Every document `name` imports, directly or through another import, among those read. */
   private def closure(name: String, read: Map[String, Option[Document.Parsed]]): Set[String] = {

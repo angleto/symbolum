@@ -54,7 +54,15 @@ object Document {
   final case class Parsed(declarations: Vector[Declaration], errors: Vector[Malformed], imports: Vector[Import] = Vector.empty)
 
   /** `import NAME`: the document of that name, whose definitions and theorems this one may use. */
-  final case class Import(line: Int, name: String)
+  final case class Import(
+    line: Int,
+    name: String,
+    /**
+     * `import NAME sharing A, B`: the types and constants named are one with the ones of the same
+     * name another import declares, rather than a clash. `Domain.composeSharing`, `docs/adr/0085`.
+     */
+    sharing: Vector[String] = Vector.empty
+  )
 
   /** Text that does not read as the grammar, at a line, with what was expected there. */
   final case class Malformed(line: Int, reason: String)
@@ -80,6 +88,38 @@ object Document {
 
     /** `theorem NAME : CLAIM`, with its proof; `theorem NAME [simp] : CLAIM` puts it in the simp set. */
     case Theorem(at: Int, name: String, claim: String, proof: Justification, simp: Boolean = false) extends Declaration(at)
+
+    /**
+     * `type NAME`: a type of the document's domain that nothing defines. It costs no belief, and
+     * nothing can be proved about its values beyond what the axioms say. `docs/adr/0085`.
+     */
+    case Opaque(at: Int, name: String) extends Declaration(at)
+
+    /** `constant NAME : TYPE`: a constant of the domain that nothing defines, an atom to every procedure. */
+    case Constant(at: Int, name: String, ty: String) extends Declaration(at)
+
+    /**
+     * `axiom NAME : CLAIM`: asserted, not proved. It is what the document asks to be believed, and
+     * every theorem that rests on it names it in its price.
+     */
+    case Axiom(at: Int, name: String, claim: String) extends Declaration(at)
+
+    /**
+     * `model`, an interpretation of every type and constant of the domain, a proof of every axiom
+     * read through it, and `end`. What it shows is that the axioms can all hold together, which is
+     * the one thing about a domain nothing else here can show. `docs/adr/0085`.
+     */
+    case Model(at: Int, types: Vector[Document.Model.Meaning], constants: Vector[Document.Model.Meaning], proofs: Vector[Document.Model.Proof], closed: Int)
+      extends Declaration(at)
+  }
+
+  object Model {
+
+    /** `type NAME := TYPE` or `constant NAME := TERM` inside a model. */
+    final case class Meaning(line: Int, name: String, text: String)
+
+    /** `axiom NAME by METHOD`, or `axiom NAME` and its proof, inside a model. */
+    final case class Proof(line: Int, name: String, proof: Justification)
   }
 
   /** One equation of a recursive definition, as text, and its line. */
@@ -229,6 +269,13 @@ object Document {
      */
     case Lra(from: Vector[Fact])
 
+    /**
+     * `settle [from F, G]`: a claim about the document's domain, decided as `Domain.Built.settle`
+     * decides one: the domain's axioms specialised at the claim's subjects, the propositional
+     * skeleton decided intuitionistically first, and the facts named as bridges. `docs/adr/0085`.
+     */
+    case Settle(from: Vector[Fact])
+
     /** `rewrite F, <- G`: the goal rewritten with the equations named until it is `T` or `t = t`. */
     case Rewrite(facts: Vector[Rewriting])
 
@@ -271,7 +318,7 @@ object Document {
 
   /** The words a method starts with. */
   val MethodKeywords: Vector[String] =
-    Vector("auto", "ring", "linarith", "arith", "lra", "rewrite", "simp", "exact", "apply", "first")
+    Vector("auto", "ring", "linarith", "arith", "lra", "settle", "rewrite", "simp", "exact", "apply", "first")
 
   /* ------------------------------------------------------------------ reading */
 
@@ -357,7 +404,7 @@ object Document {
   private final class Reader(lines: Vector[Line]) {
     private type Read[A] = Either[Malformed, (A, Int)]
 
-    private val Declarations = Set("import", "define", "datatype", "theorem")
+    private val Declarations = Set("import", "define", "datatype", "theorem", "type", "constant", "axiom", "model")
 
     private def lastLine: Int = lines.lastOption.map(_.number).getOrElse(0)
     private def at(position: Int): Option[Line] = lines.lift(position)
@@ -383,9 +430,9 @@ object Document {
               _ <- check(declarations.isEmpty && !errors.exists(error => error.line < line.number && !isImportError(error)), line.number,
                 "`import` comes before every `define` and `theorem`: move it to the top of the document")
               named <- documentName(line)
-              _ <- imports.find(_.name == named).fold(Right(()): Either[Malformed, Unit])(earlier =>
-                fail(line.number, s"$named is already imported on line ${earlier.line}"))
-            } yield Import(line.number, named)
+              _ <- imports.find(_.name == named._1).fold(Right(()): Either[Malformed, Unit])(earlier =>
+                fail(line.number, s"${named._1} is already imported on line ${earlier.line}"))
+            } yield Import(line.number, named._1, named._2)
             read match {
               case Right(taken) => go(position + 1, imports :+ taken, declarations, errors)
               case Left(error) => go(position + 1, imports, declarations, errors :+ error)
@@ -407,11 +454,20 @@ object Document {
     private def isImportError(error: Malformed): Boolean =
       lines.find(_.number == error.line).exists(_.keyword == "import")
 
-    /** The name an import line gives, which is a document's file name without `.sym`. */
-    private def documentName(line: Line): Either[Malformed, String] =
-      if (line.rest.isEmpty) fail(line.number, "`import` wants the name of a document")
-      else if (DocumentName.matches(line.rest)) Right(line.rest)
-      else fail(line.number, s"`${line.rest}` is not the name of a document: one word of letters, digits and `_`, starting with a letter")
+    /** The name an import line gives, which is a document's file name without `.sym`, and what it shares. */
+    private def documentName(line: Line): Either[Malformed, (String, Vector[String])] = {
+      val at = line.rest.indexOf(" sharing ")
+      val (document, shared) = if (at < 0) (line.rest, "") else (line.rest.take(at).trim, line.rest.drop(at + " sharing ".length).trim)
+      val names = shared.split(",").map(_.trim).filter(_.nonEmpty).toVector
+      if (document.isEmpty) fail(line.number, "`import` wants the name of a document")
+      else if (!DocumentName.matches(document))
+        fail(line.number, s"`$document` is not the name of a document: one word of letters, digits and `_`, starting with a letter")
+      else if (at >= 0 && names.isEmpty) fail(line.number, "`sharing` wants the names of the types and constants shared")
+      else names.find(n => !isName(n)) match {
+        case Some(bad) => fail(line.number, s"`$bad` is not a name")
+        case None => Right((document, names))
+      }
+    }
 
     private def declaration(position: Int): Read[Declaration] = {
       val line = lines(position)
@@ -442,12 +498,63 @@ object Document {
               case None => block(line, position + 1)
             }
           } yield (Declaration.Theorem(line.number, named, claim, read._1, simp), read._2)
+        case "type" =>
+          for {
+            _ <- check(isName(line.rest), line.number, s"`type` is written `type NAME`, and `${line.rest}` is not a name")
+          } yield (Declaration.Opaque(line.number, line.rest), position + 1)
+        case "constant" =>
+          for {
+            parts <- split(line, line.rest, ":", "constant NAME : TYPE")
+            _ <- name(line, parts._1)
+          } yield (Declaration.Constant(line.number, parts._1, parts._2), position + 1)
+        case "axiom" =>
+          for {
+            parts <- split(line, line.rest, ":", "axiom NAME : CLAIM")
+            _ <- name(line, parts._1)
+            _ <- check(trailingBy(parts._2)._2.isEmpty, line.number, s"an axiom is asserted, not proved: `axiom ${parts._1}` takes no `by`")
+          } yield (Declaration.Axiom(line.number, parts._1, parts._2), position + 1)
+        case "model" =>
+          for {
+            _ <- check(line.rest.isEmpty, line.number, "`model` stands on its own line, and its interpretation follows up to `end`")
+            read <- model(line, position + 1)
+          } yield read
         case other =>
-          fail(line.number, s"a document holds `import`, `define`, `datatype` and `theorem` at its top level, and this line starts with `$other`")
+          fail(line.number, s"a document holds `import`, `define`, `datatype`, `theorem`, `type`, `constant`, `axiom` and `model` at its top level, and this line starts with `$other`")
       }
     }
 
     /** The equations of a recursive definition, one per line, up to `end`: the equations, the line of `end`, and the position after it. */
+    /** The lines of a model after `model`, up to its `end`. */
+    private def model(opener: Line, position: Int): Read[Declaration] = {
+      def go(current: Int, types: Vector[Model.Meaning], constants: Vector[Model.Meaning], proofs: Vector[Model.Proof]): Read[Declaration] =
+        at(current) match {
+          case None => fail(lastLine, s"the model opened on line ${opener.number} has no `end`")
+          case Some(line) if line.text == "end" =>
+            Right((Declaration.Model(opener.number, types, constants, proofs, line.number), current + 1))
+          case Some(line) if line.keyword == "type" || line.keyword == "constant" =>
+            split(line, line.rest, ":=", s"${line.keyword} NAME := ${if (line.keyword == "type") "TYPE" else "TERM"}").flatMap { case (named, text) =>
+              name(line, named).flatMap { _ =>
+                val meaning = Model.Meaning(line.number, named, text)
+                if (line.keyword == "type") go(current + 1, types :+ meaning, constants, proofs)
+                else go(current + 1, types, constants :+ meaning, proofs)
+              }
+            }
+          case Some(line) if line.keyword == "axiom" =>
+            val (named, by) = trailingBy(line.rest)
+            for {
+              _ <- name(line, named)
+              read <- by match {
+                case Some(text) => method(line, text).map(m => (Justification.By(line.number, m), current + 1))
+                case None => block(line, current + 1)
+              }
+              rest <- go(read._2, types, constants, proofs :+ Model.Proof(line.number, named, read._1))
+            } yield rest
+          case Some(line) =>
+            fail(line.number, s"a model holds `type NAME := TYPE`, `constant NAME := TERM` and `axiom NAME` with its proof, up to `end`, and this line starts with `${line.keyword}`")
+        }
+      go(position, Vector.empty, Vector.empty, Vector.empty)
+    }
+
     private def equations(opener: Line, position: Int): Either[Malformed, (Vector[Equation], Int, Int)] = {
       @annotation.tailrec
       def go(current: Int, read: Vector[Equation]): Either[Malformed, (Vector[Equation], Int, Int)] =
@@ -768,6 +875,7 @@ object Document {
           case "linarith" => from.map(Method.Linarith(_))
           case "arith" => from.map(Method.Arith(_))
           case "lra" => from.map(Method.Lra(_))
+          case "settle" => from.map(Method.Settle(_))
           case "rewrite" =>
             if (atDepthZero(rest, " at ") >= 0)
               fail(line.number, "`rewrite ... at h` rewrites a fact of the proof and is a step on a line of its own, not a method")
