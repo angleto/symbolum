@@ -169,7 +169,7 @@ final class Elaborate private (
    * defect of `Simp`, and the elaborator refuses to exist with it.
    */
   private lazy val clauses: Vector[Kernel.Thm] =
-    Simp.clauses(chain.widest.logic, chain.widest.theory, chain.widest.notation)
+    Simp.clauses(chain.widest.logic, chain.classical, chain.widest.theory, chain.widest.notation)
       .fold(error => throw new IllegalStateException(s"the simp clauses do not derive: ${error.message}"), identity)
 
   /** The clauses and the base as rules, which every `simp` starts from. */

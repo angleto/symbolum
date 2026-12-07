@@ -61,16 +61,24 @@ object Simp {
     "!p:bool. (F ==> p) = T",
     "!p:bool. (p ==> p) = T",
     "(~T) = F",
-    "(~F) = T"
+    "(~F) = T",
+    "!a:'a. !b:'a. COND T a b = a",
+    "!a:'a. !b:'a. COND F a b = b"
   )
 
   /**
-   * The clauses, derived: each by `Kernel.deductAntisym` from a proof in each direction, and
-   * checked against [[Clauses]] read in `theory`. They are not asked of the tactic surface, which
-   * reads `=` between two propositions as an equation of some domain and does not prove
-   * `(x = x) = T` at a type variable.
+   * The clauses, derived: each of the connectives' by `Kernel.deductAntisym` from a proof in each
+   * direction, and checked against [[Clauses]] read in `theory`. They are not asked of the tactic
+   * surface, which reads `=` between two propositions as an equation of some domain and does not
+   * prove `(x = x) = T` at a type variable.
+   *
+   * The last two are `COND`'s at a decided guard, `classical`'s `COND_TRUE` and `COND_FALSE` with
+   * the guard discharged by `T` and by `~F` through `Rules.matchMp`. Those two are implications, a
+   * conditional equation `Rewrite` does not apply, so before these a `simp [h]` that had turned a
+   * guard into `T` or `F` left `COND T a b` standing and every document wanting it proved the
+   * instance at its own type.
    */
-  def clauses(logic: Logic, theory: Theory, notation: Notation): Either[LogicError, Vector[Kernel.Thm]] = {
+  def clauses(logic: Logic, classical: Classical, theory: Theory, notation: Notation): Either[LogicError, Vector[Kernel.Thm]] = {
     val rules = logic.rules
     val p = Term.variable("p", Type.Bool)
     val x = Term.variable("x", TyVar("a"))
@@ -111,7 +119,10 @@ object Simp {
       // (~T) = F and (~F) = T
       both(for { n <- logic.mkNot(truth); f <- assume(falsity); e <- rules.falsityElim(n, f) } yield e,
         for { n <- logic.mkNot(truth).flatMap(assume); t <- rules.truth; e <- rules.notElim(n, t) } yield e),
-      both(assume(falsity).flatMap(rules.notIntro(falsity, _)), rules.truth)
+      both(assume(falsity).flatMap(rules.notIntro(falsity, _)), rules.truth),
+      // COND T a b = a and COND F a b = b
+      for { c <- classical.fact(Classical.CondTrue); t <- rules.truth; e <- rules.matchMp(c, t) } yield e,
+      for { c <- classical.fact(Classical.CondFalse); n <- assume(falsity).flatMap(rules.notIntro(falsity, _)); e <- rules.matchMp(c, n) } yield e
     )
     Clauses.zip(derived).foldLeft[Either[LogicError, Vector[Kernel.Thm]]](Right(Vector.empty)) { case (acc, (text, clause)) =>
       for {

@@ -288,4 +288,24 @@ class TransitionTheorySpec extends AnyFlatSpec with Matchers {
     proved(report, "AT_A_TERM")
     refused(report, "NOT_APPLIED").mkString should include("disjunction")
   }
+
+  /* ------------------------------------------------------------------ simp and COND */
+
+  "`simp`" should "take COND apart at a decided guard, at any type, and leave it at an undecided one" in {
+    val report = check(
+      """theorem HIDDEN : !a:num. !b:num. COND F a 0 = COND F b 0 by simp
+        |theorem SHOWN : !a:real. !b:real. COND T a b = a by simp
+        |theorem BY_THE_GUARD : !p:bool. !n:num. p ==> COND p (n + 1) 0 = n + 1
+        |proof
+        |  fix p n
+        |  assume h
+        |  by simp [h]
+        |qed
+        |theorem UNDECIDED : !p:bool. !a:num. !b:num. COND p a b = a by simp
+        |""")
+    proved(report, "HIDDEN")
+    proved(report, "SHOWN")
+    proved(report, "BY_THE_GUARD")
+    refused(report, "UNDECIDED") should not be empty
+  }
 }
