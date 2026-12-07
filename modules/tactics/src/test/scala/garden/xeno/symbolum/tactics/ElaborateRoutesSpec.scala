@@ -41,7 +41,7 @@ class ElaborateRoutesSpec extends AnyFlatSpec with Matchers {
       ("show naming another claim", theorem("!x:real. x = x", "  fix x\n  show x = x + 0 by ring"), Status.Incomplete, 4,
         "`show` names x = x + 0, and the goal is x = x"),
       ("obtain from no existential", theorem("!x:real. x = x ==> x = x", "  fix x\n  assume h\n  obtain y k from h"), Status.Incomplete, 5,
-        "h is x = x, which is not an existential"),
+        "what is left of h at y is x = x, which is not an existential"),
       ("split on no conjunction", theorem("!x:real. x = x", "  fix x\n  split\n  case left:\n    by ring\n  case right:\n    by ring\n  end"),
         Status.Incomplete, 4, "`split` wants a goal of the form A /\\ B"),
       ("left on no disjunction", theorem("!x:real. x = x", "  fix x\n  left\n  by ring"), Status.Incomplete, 4,

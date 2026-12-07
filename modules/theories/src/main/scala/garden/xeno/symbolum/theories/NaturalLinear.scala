@@ -20,7 +20,7 @@ import garden.xeno.symbolum.logic.*
  */
 final class NaturalLinear private (steps: NumberSteps) {
 
-  /** `goal`, a comparison of naturals or a conjunction of them, from `facts`, or the refusal. */
+  /** `goal`, a comparison of naturals, the denial of one, or a conjunction of them, from `facts`, or the refusal. */
   def apply(facts: Seq[Kernel.Thm], goal: Term): Either[LogicError, Kernel.Thm] = steps.numLin(facts, goal)
 }
 

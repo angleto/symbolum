@@ -928,6 +928,10 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     "Document.Justification",
     "Document.Step",
     "Document.Method",
+    // An argument a fact is applied to, `L a (t) h`, since `docs/adr/0084`: a word or a written
+    // term. The census reads enums and sealed hierarchies, which is why `Document.Fact` and
+    // `Document.Rewriting`, plain case classes beside it, are not named here.
+    "Document.Argument",
 
     // What a checked declaration is and how it stood, which is a report and not a refusal: every
     // problem the report carries has its next step already, asked of `Remedy` where the refusal was

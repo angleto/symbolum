@@ -92,15 +92,20 @@ class PropositionalSpec extends AnyFlatSpec with Matchers {
     // comment names, asserted rather than described, because a reader who took `Countermodel` for
     // "unprovable" would be wrong in exactly this case.
     //
-    // The symmetry of equality is the witness. `p = q` and `q = p` are two bool-typed subterms that
+    // The symmetry of equality is the witness. `f = g` and `g = f` are two bool-typed subterms that
     // no connective built, so they are two atoms and the implication between them is `A ==> B`.
+    //
+    // **Until 2026-12-07 the witness was `(p = q) ==> (q = p)` over two propositions**, and it went
+    // red the day `docs/adr/0084` taught this procedure that an equation between propositions is
+    // their equivalence: the goal was proved, which is the right answer. The equation is at
+    // `bool -> bool` now, a type no connective reads, so the two sides are still two atoms.
     //
     // **The first version of this test used `(!x:bool. x) ==> (!y:bool. y)` and was proved**, which
     // is the right answer and not the one it was written to check: binders here are locally
     // nameless (`docs/adr/0002`), so those two are the **same term**, the goal is `A ==> A`, and
     // nothing about atoms was being tested. Renaming a bound variable is not a way to make two
     // atoms.
-    propositional.decide(read("!p:bool. !q:bool. (p = q) ==> (q = p)")) match {
+    propositional.decide(read("!f:bool -> bool. !g:bool -> bool. (f = g) ==> (g = f)")) match {
       case Propositional.Verdict.Countermodel(assignment) => assignment should have length 2
       case other => fail(s"expected the schema to be refuted, got $other")
     }
@@ -131,7 +136,7 @@ class PropositionalSpec extends AnyFlatSpec with Matchers {
     // the test two above this one, where a goal that HOLDS comes back with a countermodel because
     // the reason it holds lives inside an atom. Filed as `Decided`, `LogicError.decided` would
     // answer yes about a theorem, which is the one merge `LogicError.Standing` exists to prevent.
-    val holds = read("!p:bool. !q:bool. (p = q) ==> (q = p)")
+    val holds = read("!f:bool -> bool. !g:bool -> bool. (f = g) ==> (g = f)")
 
     withClue("this goal is true and its skeleton is not: ") {
       LogicError.decided(propositional.prove(holds)) shouldBe false
@@ -148,7 +153,7 @@ class PropositionalSpec extends AnyFlatSpec with Matchers {
     // "the search never ran". A search DID run here: it came back with an assignment, which is
     // something only a finished search can produce. `Unread` is right about this refusal under the
     // first reading and false under the second.
-    val holds = read("!p:bool. !q:bool. (p = q) ==> (q = p)")
+    val holds = read("!f:bool -> bool. !g:bool -> bool. (f = g) ==> (g = f)")
 
     propositional.prove(holds) match {
       case Left(refusal @ SkeletonFailsAt(_, assignment)) =>

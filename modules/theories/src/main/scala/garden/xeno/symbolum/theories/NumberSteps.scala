@@ -169,6 +169,7 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
   def numLin(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     logic.destConj(goal) match {
       case Some((l, r)) => for { a <- numLin(facts, l); b <- numLin(facts, r); out <- conj(a, b) } yield out
+      case None if logic.destNot(goal).isDefined => denied(facts, logic.destNot(goal).get)
       case None if Term.destEq(goal).exists(e => Term.typeOf(e._1) == Numbers) =>
         val (a, b) = Term.destEq(goal).get
         for {
@@ -210,6 +211,24 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
               } yield out
         } yield out
     }
+
+  /**
+   * `~p`, for `p` a comparison or an equation of naturals: `p` beside the facts proves `0 < 0`, which
+   * `NUM_LT_IRREFL` denies. The facts being contradictory with `p` is the whole of the argument, so
+   * nothing here reads a negation as a comparison the other way round; what is denied is only ever
+   * the goal, and a denied fact is still refused by [[lifted]].
+   */
+  def denied(facts: Seq[Kernel.Thm], p: Term): R[Kernel.Thm] =
+    if (comparison(p).isEmpty && !Term.destEq(p).exists(e => Term.typeOf(e._1) == Numbers))
+      Left(NotOfForm("a comparison of naturals, or the denial of one", p))
+    else
+      for {
+        assumed <- LogicError.lift(Kernel.assume(p))
+        absurd <- instance("(0:num) < 0").flatMap(numLin(facts :+ assumed, _))
+        irreflexive <- instance("~((0:num) < 0)").flatMap(tg => fact("NUM_LT_IRREFL").flatMap(rules.specToReduced(_, tg)))
+        falsity <- rules.notElim(irreflexive, absurd)
+        out <- rules.notIntro(p, falsity)
+      } yield out
 
   /** `goal` over the reals by `Linarith`, after the embedding, with every image of a natural known to be non-negative. */
   def onImages(eqs: Vector[Kernel.Thm], facts: Vector[Kernel.Thm], goal: Term): R[Kernel.Thm] =

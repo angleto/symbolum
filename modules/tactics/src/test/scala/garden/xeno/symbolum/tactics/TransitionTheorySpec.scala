@@ -1,0 +1,245 @@
+package garden.xeno.symbolum.tactics
+
+import org.scalatest.flatspec.AnyFlatSpec
+import org.scalatest.matchers.should.Matchers
+
+/**
+ * The steps and methods a theory of a transition system asked of the language, each a true claim
+ * the checker refused before `docs/adr/0084`, written as the smallest document that shows it.
+ *
+ * They were found writing one such theory, whose state is a datatype and whose properties are
+ * invariants of each operation, and they are the ones whose workaround cost the most lines: a
+ * propositional step sent to an arithmetic procedure by its shape, an equation that could be used
+ * in one direction only and only on the goal, a lemma that could be cited but not applied to
+ * anything, a negation that could not be assumed, an equality the propositional reading saw as an
+ * atom, and an existential opened one variable at a time.
+ *
+ * Every positive case sits beside the input that would make it vacuous: a claim that is false, a
+ * step written the old way where the old way does not reach, or an argument of the wrong kind. A
+ * checker that accepted everything would pass the first half and fail the second.
+ */
+class TransitionTheorySpec extends AnyFlatSpec with Matchers {
+  import Elaborate.{Report, Status}
+
+  private lazy val elaborate: Elaborate = Elaborate.standard
+
+  private def check(text: String): Report = {
+    val report = elaborate.check(text.stripMargin)
+    report.syntax shouldBe empty
+    report
+  }
+
+  private def entry(report: Report, name: String): Elaborate.Entry =
+    report.entries.find(_.name == name).getOrElse(fail(s"no declaration $name in ${report.render}"))
+
+  private def proved(report: Report, name: String): Unit = {
+    val found = entry(report, name)
+    withClue(found.problems.map(p => s"line ${p.line}: ${p.reason}").mkString("\n")) {
+      found.status shouldBe Status.Proved
+    }
+  }
+
+  private def refused(report: Report, name: String): Vector[String] = {
+    val found = entry(report, name)
+    found.status should not be Status.Proved
+    found.problems.map(_.reason)
+  }
+
+  /* ------------------------------------------------------------------ auto */
+
+  "`auto`" should "settle a tautology whose atoms are applications or equations, which no procedure's shape claims" in {
+    val report = check(
+      """theorem A3 : !d:num -> bool. !e:num -> bool. !t:num. ~d t ==> ~e t ==> ~d t /\ ~e t by auto
+        |theorem A7 : !u:num. !x:num. !m:bool. (u = x \/ m) ==> ~(u = x) ==> m by auto
+        |theorem NOT_A_TAUTOLOGY : !d:num -> bool. !t:num. ~d t ==> d t by auto
+        |""")
+    proved(report, "A3")
+    proved(report, "A7")
+    refused(report, "NOT_A_TAUTOLOGY") should not be empty
+  }
+
+  it should "read an equation between propositions as their equivalence" in {
+    val report = check(
+      """theorem G6 : !a:bool. !b:bool. (a = b) ==> a ==> b by auto
+        |theorem G6_FROM : !a:bool. !b:bool. (a = b) ==> a ==> b
+        |proof
+        |  fix a b
+        |  assume h ha
+        |  by auto from h, ha
+        |qed
+        |theorem NOT_EQUIVALENT : !a:bool. !b:bool. (a ==> b) ==> a = b by auto
+        |""")
+    proved(report, "G6")
+    proved(report, "G6_FROM")
+    refused(report, "NOT_EQUIVALENT") should not be empty
+  }
+
+  it should "use an equation it was given on both sides of the goal, under a function" in {
+    val report = check(
+      """theorem G8 : !a:num. !b:num. !f:num -> num. a = b ==> f b = f a by auto
+        |theorem G8_PROP : !a:num. !b:num. !p:num -> bool. a = b ==> p a ==> p b by auto
+        |theorem NOT_INJECTIVE : !a:num. !b:num. !f:num -> num. f a = f b ==> a = b by auto
+        |""")
+    proved(report, "G8")
+    proved(report, "G8_PROP")
+    refused(report, "NOT_INJECTIVE") should not be empty
+  }
+
+  /* ------------------------------------------------------------------ arith */
+
+  "`arith`" should "settle the denial of a comparison of naturals" in {
+    val report = check(
+      """theorem G2 : ~((1:num) = 0) by arith
+        |theorem NOT_BELOW : !x:num. ~(x + 1 <= x) by arith
+        |theorem NOT_LESS : !x:num. !y:num. x <= y ==> ~(y < x) by arith
+        |theorem FALSE_DENIAL : !x:num. ~(x = x + 0) by arith
+        |""")
+    proved(report, "G2")
+    proved(report, "NOT_BELOW")
+    proved(report, "NOT_LESS")
+    refused(report, "FALSE_DENIAL") should not be empty
+  }
+
+  /* ------------------------------------------------------------------ rewrite */
+
+  // In both theorems below the goal never mentions `f x`, so rewriting the goal from left to right
+  // with `h` has nothing to do: the reversal, or the rewrite inside `k`, is what proves it.
+  private val equationUnderAFunction =
+    "!f:num -> num. !g:num -> bool. !x:num. !y:num. f x = y ==> g (f x) ==> g y"
+
+  "`rewrite`" should "rewrite from right to left with `<-`" in {
+    val report = check(
+      s"""theorem BACKWARDS : $equationUnderAFunction
+         |proof
+         |  fix f g x y
+         |  assume h k
+         |  rewrite <- h
+         |  by exact k
+         |qed
+         |theorem FORWARDS : $equationUnderAFunction
+         |proof
+         |  fix f g x y
+         |  assume h k
+         |  rewrite h
+         |  by exact k
+         |qed
+         |theorem AS_METHOD : $equationUnderAFunction
+         |proof
+         |  fix f g x y
+         |  assume h k
+         |  by rewrite <- h then exact k
+         |qed
+         |""")
+    proved(report, "BACKWARDS")
+    proved(report, "AS_METHOD")
+    refused(report, "FORWARDS") should not be empty
+  }
+
+  it should "rewrite inside a fact of the proof with `at`" in {
+    val report = check(
+      s"""theorem INSIDE : $equationUnderAFunction
+         |proof
+         |  fix f g x y
+         |  assume h k
+         |  rewrite h at k
+         |  by exact k
+         |qed
+         |theorem NOT_A_FACT : $equationUnderAFunction
+         |proof
+         |  fix f g x y
+         |  assume h k
+         |  rewrite h at nothing
+         |  by exact k
+         |qed
+         |""")
+    proved(report, "INSIDE")
+    refused(report, "NOT_A_FACT").mkString should include("nothing")
+  }
+
+  /* ------------------------------------------------------------------ application */
+
+  "A fact" should "be a lemma applied to terms, written after its name" in {
+    val report = check(
+      """theorem L0 : !n:num. n <= n + 1 by arith
+        |theorem AT_THREE : (3:num) <= 4 by arith from L0 3
+        |theorem UNAPPLIED : (3:num) <= 4 by arith from L0
+        |theorem WRONG_TYPE : (3:num) <= 4 by arith from L0 T
+        |theorem PARENTHESISED : !k:num. k + 1 <= k + 2 by arith from L0 (k + 1)
+        |""")
+    proved(report, "AT_THREE")
+    refused(report, "UNAPPLIED") should not be empty
+    refused(report, "WRONG_TYPE") should not be empty
+    proved(report, "PARENTHESISED")
+  }
+
+  it should "be a lemma applied to facts, its premises discharged by them" in {
+    val report = check(
+      """theorem L1 : !a:num. !b:num. a < b ==> a <= b by arith
+        |theorem L2 : !a:num. !b:num. !c:num. a <= b ==> b <= c ==> a <= c by arith
+        |theorem FORWARD : !x:num. !y:num. x < y ==> x <= y
+        |proof
+        |  fix x y
+        |  assume h
+        |  by exact L1 h
+        |qed
+        |theorem MIXED : !x:num. !y:num. !z:num. x < y ==> y <= z ==> x <= z
+        |proof
+        |  fix x y z
+        |  assume h k
+        |  have hx : x <= y by exact L1 h
+        |  by exact L2 x y z hx k
+        |qed
+        |theorem WRONG_PREMISE : !x:num. !y:num. y < x ==> x <= y
+        |proof
+        |  fix x y
+        |  assume h
+        |  by exact L1 h
+        |qed
+        |""")
+    proved(report, "FORWARD")
+    proved(report, "MIXED")
+    refused(report, "WRONG_PREMISE") should not be empty
+  }
+
+  /* ------------------------------------------------------------------ assume, obtain */
+
+  "`assume`" should "introduce the proposition a negation denies, leaving falsity to prove" in {
+    val report = check(
+      """theorem CONTRAPOSITIVE : !p:bool. !q:bool. (p ==> q) ==> ~q ==> ~p
+        |proof
+        |  fix p q
+        |  assume h k hp
+        |  by auto from h, k, hp
+        |qed
+        |theorem NOT_A_NEGATION : !p:bool. p ==> p
+        |proof
+        |  fix p
+        |  assume h k
+        |  by exact h
+        |qed
+        |""")
+    proved(report, "CONTRAPOSITIVE")
+    refused(report, "NOT_A_NEGATION").mkString should include("assume k")
+  }
+
+  "`obtain`" should "open several existentials at once, the last name the hypothesis" in {
+    val report = check(
+      """theorem BOTH : (?a:num. ?b:num. a + b = 1) ==> ?c:num. c <= 1
+        |proof
+        |  assume e
+        |  obtain a b h from e
+        |  witness a
+        |  by arith from h
+        |qed
+        |theorem TOO_MANY : (?a:num. a = 1) ==> ?c:num. c <= 1
+        |proof
+        |  assume e
+        |  obtain a b h from e
+        |  witness a
+        |  by arith from h
+        |qed
+        |""")
+    proved(report, "BOTH")
+    refused(report, "TOO_MANY") should not be empty
+  }
+}

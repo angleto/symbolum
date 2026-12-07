@@ -491,6 +491,117 @@ final class Elaborate private (
     private def fact(line: Int, context: Context, goal: Term, name: String): Checked[Kernel.Thm] =
       lookup(line, context, goal, name).fold(Checked.failed, Checked.ok)
 
+    /**
+     * A fact as written: the name looked up, then each argument applied to it in turn.
+     *
+     * An argument is a term where the theorem is a universal at that point, and a fact discharging
+     * its first premise otherwise. A word is read as a fact under a universal only where it names a
+     * fact and no fixed variable, so `L x` with `x` fixed is always the instance at `x`; a term in
+     * parentheses is always a term. `docs/adr/0084` is the decision.
+     */
+    private def resolve(line: Int, context: Context, goal: Term, written: Document.Fact): Either[Problem, Kernel.Thm] =
+      lookup(line, context, goal, written.name).flatMap { start =>
+        written.arguments.foldLeft[Either[Problem, Kernel.Thm]](Right(start)) { (acc, argument) =>
+          acc.flatMap(applying(line, context, goal, written, _, argument))
+        }
+      }
+
+    private def resolved(line: Int, context: Context, goal: Term, written: Document.Fact): Checked[Kernel.Thm] =
+      resolve(line, context, goal, written).fold(Checked.failed, Checked.ok)
+
+    private def applying(
+      line: Int,
+      context: Context,
+      goal: Term,
+      written: Document.Fact,
+      theorem: Kernel.Thm,
+      argument: Document.Argument
+    ): Either[Problem, Kernel.Thm] = {
+      def fromLogic[A](result: Either[LogicError, A]): Either[Problem, A] =
+        result.left.map(error =>
+          at(line, context, goal, s"in `${written.text}`, at ${argument.text}: ${error.render(scope.show)}", Some(Remedy.of(scope, error).message)))
+      val domain = logic.destForallPredicate(theorem.conclusion).flatMap(p => Type.destFun(Term.typeOf(p)).map(_._1))
+      def asTerm(text: String): Either[Problem, Kernel.Thm] =
+        domain match {
+          case None =>
+            Left(at(line, context, goal,
+              s"in `${written.text}`, ${argument.text} is a term and ${scope.show(theorem.conclusion)} has no quantifier left to take it",
+              Some("a fact discharging a premise is named, not written in parentheses")))
+          case Some(ty) =>
+            for {
+              term <- fromLogic(Parser.term(scope.theory, scope.notation, text, Some(ty), context.types))
+              specialised <- fromLogic(rules.spec(term, theorem))
+            } yield specialised
+        }
+      def asFact(name: String): Either[Problem, Kernel.Thm] =
+        lookup(line, context, goal, name).flatMap(premise => fromLogic(rules.matchMp(theorem, premise)))
+      argument match {
+        case Document.Argument.Written(text) => asTerm(text)
+        case Document.Argument.Word(word) =>
+          val variable = context.fixed.exists(_.name == word)
+          val named = !variable && lookup(line, context, goal, word).isRight
+          if (domain.isDefined && !named) asTerm(word) else asFact(word)
+      }
+    }
+
+    /**
+     * `!x. A ==> P` proved as `P` from the facts and `A`, at variables fresh for the goal and the
+     * facts, then `A` discharged and the quantifiers put back.
+     *
+     * For a procedure that reads only an open goal and takes its premises as facts, which `arith`
+     * is: `!n:num. n <= n + 1 by arith` and `!a:num. !b:num. a < b ==> a <= b by arith` were refused
+     * as "expected a comparison of naturals" until 2026-12-07, although each is the same question as
+     * the goal after `fix` and `assume`.
+     */
+    private def underQuantifiers(goal: Term, facts: Vector[Kernel.Thm])(prove: (Vector[Kernel.Thm], Term) => Either[LogicError, Kernel.Thm]): Either[LogicError, Kernel.Thm] = {
+      def premisesOf(body: Term): (List[Term], Term) =
+        logic.destImp(body) match {
+          case Some((antecedent, rest)) =>
+            val (more, conclusion) = premisesOf(rest)
+            (antecedent :: more, conclusion)
+          case None => (Nil, body)
+        }
+      val avoid = (goal +: facts.flatMap(f => f.conclusion +: f.hypotheses)).flatMap(Term.freeVariables).toSet
+      for {
+        stripped <- Logic.stripForall(goal)
+        fresh = stripped._1.foldLeft(Vector.empty[FVar])((chosen, v) => chosen :+ Conv.freshVariable(v.name, v.ty, avoid ++ chosen))
+        held <- LogicError.lift(Kernel.assume(goal))
+        opened <- rules.specPrefix(held, fresh.toList)
+        (antecedents, conclusion) = premisesOf(opened.conclusion)
+        assumed <- sequenceLogic(antecedents.toVector.map(a => LogicError.lift(Kernel.assume(a))))
+        proved <- prove(facts ++ assumed, conclusion)
+        discharged <- antecedents.reverse.foldLeft[Either[LogicError, Kernel.Thm]](Right(proved))((acc, a) => acc.flatMap(rules.disch(a, _)))
+        closed <- rules.genAll(discharged, fresh.toList)
+      } yield closed
+    }
+
+    /** The equations a fact states, turned to be read right to left where `<-` asked for it. */
+    private def equationsOf(line: Int, context: Context, goal: Term, written: Document.Rewriting): Either[Problem, Vector[Kernel.Thm]] =
+      for {
+        theorem <- resolve(line, context, goal, written.fact)
+        equations <- Simp.equations(logic, theorem).left.map(error => problem(scope, line, error, Some(context.render(scope, goal))))
+        turned <-
+          if (!written.reversed) Right(equations)
+          else sequenceLogic(equations.map(reverse)).left.map(error =>
+            at(line, context, goal, s"`${written.text}`: ${error.render(scope.show)}", Some(Remedy.of(scope, error).message)))
+      } yield turned
+
+    /** `|- !x. l = r` as `|- !x. r = l`, the quantifiers opened at fresh variables and put back. */
+    private def reverse(equation: Kernel.Thm): Either[LogicError, Kernel.Thm] = {
+      val avoid = (equation.conclusion +: equation.hypotheses).flatMap(Term.freeVariables).toSet
+      for {
+        stripped <- Logic.stripForall(equation.conclusion)
+        fresh = stripped._1.foldLeft(Vector.empty[FVar])((chosen, v) => chosen :+ Conv.freshVariable(v.name, v.ty, avoid ++ chosen))
+        opened <- rules.specPrefix(equation, fresh.toList)
+        turned <- Conv.sym(opened)
+        closed <- rules.genAll(turned, fresh.toList)
+      } yield closed
+    }
+
+    private def allEquations(line: Int, context: Context, goal: Term, written: Vector[Document.Rewriting]): Either[Problem, Vector[Kernel.Thm]] =
+      written.foldLeft[Either[Problem, Vector[Kernel.Thm]]](Right(Vector.empty))((acc, w) =>
+        acc.flatMap(done => equationsOf(line, context, goal, w).map(done ++ _)))
+
     /** `goal` by `proof`, in `context`. */
     def establish(context: Context, goal: Term, proof: Justification): Checked[Kernel.Thm] =
       proof match {
@@ -541,14 +652,22 @@ final class Elaborate private (
           names.toList match {
             case Nil => run(context, goal, rest, end)
             case name :: more =>
-              logic.destImp(goal) match {
-                case None => refuse(line, context, goal, s"`assume $name` wants a goal of the form A ==> B")
-                case Some((antecedent, consequent)) =>
+              // A negation `~A` is assumed as `A`, leaving falsity to prove: it is `A ==> F` by the
+              // definition of `~`, and `Rules.notIntro` is the step back.
+              (logic.destImp(goal), logic.destNot(goal)) match {
+                case (Some((antecedent, consequent)), _) =>
                   for {
                     assumed <- attempt(line, context, goal)(LogicError.lift(Kernel.assume(antecedent)))
                     inner <- run(context.know(name, assumed), consequent, Step.Assume(line, more.toVector) :: rest, end)
                     discharged <- attempt(line, context, goal)(rules.disch(antecedent, inner))
                   } yield discharged
+                case (None, Some(denied)) =>
+                  for {
+                    assumed <- attempt(line, context, goal)(LogicError.lift(Kernel.assume(denied)))
+                    inner <- run(context.know(name, assumed), logic.falsity, Step.Assume(line, more.toVector) :: rest, end)
+                    negated <- attempt(line, context, goal)(rules.notIntro(denied, inner))
+                  } yield negated
+                case (None, None) => refuse(line, context, goal, s"`assume $name` wants a goal of the form A ==> B, or ~A")
               }
           }
 
@@ -580,16 +699,8 @@ final class Elaborate private (
               }
           })
 
-        case Step.Obtain(line, name, hypothesis, from) :: rest =>
-          for {
-            existential <- fact(line, context, goal, from)
-            predicate <- logic.destExistsPredicate(existential.conclusion).fold(
-              refuse(line, context, goal, s"$from is ${scope.show(existential.conclusion)}, which is not an existential"))(Checked.ok)
-            opened <- instantiate(line, context, goal, predicate, name)
-            assumed <- attempt(line, context, goal)(LogicError.lift(Kernel.assume(opened._2)))
-            inner <- run(context.fix(opened._1).know(hypothesis, assumed), goal, rest, end)
-            eliminated <- attempt(line, context, goal)(rules.existsElim(existential, opened._1, inner))
-          } yield eliminated
+        case Step.Obtain(line, variables, hypothesis, from) :: rest =>
+          resolved(line, context, goal, from).flatMap(existential => obtaining(line, context, goal, existential, from.text, variables.toList, hypothesis, rest, end))
 
         case Step.Cases(line, name, text, branches) :: rest =>
           unreachable(line, rest).andThen(for {
@@ -648,34 +759,81 @@ final class Elaborate private (
               } yield introduced
           }
 
-        case Step.Rewrite(line, names) :: rest =>
+        case Step.Rewrite(line, written, None) :: rest =>
           for {
-            facts <- Checked.all(names.map(fact(line, context, goal, _)))
-            equations <- Checked.all(facts.map(f => attempt(line, context, goal)(Simp.equations(logic, f)))).map(_.flatten)
-            moved <- rewritten(line, context, goal, names, equations)
+            equations <- allEquations(line, context, goal, written).fold(Checked.failed, Checked.ok)
+            moved <- rewritten(line, context, goal, written, equations)
             result <-
               if (closes(moved._2)) unreachable(line, rest).andThen(closeBy(line, context, goal, moved._1, moved._2))
               else run(context, moved._2, rest, end).flatMap(inner => carry(line, context, goal, moved._1, inner))
           } yield result
 
-        case Step.Simp(line, names) :: rest =>
+        // A fact of the proof rewritten in place: the new one replaces it under the same name, and
+        // rests on what the old one and the equations rested on.
+        case Step.Rewrite(line, written, Some(target)) :: rest =>
+          context.facts.reverseIterator.collectFirst { case (known, theorem) if known == target => theorem } match {
+            case None =>
+              refuse(line, context, goal, s"`rewrite ... at $target` rewrites a fact of this proof, and it holds none named $target",
+                Some("a lemma is rewritten by stating its instance with `have`; `at` names a hypothesis or a `have`"))
+            case Some(old) =>
+              for {
+                equations <- allEquations(line, context, goal, written).fold(Checked.failed, Checked.ok)
+                moved <- rewriting(written, equations, old.conclusion)
+                  .fold({ case (message, next) => refuse(line, context, goal, s"at $target: $message", next) }, Checked.ok)
+                replaced <- attempt(line, context, goal)(LogicError.lift(Kernel.eqMp(moved._1, old)))
+                result <- run(context.replace(target, replaced), goal, rest, end)
+              } yield result
+          }
+
+        case Step.Simp(line, written) :: rest =>
           for {
-            rules <- simpSet(line, context, goal, names)
-            moved <- simplified(line, context, goal, names, rules)
+            rules <- simpSet(line, context, goal, written)
+            moved <- simplified(line, context, goal, written, rules)
             result <-
               if (closes(moved._2)) unreachable(line, rest).andThen(closeBy(line, context, goal, moved._1, moved._2))
               else run(context, moved._2, rest, end).flatMap(inner => carry(line, context, goal, moved._1, inner))
           } yield result
 
-        case Step.Apply(line, name, branches) :: rest =>
+        case Step.Apply(line, written, branches) :: rest =>
           for {
-            lemma <- fact(line, context, goal, name)
+            lemma <- resolved(line, context, goal, written)
             application <- attempt(line, context, goal)(Apply.to(logic, lemma, goal))
-            result <- applied(line, context, goal, name, application, branches, rest, end)
+            result <- applied(line, context, goal, written.text, application, branches, rest, end)
           } yield result
 
         case Step.Calc(line, links) :: rest =>
           unreachable(line, rest).andThen(calc(line, context, goal, links))
+      }
+
+    /**
+     * `obtain x y h from F`: one existential of `F` opened per variable, outermost first, the last
+     * body assumed as `h`, and each eliminated again on the way out.
+     */
+    private def obtaining(
+      line: Int,
+      context: Context,
+      goal: Term,
+      existential: Kernel.Thm,
+      written: String,
+      variables: List[String],
+      hypothesis: String,
+      rest: List[Step],
+      end: Int
+    ): Checked[Kernel.Thm] =
+      variables match {
+        // What is left is the body opened at every variable, assumed one level up.
+        case Nil => run(context.know(hypothesis, existential), goal, rest, end)
+        case name :: more =>
+          for {
+            predicate <- logic.destExistsPredicate(existential.conclusion).fold(
+              refuse(line, context, goal,
+                s"`obtain` opens one existential per variable named, and what is left of $written at $name is ${scope.show(existential.conclusion)}, which is not an existential",
+                Some("name one variable for each `?` in front of the fact")))(Checked.ok)
+            opened <- instantiate(line, context, goal, predicate, name)
+            assumed <- attempt(line, context, goal)(LogicError.lift(Kernel.assume(opened._2)))
+            inner <- obtaining(line, context.fix(opened._1), goal, assumed, written, more, hypothesis, rest, end)
+            eliminated <- attempt(line, context, goal)(rules.existsElim(existential, opened._1, inner))
+          } yield eliminated
       }
 
     /** A step that closes the goal followed by more steps: they are reported, never silently dropped. */
@@ -953,8 +1111,8 @@ final class Elaborate private (
      * a waypoint would carry on as though it were a normal form. A walk the limit stopped or the
      * ceiling stopped is a refusal naming which, and a proof never continues from one.
      */
-    private def rewriting(names: Vector[String], equations: Vector[Kernel.Thm], goal: Term): Either[(String, Option[String]), (Kernel.Thm, Term)] =
-      normalising(s"rewriting with ${names.mkString(", ")}", equations, goal)
+    private def rewriting(written: Vector[Document.Rewriting], equations: Vector[Kernel.Thm], goal: Term): Either[(String, Option[String]), (Kernel.Thm, Term)] =
+      normalising(s"rewriting with ${written.map(_.text).mkString(", ")}", equations, goal)
 
     /** [[rewriting]], for any set of equations, which `what` names in a refusal. */
     private def normalising(what: String, equations: Vector[Kernel.Thm], goal: Term): Either[(String, Option[String]), (Kernel.Thm, Term)] = {
@@ -980,37 +1138,37 @@ final class Elaborate private (
       }
     }
 
-    private def rewritten(line: Int, context: Context, goal: Term, names: Vector[String], equations: Vector[Kernel.Thm]): Checked[(Kernel.Thm, Term)] =
-      rewriting(names, equations, goal).fold({ case (message, next) => refuse(line, context, goal, message, next) }, Checked.ok)
+    private def rewritten(line: Int, context: Context, goal: Term, written: Vector[Document.Rewriting], equations: Vector[Kernel.Thm]): Checked[(Kernel.Thm, Term)] =
+      rewriting(written, equations, goal).fold({ case (message, next) => refuse(line, context, goal, message, next) }, Checked.ok)
 
     /**
      * The simp set at this point of the proof, as rules, with `names` added: `Simp`'s clauses and
      * base, the imported facts in the set, this document's, and the facts the step names, which may
      * be the proof's own. A named fact that cannot be a rule is refused naming it.
      */
-    private def simpRules(names: Vector[String], lookup: String => Either[Problem, Kernel.Thm], problemAt: String => Problem): Either[Problem, Vector[Kernel.Thm]] = {
+    private def simpRules(written: Vector[Document.Fact], lookup: Document.Fact => Either[Problem, Kernel.Thm], problemAt: String => Problem): Either[Problem, Vector[Kernel.Thm]] = {
       val inSet = imported.facts.values.filter(_.simp).map(_.theorem).toVector ++ held.simp.flatMap(held.facts.get)
       val fromSet = inSet.foldLeft[Either[Problem, Vector[Kernel.Thm]]](Right(Vector.empty)) { (acc, theorem) =>
         acc.flatMap(done => Simp.rules(logic, theorem).map(done ++ _).left.map(error => problemAt(error.render(scope.show))))
       }
-      val added = names.foldLeft[Either[Problem, Vector[Kernel.Thm]]](Right(Vector.empty)) { (acc, name) =>
+      val added = written.foldLeft[Either[Problem, Vector[Kernel.Thm]]](Right(Vector.empty)) { (acc, fact) =>
         for {
           done <- acc
-          theorem <- lookup(name)
-          rules <- Simp.rules(logic, theorem).left.map(error => problemAt(s"$name cannot be a rule of `simp`: ${error.render(scope.show)}"))
+          theorem <- lookup(fact)
+          rules <- Simp.rules(logic, theorem).left.map(error => problemAt(s"${fact.text} cannot be a rule of `simp`: ${error.render(scope.show)}"))
         } yield done ++ rules
       }
       for { set <- fromSet; more <- added } yield simpBase ++ set ++ more
     }
 
-    private def simpSet(line: Int, context: Context, goal: Term, names: Vector[String]): Checked[Vector[Kernel.Thm]] =
-      simpRules(names, lookup(line, context, goal, _), at(line, context, goal, _)).fold(Checked.failed, Checked.ok)
+    private def simpSet(line: Int, context: Context, goal: Term, written: Vector[Document.Fact]): Checked[Vector[Kernel.Thm]] =
+      simpRules(written, resolve(line, context, goal, _), at(line, context, goal, _)).fold(Checked.failed, Checked.ok)
 
-    private def simpWhat(names: Vector[String]): String =
-      if (names.isEmpty) "`simp`" else s"`simp [${names.mkString(", ")}]`"
+    private def simpWhat(written: Vector[Document.Fact]): String =
+      if (written.isEmpty) "`simp`" else s"`simp [${written.map(_.text).mkString(", ")}]`"
 
-    private def simplified(line: Int, context: Context, goal: Term, names: Vector[String], rules: Vector[Kernel.Thm]): Checked[(Kernel.Thm, Term)] =
-      normalising(simpWhat(names), rules, goal).fold({ case (message, next) => refuse(line, context, goal, message, next) }, Checked.ok)
+    private def simplified(line: Int, context: Context, goal: Term, written: Vector[Document.Fact], rules: Vector[Kernel.Thm]): Checked[(Kernel.Thm, Term)] =
+      normalising(simpWhat(written), rules, goal).fold({ case (message, next) => refuse(line, context, goal, message, next) }, Checked.ok)
 
     /** `goal` from `|- goal = after`, where `after` is `T` or `t = t`. */
     private def closing(equation: Kernel.Thm, after: Term): Either[LogicError, Kernel.Thm] =
@@ -1126,9 +1284,9 @@ final class Elaborate private (
         result.left.map(error => problem(scope, line, error, Some(context.render(scope, goal))))
       def fromTactic[A](result: Either[TacticError, A]): Either[Problem, A] =
         result.left.map(error => here(error.render(scope.show), Some(Remedy.of(scope, error).message)))
-      def named(names: Vector[String]): Either[Problem, Vector[Kernel.Thm]] =
-        names.foldLeft(Right(Vector.empty): Either[Problem, Vector[Kernel.Thm]]) { (acc, name) =>
-          acc.flatMap(done => lookup(line, context, goal, name).map(done :+ _))
+      def named(written: Vector[Document.Fact]): Either[Problem, Vector[Kernel.Thm]] =
+        written.foldLeft(Right(Vector.empty): Either[Problem, Vector[Kernel.Thm]]) { (acc, fact) =>
+          acc.flatMap(done => resolve(line, context, goal, fact).map(done :+ _))
         }
       def checked(theorem: Kernel.Thm, notes: Vector[String] = Vector.empty): Either[Problem, (Kernel.Thm, Vector[String])] = {
         val extra = theorem.hypotheses.filterNot(context.hypotheses.contains)
@@ -1159,7 +1317,7 @@ final class Elaborate private (
           named(from).flatMap(supplied => fromLogic(linearly(supplied, goal))).flatMap(checked(_))
 
         case Method.Arith(from) =>
-          named(from).flatMap(supplied => fromLogic(arithmetic(supplied, goal))).flatMap(checked(_))
+          named(from).flatMap(supplied => fromLogic(underQuantifiers(goal, supplied)(arithmetic(_, _)))).flatMap(checked(_))
 
         case Method.Lra(from) =>
           for {
@@ -1170,57 +1328,57 @@ final class Elaborate private (
             result <- checked(detached)
           } yield result
 
-        case Method.Rewrite(names) =>
+        case Method.Rewrite(written) =>
           for {
-            equations <- named(names).flatMap(found => fromLogic(sequenceLogic(found.map(Simp.equations(logic, _)))).map(_.flatten))
-            moved <- rewriting(names, equations, goal).left.map { case (message, next) => here(message, next) }
+            equations <- allEquations(line, context, goal, written)
+            moved <- rewriting(written, equations, goal).left.map { case (message, next) => here(message, next) }
             result <-
               if (closes(moved._2)) fromLogic(closing(moved._1, moved._2)).flatMap(checked(_))
-              else Left(here(s"rewriting with ${names.mkString(", ")} leaves ${scope.show(moved._2)}",
+              else Left(here(s"rewriting with ${written.map(_.text).mkString(", ")} leaves ${scope.show(moved._2)}",
                 Some("`rewrite ... then auto` hands what is left to the tactic surface")))
           } yield result
 
-        case Method.Exact(name) =>
-          named(Vector(name)).flatMap { supplied =>
+        case Method.Exact(written) =>
+          named(Vector(written)).flatMap { supplied =>
             val theorem = supplied.head
             if (theorem.conclusion == goal) checked(theorem)
             else fromLogic(rules.specTo(theorem, goal)).flatMap(checked(_))
           }
 
-        case Method.Apply(name) =>
+        case Method.Apply(written) =>
           for {
-            supplied <- named(Vector(name))
+            supplied <- named(Vector(written))
             application <- fromLogic(Apply.to(logic, supplied.head, goal))
             result <-
               if (application.obligations.nonEmpty)
-                Left(here(s"$name leaves ${application.obligations.map(scope.show).mkString(", ")} to prove",
-                  Some(s"the step `apply $name` makes each of them a goal")))
+                Left(here(s"${written.text} leaves ${application.obligations.map(scope.show).mkString(", ")} to prove",
+                  Some(s"the step `apply ${written.text}` makes each of them a goal")))
               else fromLogic(rules.genAll(application.theorem, application.generalising.toList)).flatMap(checked(_))
           } yield result
 
-        case Method.Simp(names) =>
+        case Method.Simp(written) =>
           for {
-            rules <- simpRules(names, lookup(line, context, goal, _), here(_))
-            moved <- normalising(simpWhat(names), rules, goal).left.map { case (message, next) => here(message, next) }
+            rules <- simpRules(written, resolve(line, context, goal, _), here(_))
+            moved <- normalising(simpWhat(written), rules, goal).left.map { case (message, next) => here(message, next) }
             result <-
               if (closes(moved._2)) fromLogic(closing(moved._1, moved._2)).flatMap(checked(_))
-              else Left(here(s"${simpWhat(names)} leaves ${scope.show(moved._2)}",
-                Some(s"`${simpWhat(names).drop(1).dropRight(1)} then auto` hands what is left to the tactic surface")))
+              else Left(here(s"${simpWhat(written)} leaves ${scope.show(moved._2)}",
+                Some(s"`${simpWhat(written).drop(1).dropRight(1)} then auto` hands what is left to the tactic surface")))
           } yield result
 
-        case Method.Then(Method.Simp(names), second) =>
+        case Method.Then(Method.Simp(written), second) =>
           for {
-            rules <- simpRules(names, lookup(line, context, goal, _), here(_))
-            moved <- normalising(simpWhat(names), rules, goal).left.map { case (message, next) => here(message, next) }
+            rules <- simpRules(written, resolve(line, context, goal, _), here(_))
+            moved <- normalising(simpWhat(written), rules, goal).left.map { case (message, next) => here(message, next) }
             inner <- outcome(line, context, moved._2, second)
             carried <- fromLogic(carrying(moved._1, inner._1))
             result <- checked(carried, inner._2)
           } yield result
 
-        case Method.Then(Method.Rewrite(names), second) =>
+        case Method.Then(Method.Rewrite(written), second) =>
           for {
-            equations <- named(names).flatMap(found => fromLogic(sequenceLogic(found.map(Simp.equations(logic, _)))).map(_.flatten))
-            moved <- rewriting(names, equations, goal).left.map { case (message, next) => here(message, next) }
+            equations <- allEquations(line, context, goal, written)
+            moved <- rewriting(written, equations, goal).left.map { case (message, next) => here(message, next) }
             inner <- outcome(line, context, moved._2, second)
             carried <- fromLogic(carrying(moved._1, inner._1))
             result <- checked(carried, inner._2)
@@ -1366,6 +1524,11 @@ object Elaborate {
     def fix(variable: FVar): Context = copy(fixed = fixed :+ variable)
     def unfix(variable: FVar): Context = copy(fixed = fixed.filterNot(_ == variable))
     def know(name: String, theorem: Kernel.Thm): Context = copy(facts = facts :+ (name -> theorem))
+    /** The fact of that name replaced where it stands, so a reader is shown one `k` and not two. */
+    def replace(name: String, theorem: Kernel.Thm): Context = {
+      val last = facts.lastIndexWhere(_._1 == name)
+      copy(facts = facts.updated(last, name -> theorem))
+    }
     def types: Map[String, Type] = fixed.map(v => v.name -> v.ty).toMap
     def mentions(name: String): Boolean = facts.exists(_._1 == name)
     def hypotheses: Set[Term] = facts.flatMap(_._2.hypotheses).toSet
