@@ -37,9 +37,14 @@ object Simp {
    * equations by which `+` and `*` are defined. They are the facts a datatype declared in a document
    * contributes for its own type, written out for the one type the chain defines with its own
    * construction rather than through `Datatype`.
+   *
+   * And the order of `num` at one term, `(n <= n) = T` and `(n < n) = F`, which are to `<=` and `<`
+   * what `(x = x) = T` is to `=`: without them a goal whose two sides `simp` had made the same
+   * stopped at `1 <= 1`. The reals have no such lemma in the library, so they have no such rule.
    */
   val Base: Vector[String] =
-    Vector("NUM_SUC_INJECTIVE", "NUM_SUC_NOT_ZERO", "NUM_ADD_ZERO", "NUM_ADD_SUC", "NUM_MUL_ZERO", "NUM_MUL_SUC")
+    Vector("NUM_SUC_INJECTIVE", "NUM_SUC_NOT_ZERO", "NUM_ADD_ZERO", "NUM_ADD_SUC", "NUM_MUL_ZERO", "NUM_MUL_SUC",
+      "NUM_LE_REFL", "NUM_LT_IRREFL")
 
   /**
    * The clauses of the connectives, as a reader checks them: [[clauses]] derives each and compares

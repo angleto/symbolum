@@ -308,4 +308,20 @@ class TransitionTheorySpec extends AnyFlatSpec with Matchers {
     proved(report, "BY_THE_GUARD")
     refused(report, "UNDECIDED") should not be empty
   }
+
+  "`simp`" should "close a comparison of naturals whose two sides it has made the same, and only that" in {
+    val report = check(
+      """theorem SAME : !p:bool. !n:num. p ==> COND p 1 0 + n <= 1 + n
+        |proof
+        |  fix p n
+        |  assume h
+        |  by simp [h]
+        |qed
+        |theorem STRICT : !n:num. ~(n + 0 < n) by simp
+        |theorem NOT_THE_SAME : !n:num. n <= n + 1 by simp
+        |""")
+    proved(report, "SAME")
+    proved(report, "STRICT")
+    refused(report, "NOT_THE_SAME") should not be empty
+  }
 }

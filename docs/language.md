@@ -344,6 +344,7 @@ by recursion is the conjunction of its equations, so `rewrite SIZE` rewrites wit
 - the clauses of the connectives: `(x = x) = T`, `(T /\ p) = p`, `(F ==> p) = T` and the like;
 - `COND T a b = a` and `COND F a b = b`, so a guard `simp [h]` has decided takes its branch;
 - the equations defining `+` and `*` over `num`, and the freeness of `0` and `SUC`;
+- `(n <= n) = T` and `(n < n) = F` over `num`;
 - for each datatype declared here or in an imported document, the injectivity and the
   distinctness of its constructors, and for each function defined by recursion, its equations;
 - each theorem marked `[simp]`, here or in an imported document, from its declaration on.
