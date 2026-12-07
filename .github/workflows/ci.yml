@@ -354,6 +354,29 @@ jobs:
       - name: foreign-reference, one repository per answer it can give
         run: sh tools/foreign-reference-test.sh
 
+      # The merge is the case: the commits under the floor reach a line through one, and a floor
+      # written as the range's lower end either reads them or misses a new commit beside them.
+      - name: commit-intent, one push per answer it can give
+        run: sh tools/commit-intent-test.sh
+
+  # Every commit a push or a pull request adds says what it was for, in a `Change:` trailer the
+  # local commit-msg hook checks; a local hook is bypassed by `-c core.hooksPath`, and on 2026-12-07
+  # seven commits were. It reads messages and builds nothing, so it costs seconds and is not behind
+  # `test`. `fetch-depth: 0` because the floor `tools/commit-intent.sh` excludes must be in the clone,
+  # and the script refuses rather than reading all history when it is not.
+  commit-intent:
+    name: Every commit added states its intent
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout every commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The trailer of each commit this push or pull request adds
+        run: sh tools/commit-intent.sh "${{ github.event.before || github.event.pull_request.base.sha || '0000000000000000000000000000000000000000' }}" "${{ github.sha }}"
+
   # Its own job rather than a step of another, for a reason about when the answer arrives. It is
   # about the tracked tree and needs no compiler, so putting it behind `test` would delay by twenty
   # minutes a report that is ready at checkout; and it is a gate rather than a report, so it does
