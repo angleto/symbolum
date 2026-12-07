@@ -240,7 +240,7 @@ written: the definition is what was written or it is refused.
 | `by M` | any | closed |
 | `obtain x y h from F` | any, with `F : ?x y. P x y` | the same goal, with fixed `x` and `y` and `h : P x y` |
 | `cases h : P` | any | branches `pos` with `h : P` and `neg` with `h : ~P` |
-| `cases h from F` | any, with `F : A \/ B` | branches `left` with `h : A` and `right` with `h : B` |
+| `cases h from F` | any, with `F : A \/ B` | branches `left` with `h : A` and `right` with `h : B`; `F` may be applied, `cases h from L x` |
 | `induction x` | any, with `x` fixed | one branch per case of the principle |
 | `induction x using L` | the same | the cases of `L`, numbered from 1 |
 | `split` | `A /\ B` | branches `left` and `right` |
@@ -412,8 +412,9 @@ a bound variable has no name in a term, so a refusal would print `fast` as the p
 binder. The loop learns at most `Lra.Rounds`
 lemmas for one goal and a refusal at that bound names it. `docs/adr/0083` is the decision.
 
-A name in `from`, `rewrite`, `simp`, `exact`, `apply` or `obtain` is looked up in the proof first,
-then among the document's own theorems and definitions, then in the library (`docs/lemmas.md`).
+A name in `from`, `rewrite`, `simp`, `exact`, `apply`, `obtain` or `cases ... from` is looked up in
+the proof first, then among the document's own theorems and definitions, then in the library
+(`docs/lemmas.md`).
 `find` in the notebook searches the library by name and by shape.
 
 **A fact can be applied where it is named**: `L a (t) h` is `L` with its arguments taken left to

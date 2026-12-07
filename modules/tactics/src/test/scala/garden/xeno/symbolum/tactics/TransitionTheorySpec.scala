@@ -242,4 +242,50 @@ class TransitionTheorySpec extends AnyFlatSpec with Matchers {
     proved(report, "BOTH")
     refused(report, "TOO_MANY") should not be empty
   }
+
+  /* ------------------------------------------------------------------ cases from an applied fact */
+
+  "`cases NAME from FACT`" should "split a disjunction a fact gives once it is applied, as every other step reads a fact" in {
+    val report = check(
+      """datatype tok = TA | TB num
+        |theorem BY_CASES : !x:tok. x = TA \/ (?n:num. x = TB n)
+        |proof
+        |  fix x
+        |  cases h from TOK_CASES x
+        |  case left:
+        |    left
+        |    by exact h
+        |  case right:
+        |    right
+        |    by exact h
+        |  end
+        |qed
+        |theorem AT_A_TERM : TB 0 = TA \/ (?n:num. TB 0 = TB n)
+        |proof
+        |  cases h from TOK_CASES (TB (0:num))
+        |  case left:
+        |    left
+        |    by exact h
+        |  case right:
+        |    right
+        |    by exact h
+        |  end
+        |qed
+        |theorem NOT_APPLIED : !x:tok. x = TA \/ (?n:num. x = TB n)
+        |proof
+        |  fix x
+        |  cases h from TOK_CASES
+        |  case left:
+        |    left
+        |    by exact h
+        |  case right:
+        |    right
+        |    by exact h
+        |  end
+        |qed
+        |""")
+    proved(report, "BY_CASES")
+    proved(report, "AT_A_TERM")
+    refused(report, "NOT_APPLIED").mkString should include("disjunction")
+  }
 }

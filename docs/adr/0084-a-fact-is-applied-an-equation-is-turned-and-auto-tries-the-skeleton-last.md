@@ -37,8 +37,10 @@ its place:
 ## Decision
 
 1. **A fact is an expression, `L a (t) h`**, wherever a method or a step names one: `from`,
-   `exact`, `apply`, `rewrite`, `simp [...]` and `obtain ... from`. `Document.Fact` is the name
-   and its arguments, each a word (a name or a numeral) or a term in parentheses. The arguments
+   `exact`, `apply`, `rewrite`, `simp [...]`, `obtain ... from` and `cases ... from`. The last was
+   missing from the first commit of this decision and was found rewriting the theory with it,
+   where a split on `NLIST_CASES m` still needed the instance written out by hand.
+   `Document.Fact` is the name and its arguments, each a word (a name or a numeral) or a term in parentheses. The arguments
    are taken left to right by the shape of the theorem at that point. Where it is a universal, a
    term specialises it; where it is an implication, or a universal and the word names a fact of
    the proof rather than a fixed variable, the word is a fact and `Rules.matchMp` discharges the

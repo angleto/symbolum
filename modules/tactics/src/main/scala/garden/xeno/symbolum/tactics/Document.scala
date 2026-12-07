@@ -169,7 +169,7 @@ object Document {
     case Cases(at: Int, name: String, claim: String, branches: Vector[Branch]) extends Step(at)
 
     /** `cases h from F`, with `F : A \/ B`, then `case left:` with `h : A` and `case right:` with `h : B`. */
-    case CasesFrom(at: Int, name: String, from: String, branches: Vector[Branch]) extends Step(at)
+    case CasesFrom(at: Int, name: String, from: Fact, branches: Vector[Branch]) extends Step(at)
 
     /** `induction x [using LEMMA]`, then one branch per case of the induction principle. */
     case Induction(at: Int, variable: String, using: Option[String], branches: Vector[Branch]) extends Step(at)
@@ -264,8 +264,10 @@ object Document {
   /**
    * `cases NAME from FACT`, told apart from `cases NAME : CLAIM` by having no `:` and the word
    * `from` where the colon would be. A claim is a term, and `from` is no word of the term language.
+   * What follows `from` is a fact as `obtain` reads one, so a colon there belongs to a parenthesised
+   * term, `NLIST_CASES (0:num)`, and not to the claim form.
    */
-  private val CasesFromShape: scala.util.matching.Regex = "([^\\s:]+)\\s+from\\s+([^\\s:]+)".r
+  private val CasesFromShape: scala.util.matching.Regex = "([^\\s:]+)\\s+from\\s+(.+)".r
 
   /** The words a method starts with. */
   val MethodKeywords: Vector[String] =
@@ -592,9 +594,9 @@ object Document {
           val CasesFromShape(named, from) = line.rest: @unchecked
           for {
             _ <- name(line, named)
-            _ <- name(line, from)
+            disjunction <- fact(line, from)
             grouped <- branches(line, next)
-          } yield (Step.CasesFrom(line.number, named, from, grouped._1), grouped._2)
+          } yield (Step.CasesFrom(line.number, named, disjunction, grouped._1), grouped._2)
         case "cases" =>
           for {
             parts <- split(line, line.rest, ":", "cases NAME : CLAIM, or cases NAME from FACT")

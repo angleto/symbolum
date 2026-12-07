@@ -287,7 +287,7 @@ class DocumentSpec extends AnyFlatSpec with Matchers {
     parsed.errors shouldBe empty
     val Declaration.Theorem(_, _, _, Justification.Block(_, steps, _), _) = parsed.declarations.head: @unchecked
     val Step.CasesFrom(line, name, from, branches) = steps(2): @unchecked
-    (line, name, from, branches.map(_.label)) shouldBe ((5, "k", "h", Vector("left", "right")))
+    (line, name, from, branches.map(_.label)) shouldBe ((5, "k", Fact.named("h"), Vector("left", "right")))
     // With a colon it is the claim form, whatever follows: `from` inside a claim is not this step.
     val Step.Cases(_, named, claim, _) = steps(3): @unchecked
     (named, claim) shouldBe (("c", "p from q"))

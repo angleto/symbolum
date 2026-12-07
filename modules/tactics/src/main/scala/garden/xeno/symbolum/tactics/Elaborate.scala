@@ -713,11 +713,11 @@ final class Elaborate private (
 
         case Step.CasesFrom(line, name, from, branches) :: rest =>
           unreachable(line, rest).andThen(for {
-            disjunction <- fact(line, context, goal, from)
+            disjunction <- resolved(line, context, goal, from)
             sides <- logic.destDisj(disjunction.conclusion) match {
               case Some(found) => Checked.ok(found)
               case None =>
-                refuse(line, context, goal, s"`cases $name from $from` wants $from to be a disjunction A \\/ B, and it is ${scope.show(disjunction.conclusion)}",
+                refuse(line, context, goal, s"`cases $name from ${from.text}` wants ${from.text} to be a disjunction A \\/ B, and it is ${scope.show(disjunction.conclusion)}",
                   Some("a case split on a proposition is `cases NAME : CLAIM`, which needs no fact"))
             }
             grouped <- labelled(line, context, goal, branches, Vector("left", "right"))
