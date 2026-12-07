@@ -733,10 +733,11 @@ class RewriteSpec extends AnyFlatSpec with Matchers {
     "Congruence.scala" ->
       ("one call, `Rewrite.rewriteReporting` in `settled`, which every rewriting of the procedure " +
         "goes through: completing the equations, rewriting the premises and rewriting the " +
-        "conclusion. It reads the reason the walk stopped and refuses as `NotOfForm` naming that " +
-        "reason on anything but `Settled`, so a limit that ran out is a refusal of the goal and " +
-        "never a half-rewritten term handed to the propositional procedure as if it were the normal " +
-        "form. Read on 2026-12-07, the day the file was written."),
+        "conclusion. It reads the reason the walk stopped and refuses on anything but `Settled`, " +
+        "as `NotNormalised` on `Steps` and `GrewPastCeiling` on `Size`, the pair `Induct` raises, " +
+        "so a limit that ran out is a refusal of the goal and never a half-rewritten term handed " +
+        "to the propositional procedure as if it were the normal form. Read on 2026-12-07, the day " +
+        "the file was written, and again the same day when the refusal stopped printing `Stop`."),
     "Decision.scala" ->
       ("one call, `Rewrite.rewrite` in `closedBy`, which rewrites the goal of `ARGMAX_ATTAINS`'s " +
         "low half with the one equation that names the rule at that step, `Argmax f 0 = 0` or the " +

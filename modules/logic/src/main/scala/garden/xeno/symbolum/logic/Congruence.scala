@@ -100,11 +100,26 @@ final class Congruence private (logic: Logic, skeleton: Term => Either[LogicErro
       case _ => Right(Conv.refl(term))
     }
 
+  /**
+   * The rewriting of `term` to its normal form, or the refusal that says which limit stopped it.
+   *
+   * The two refusals are the ones `Induct` raises for the same two stops, and they are kept apart
+   * for the reason `GrewPastCeiling` gives: running out of steps is settled by a higher limit and
+   * running out of room is made worse by one. Each carries the term reached, which is a true
+   * equation's right side, so a surface renders it in the reader's notation.
+   */
   private def settled(system: Vector[Rewrite.Rule], term: Term): Either[LogicError, Kernel.Thm] =
-    Rewrite.rewriteReporting(system, term).flatMap {
-      case (equation, Rewrite.Stop.Settled) => Right(equation)
-      case (_, stop) => Left(NotOfForm(s"a term the equations bring to a normal form (the rewriting stopped: $stop)", term))
+    Rewrite.rewriteReporting(system, term).flatMap { case (equation, stop) =>
+      stop match {
+        case Rewrite.Stop.Settled => Right(equation)
+        case Rewrite.Stop.Steps => Left(NotNormalised(reached(equation, term)))
+        case Rewrite.Stop.Size(nodes) => Left(GrewPastCeiling(reached(equation, term), nodes, Rewrite.DefaultCeiling))
+      }
     }
+
+  /** The right side of the rewriting's equation, or the term handed in when it is not one. */
+  private def reached(equation: Kernel.Thm, term: Term): Term =
+    Term.destEq(equation.conclusion).map(_._2).getOrElse(term)
 
   /**
    * The equations, oriented and rewritten with each other until none changes.
