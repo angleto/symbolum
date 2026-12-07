@@ -9,14 +9,15 @@ import garden.xeno.symbolum.logic.*
  * reader has to trust; what comes out is a theorem the kernel built or a refusal.
  *
  * `numLin` settles a comparison of naturals by carrying it to the reals, where `Linarith` reads it,
- * with every image of a natural known to be non-negative. `tauto` hands a goal to the propositional
- * procedure after opening each equation between propositions into two implications, since the
- * procedure reads such an equation as an atom. `deciding` and `byCases` replace a `COND` by its
+ * with every image of a natural known to be non-negative. `tauto` hands a goal and its premises to
+ * the propositional procedure, which reads an equation between propositions as their equivalence
+ * since `docs/adr/0084`. `deciding` and `byCases` replace a `COND` by its
  * branch wherever literals decide its condition, and split on propositions until they do.
  * `belowBound` proves two sums equal from their terms below the bound.
  *
  * Two facts these steps rest on are proved here once per instance: `eqImpTheorem`, which is
- * `(a = b) = ((a ==> b) /\ (b ==> a))` for propositions, and `notLeTheorem`, which is `n < m` from
+ * `(a = b) = ((a ==> b) /\ (b ==> a))` for propositions and which `RuleThirty` cites as
+ * `BOOL_EQ_IMP`, and `notLeTheorem`, which is `n < m` from
  * `~(m <= n)`. Six more are about remainders modulo a power of two and the bits they hold, which
  * `RuleThirty` and `Triangular` both need: `modSplitTheorem` and `modEqSplitTheorem` split a
  * remainder modulo `2^(k + 1)` into the one modulo `2^k` and bit `k`, `bitAboveTheorem` and
@@ -62,8 +63,9 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
   /* ------------------------------------------------------------ propositional */
 
   /**
-   * `(a = b) = ((a ==> b) /\ (b ==> a))` for propositions: the propositional procedure reads an
-   * equation between propositions as an atom, so a goal about one goes to it through this.
+   * `(a = b) = ((a ==> b) /\ (b ==> a))` for propositions, the fact `RuleThirty` publishes as
+   * `BOOL_EQ_IMP`. `tauto` went through it until the propositional procedure read such an
+   * equation for itself, `docs/adr/0084`.
    */
   def eqImp: R[Kernel.Thm] = {
     val a = Term.variable("a", Type.Bool)
@@ -88,20 +90,12 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
 
   lazy val propositional: Propositional = Propositional.over(classical, logic)
 
-  /** `goal` from `premises` by the propositional procedure, equations between propositions opened. */
+  /** `goal` from `premises` by the propositional procedure. */
   def tauto(premises: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     for {
-      rule <- eqImpTheorem
-      opened <- premises.foldLeft[R[Vector[Kernel.Thm]]](Right(Vector.empty)) { (acc, q) =>
-        for { done <- acc; o <- rw(rule, q) } yield done :+ o
-      }
-      out <- rewriting(Seq(rule), goal) { g =>
-        for {
-          implication <- opened.foldRight[R[Term]](Right(g))((q, acc) => acc.flatMap(logic.mkImp(q.conclusion, _)))
-          proved <- propositional.prove(implication)
-          out <- mp(proved, opened*)
-        } yield out
-      }
+      implication <- premises.foldRight[R[Term]](Right(goal))((q, acc) => acc.flatMap(logic.mkImp(q.conclusion, _)))
+      proved <- propositional.prove(implication)
+      out <- mp(proved, premises*)
     } yield out
 
   /* ------------------------------------------------------------ order over num */
