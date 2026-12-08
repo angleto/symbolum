@@ -94,7 +94,9 @@ line 38: theorem ZERO_LEFT: proved
   inferences: 406
 ```
 
-- `axioms` is every axiom the derivation reaches, all the way down, by name.
+- `axioms` is every axiom of the foundation the derivation reaches, all the way down, by name.
+- `domain axioms` names the axioms the document declared, or imported, that the derivation reaches.
+  It appears only when there is one (see "A domain theory" below).
 - `library facts` is the lemmas of the library the proof cites. The walk stops at each named fact,
   so the construction of `num` under `NUM_ADD_ZERO` is not listed again.
 - `from this document` names the document's own theorems the proof cites, when there are any.
@@ -134,12 +136,16 @@ it.
 
 | declaration | what it does |
 |---|---|
-| `import NAME` | The definitions and theorems of the document `NAME` can be used here. Imports come before every other declaration. |
+| `import NAME` | The definitions and theorems of the document `NAME` can be used here. Imports come before every other declaration. `import NAME sharing A, B` takes the domain names listed as one with another import's. |
 | `define NAME := TERM` | A conservative definition. It costs a name and no belief, and `NAME` is then a fact: the defining equation. |
 | `datatype NAME = C1 \| C2 T1 T2` | An inductive type and its constructors, with its induction principle, case analysis, recursion theorem and the freeness of its constructors, all proved. |
 | `define NAME : TYPE`, equations, `end` | A function defined by structural recursion over a datatype, one equation per constructor. `NAME` is then a fact: the equations. |
 | `theorem NAME : CLAIM` | A claim and its proof. Once proved, `NAME` is a fact for every later declaration. |
 | `theorem NAME [simp] : CLAIM` | The same, and from here on the theorem is in the simp set. |
+| `type NAME` | A type of the document's domain that nothing defines. It costs no belief. |
+| `constant NAME : TYPE` | A constant of the domain that nothing defines: every procedure reads it as an atom. It costs no belief. |
+| `axiom NAME : CLAIM` | A claim asserted and not proved. It is what the document asks to be believed, and `NAME` is then a fact. |
+| `model`, interpretations and proofs, `end` | A model of the domain: see "A domain theory". |
 
 A name is a fact once declared, so a declaration may not take the name of a lemma of the library
 or of a theorem of an imported document: a later proof citing the name would reach the declaration
@@ -155,6 +161,64 @@ proof
   by ring
 qed
 ```
+
+### A domain theory
+
+The last three declarations write the theory of a domain that is not mathematics: the types and
+constants it talks about, and the rules it states about them. `docs/adr/0085` is the decision.
+
+```sym Gate
+type change
+constant Ships : change -> bool
+constant IsRevert : change -> bool
+axiom ARevertShips : !r:change. IsRevert r ==> Ships r
+
+theorem SHIPS_IF_REVERT : !r:change. IsRevert r ==> Ships r by auto from ARevertShips
+```
+
+An axiom is the only declaration that adds to what has to be believed, so the report keeps it
+apart. The price of a theorem names the domain axioms it rests on on a line of their own, `domain
+axioms`, and `axioms` keeps naming the foundation's alone. After the declarations, the report lists
+the axioms no proved theorem spends: whoever believes the document believes them too.
+
+`settle` decides a claim about the domain as `Domain.Built.settle` does: the axioms specialised at
+the subjects the claim names, and the propositional skeleton decided, intuitionistically first, so
+a claim settled that way spends no foundational axiom. `settle from F, G` hands the facts named over
+as bridges into the foundation's vocabulary (`docs/adr/0024`). A claim that needs an axiom at a
+subject it does not name, or an induction, is refused with the assignment its skeleton fails at,
+and is a derivation to write by hand.
+
+```sym HeldBack
+import Gate
+theorem HELD_BACK : !r:change. ~(Ships r) ==> ~(IsRevert r) by settle
+```
+
+**Whether the axioms can hold together is shown by a model, and by nothing else.** A `model`
+block interprets every type and constant of the domain and proves every axiom read through the
+interpretation:
+
+```sym GateModel
+import Gate
+model
+  type change := bool
+  constant Ships := \r:bool. F
+  constant IsRevert := \r:bool. F
+  axiom ARevertShips by auto
+end
+```
+
+The interpretation may not mention the domain, and no proof inside the model may rest on an axiom
+of the domain: a contradictory set of axioms proves everything, its own model included. When the
+last model that checked covers every axiom, the report says `coherent: a model is exhibited on line
+N`, and `--json` carries it as `coherent`. A document without one is given no judgement of
+coherence at all: not finding a contradiction is not a finding.
+
+An importing document declares the imported domain again, axioms included, and its prices name the
+imported axioms it spends. Two imported documents declaring one name are refused, since the name
+would be one constant whatever each document meant by it, unless the document says the two are one:
+`import Right sharing agent, Cost`, and then both must declare it alike. A published document
+cannot declare a domain: it is a library every reader inherits, and its axioms would be a belief
+nobody chose.
 
 ## Datatypes and recursion
 
@@ -331,6 +395,7 @@ qed
 | `rewrite F, G` | the equations named, until the goal is `T` or `t = t`. A rewrite whose walk ran out of steps, or grew the term past the ceiling, is refused naming which, and is never read as a normal form |
 | `rewrite F then M` | the equations, then `M` on what is left |
 | `simp`, `simp [F, G]` | the simp set, with the facts named added to it, until the goal is `T` or `t = t` |
+| `settle`, `settle from F, G` | a claim about the document's domain, from its axioms at the claim's subjects, with the facts named as bridges: "A domain theory", above |
 | `simp then M` | the simp set, then `M` on what is left |
 | `exact F` | the fact, or an instance of it |
 | `apply L` | `L`, when it owes nothing more at this goal |
@@ -534,8 +599,8 @@ Publishing refuses three things a single check cannot see:
 - a published document that does not check, in any declaration or import;
 - a name two published documents both declare, even when neither imports the other: every
   published document is made again in one theory, where the kernel refuses a name defined twice;
-- an axiom. The language has no declaration that asserts one, and the published theory is compared
-  with the chain's.
+- a domain: a `type`, a `constant` or an `axiom` declared by a published document. The published
+  theory is also compared with the chain's, so an axiom reached any other way is refused too.
 
 ## In the notebook
 

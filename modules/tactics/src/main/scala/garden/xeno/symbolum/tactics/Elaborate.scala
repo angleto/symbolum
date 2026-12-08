@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
-import garden.xeno.symbolum.theories.{Chain, Datatype, Library, Natural, NaturalLinear, Peano, Reach, Real, Signature}
+import garden.xeno.symbolum.theories.{Chain, Datatype, Domain, Library, Natural, NaturalLinear, Peano, Reach, Real, Signature}
 
 /**
  * A proof document checked: each declaration elaborated into kernel calls, and what became of it.
@@ -146,14 +146,39 @@ final class Elaborate private (
         for {
           datatype <- Datatype.define(ground, scope.theory, scope.notation, specification)
           logic <- scope.logic.over(datatype.theory)
-        } yield Scope(datatype.theory, datatype.notation, logic, scope.datatypes + (specification.typeName -> datatype))
+        } yield scope.copy(theory = datatype.theory, notation = datatype.notation, logic = logic,
+          datatypes = scope.datatypes + (specification.typeName -> datatype))
       case Made.Recursive(typeName, name, parameters, clauses) =>
         for {
           datatype <- scope.datatypes.get(typeName).toRight(MissingDefinition(typeName))
           defined <- Datatype.defineRecursive(datatype, ground, scope.theory, name, parameters, clauses)
           logic <- scope.logic.over(defined._1)
         } yield scope.copy(theory = defined._1, logic = logic)
+      case Made.Opaque(name) => opaque(scope, name)
+      case Made.Declared(name, ty) => declared(scope, name, ty)
+      case Made.Asserted(name, proposition) => asserted(scope, name, proposition).map(_._1)
     }
+
+  /** `scope` with a type of the domain declared. */
+  private def opaque(scope: Scope, name: String): Either[LogicError, Scope] =
+    for {
+      theory <- LogicError.lift(scope.theory.declareTypeOperator(name, 0))
+      logic <- scope.logic.over(theory)
+    } yield scope.copy(theory = theory, logic = logic, domain = scope.domain.withType(name))
+
+  /** `scope` with a constant of the domain declared. */
+  private def declared(scope: Scope, name: String, ty: Type): Either[LogicError, Scope] =
+    for {
+      theory <- LogicError.lift(scope.theory.declareConstant(name, ty))
+      logic <- scope.logic.over(theory)
+    } yield scope.copy(theory = theory, logic = logic, domain = scope.domain.withConstant(name, ty))
+
+  /** `scope` with an axiom of the domain asserted, and the axiom. */
+  private def asserted(scope: Scope, name: String, proposition: Term): Either[LogicError, (Scope, Kernel.Thm)] =
+    for {
+      pair <- LogicError.lift(Kernel.assertAxiom(scope.theory, proposition))
+      logic <- scope.logic.over(pair._1)
+    } yield (scope.copy(theory = pair._1, logic = logic, domain = scope.domain.withAxiom(name, pair._2)), pair._2)
 
   /**
    * The method `lra`, over the tactic surface's `Linarith` and the chain's classical logic, reading
@@ -281,7 +306,8 @@ final class Elaborate private (
             // The freeness of the constructors, which is everything after induction, cases and recursion.
             val simp = facts.map(_._1).drop(3)
             val wider = for (logic <- scope.logic.over(made.theory))
-              yield Scope(made.theory, made.notation, logic, scope.datatypes + (made.specification.typeName -> made))
+              yield scope.copy(theory = made.theory, notation = made.notation, logic = logic,
+                datatypes = scope.datatypes + (made.specification.typeName -> made))
             wider match {
               case Left(error) =>
                 (Entry(name, line, Kind.Datatype, Status.Refused, written(declared), Vector(problem(scope, line, error, None)), None),
@@ -291,6 +317,49 @@ final class Elaborate private (
                   made = Some(Made.Inductive(made.specification))),
                   next, facts.foldLeft(held) { case (acc, (fact, theorem)) => acc.proved(fact, theorem) }.simplifies(simp))
             }
+        }
+
+      case Document.Declaration.Opaque(line, name) =>
+        if (scope.theory.typeOperators.contains(name))
+          (Entry(name, line, Kind.Type, Status.Refused, name,
+            Vector(Problem(line, s"$name is already a type of the theory", Some("give the type a name of its own"), None)), None), scope, held)
+        else
+          opaque(scope, name) match {
+            case Right(wider) => (Entry(name, line, Kind.Type, Status.Declared, name, Vector.empty, None, made = Some(Made.Opaque(name))), wider, held)
+            case Left(error) => (Entry(name, line, Kind.Type, Status.Refused, name, Vector(problem(scope, line, error, None)), None), scope, held)
+          }
+
+      case Document.Declaration.Constant(line, name, typeText) =>
+        val outcome = for {
+          ty <- Parser.parseType(scope.theory, typeText.trim)
+          wider <- declared(scope, name, ty)
+        } yield (ty, wider)
+        outcome match {
+          case Right((ty, wider)) =>
+            (Entry(name, line, Kind.Constant, Status.Declared, s"$name : ${Show.show(ty)}", Vector.empty, None, made = Some(Made.Declared(name, ty))), wider, held)
+          case Left(error) =>
+            (Entry(name, line, Kind.Constant, Status.Refused, s"$name : $typeText", Vector(problem(scope, line, error, None)), None), scope, held)
+        }
+
+      case Document.Declaration.Axiom(line, name, claimText) =>
+        taken(held, imported, name) match {
+          case Some((reason, next)) =>
+            (Entry(name, line, Kind.Axiom, Status.Refused, claimText, Vector(Problem(line, reason, Some(next), None)), None), scope, held)
+          case None =>
+            Parser.proposition(scope.theory, scope.notation, claimText).flatMap(claim => asserted(scope, name, claim)) match {
+              case Right((wider, axiom)) =>
+                (Entry(name, line, Kind.Axiom, Status.Asserted, wider.show(axiom.conclusion), Vector.empty, Some(axiom),
+                  made = Some(Made.Asserted(name, axiom.conclusion))), wider, held.proved(name, axiom))
+              case Left(error) =>
+                (Entry(name, line, Kind.Axiom, Status.Refused, claimText, Vector(problem(scope, line, error, None)), None), scope, held.failed(name, line))
+            }
+        }
+
+      case declared @ Document.Declaration.Model(line, _, _, _, _) =>
+        val statement = s"a model of ${scope.domain.types.size} types, ${scope.domain.constants.size} constants and ${scope.domain.axioms.size} axioms"
+        model(scope, held, imported, declared) match {
+          case Left(problems) => (Entry("model", line, Kind.Model, Status.Incomplete, statement, problems, None), scope, held)
+          case Right(covered) => (Entry("model", line, Kind.Model, Status.Proved, statement, Vector.empty, None, covers = covered), scope, held)
         }
 
       case Document.Declaration.Theorem(line, name, claimText, proof, simp) =>
@@ -331,6 +400,145 @@ final class Elaborate private (
           }
         }
     }
+
+  /**
+   * A model of the domain checked: every type and constant interpreted by a type and a term that
+   * mention nothing of the domain, every axiom read through the interpretation and proved, and no
+   * proof resting on an axiom of the domain. The names of the axioms it proved, or every problem.
+   *
+   * The last condition is the one the rest stands on. An axiom's translation mentions no constant
+   * of the domain, and still a proof of it could reach one of the domain's axioms: if those
+   * contradict each other, every statement follows from them, the translation included, and a
+   * "model" proved that way would certify exactly the inconsistency it exists to exclude. So what
+   * each proof rests on is walked, citations included, and a proof reaching an axiom of the domain
+   * is refused naming it. What is left is relative consistency: the translations are theorems of
+   * the foundation, the chain's definitions and the document's, and the domain's axioms can only
+   * prove a falsity if the foundation can.
+   */
+  private def model(scope: Scope, held: Held, imported: Imported, declared: Document.Declaration.Model): Either[Vector[Problem], Vector[String]] = {
+    val domain = scope.domain
+    val domainTypes = domain.types.toSet
+    val domainConstants = domain.constants.toMap
+    val ours = domain.axioms.map(_._2.conclusion).toSet
+    def refusal(line: Int, message: String, next: Option[String] = None): Problem = Problem(line, message, next, None)
+
+    def typeNames(ty: Type): Set[String] = ty match {
+      case TyApp(name, arguments) => arguments.toSet.flatMap(typeNames) + name
+      case _ => Set.empty
+    }
+    def constantNames(term: Term): Set[String] = term match {
+      case Const(name, _) => Set(name)
+      case App(fn, argument) => constantNames(fn) ++ constantNames(argument)
+      case Abs(_, body) => constantNames(body)
+      case _ => Set.empty
+    }
+
+    val listed = (declared.types.map(m => ("type", m)) ++ declared.constants.map(m => ("constant", m)))
+    val unknown = listed.collect {
+      case ("type", m) if !domainTypes.contains(m.name) => refusal(m.line, s"${m.name} is not a type the domain declares", Some("a model interprets the domain's own types"))
+      case ("constant", m) if !domainConstants.contains(m.name) => refusal(m.line, s"${m.name} is not a constant the domain declares", Some("a model interprets the domain's own constants"))
+    }
+    val twice = listed.groupBy(_._2.name).collect { case (name, all) if all.size > 1 => refusal(all(1)._2.line, s"$name is interpreted twice") }
+    val missing =
+      domain.types.filterNot(t => declared.types.exists(_.name == t)).map(t => s"type $t") ++
+        domain.constants.map(_._1).filterNot(c => declared.constants.exists(_.name == c)).map(c => s"constant $c") ++
+        domain.axioms.map(_._1).filterNot(a => declared.proofs.exists(_.name == a)).map(a => s"axiom $a")
+    val unproved = declared.proofs.filterNot(p => domain.axioms.exists(_._1 == p.name))
+      .map(p => refusal(p.line, s"${p.name} is not an axiom of the domain", Some("a model proves the domain's own axioms")))
+    val shape = unknown ++ twice ++ unproved ++
+      (if (missing.isEmpty) Vector.empty
+       else Vector(refusal(declared.at, s"the model leaves out ${missing.mkString(", ")}",
+         Some("a model interprets every type and constant of the domain and proves every axiom, or it shows nothing"))))
+    // Each stage is asked only when the one before it had nothing to say, in this order: the shape,
+    // the types, the constants, the proofs. A stage gathers every problem of its own before failing.
+    def gathered[A](items: Vector[Either[Problem, A]]): Either[Vector[Problem], Vector[A]] = {
+      val problems = items.collect { case Left(problem) => problem }
+      if (problems.nonEmpty) Left(problems) else Right(items.collect { case Right(item) => item })
+    }
+    val inShape: Either[Vector[Problem], Unit] =
+      if (domain.isEmpty)
+        Left(Vector(refusal(declared.at, "the document declares no domain, so there is nothing for a model to interpret",
+          Some("declare the domain with `type`, `constant` and `axiom` before its model"))))
+      else if (shape.nonEmpty) Left(shape)
+      else Right(())
+
+    // The types, each a type of the foundation or of the document that is not the domain's.
+    def readTypes: Either[Vector[Problem], Map[String, Type]] =
+      gathered(declared.types.map { m =>
+        Parser.parseType(scope.theory, m.text.trim).left.map(error => refusal(m.line, s"${m.text} is not a type here: ${error.render(scope.show)}"))
+          .flatMap(ty =>
+            if ((typeNames(ty) & domainTypes).nonEmpty)
+              Left(refusal(m.line, s"${m.name} is interpreted by ${Show.show(ty)}, which is a type of the domain itself", Some("interpret it by a type of the foundation or a datatype")))
+            else Right(m.name -> ty))
+      }).map(_.toMap)
+
+    def interpreted(typeMap: Map[String, Type]): Either[Vector[Problem], Vector[String]] = {
+      def through(ty: Type): Type = ty match {
+        case TyApp(name, Nil) if typeMap.contains(name) => typeMap(name)
+        case TyApp(name, arguments) => TyApp(name, arguments.map(through))
+        case other => other
+      }
+
+      // The constants, each a term at its declared type read through the types.
+      val meanings = gathered(declared.constants.map { m =>
+        val wanted = through(domainConstants(m.name))
+        Parser.term(scope.theory, scope.notation, m.text, wanted).left.map(error => refusal(m.line, s"${m.name}: ${error.render(scope.show)}"))
+          .flatMap(term =>
+            val reached = constantNames(term) & domainConstants.keySet
+            if (reached.nonEmpty) Left(refusal(m.line, s"${m.name} is interpreted through ${reached.toVector.sorted.mkString(", ")}, which the domain declares", Some("a model says what each constant is without the domain's own vocabulary")))
+            else if (Term.freeVariables(term).nonEmpty) Left(refusal(m.line, s"${m.name} is interpreted by a term with free variables: ${Term.freeVariables(term).map(_.name).toVector.sorted.mkString(", ")}"))
+            else Right(m.name -> term))
+      }).map(_.toMap)
+
+      meanings.flatMap { meaningMap =>
+        // A term read through the interpretation, built again by the kernel's own constructors.
+        def translate(term: Term, bound: List[FVar]): Either[KernelError, Term] = term match {
+          case BVar(index) => Right(bound(index))
+          case FVar(name, ty) => Right(Term.variable(name, through(ty)))
+          case Const(name, _) if meaningMap.contains(name) => Right(meaningMap(name))
+          case Const(name, ty) => scope.theory.constant(name, through(ty))
+          case App(fn, argument) => for { f <- translate(fn, bound); a <- translate(argument, bound); applied <- Term.app(f, a) } yield applied
+          case Abs(binderType, body) =>
+            val variable = Term.variable(s"_model${bound.size}", through(binderType))
+            translate(body, variable :: bound).flatMap(Term.abs(variable, _))
+        }
+
+        val proved = declared.proofs.map { p =>
+          val axiom = domain.axioms.find(_._1 == p.name).get._2.conclusion
+          // The translation has a redex wherever a constant interpreted by an abstraction was
+          // applied, and the proof is asked for its beta normal form; the theorem handed on is the
+          // translation itself, recovered from it by the kernel's own equation.
+          val read = for {
+            translated <- LogicError.lift(translate(axiom, Nil))
+            normal <- Conv.betaNormalise(translated)
+            claim <- Term.destEq(normal.conclusion).map(_._2).toRight(NotOfForm("an equation", normal.conclusion))
+          } yield (normal, claim)
+          read.left.map(error => Vector(refusal(p.line, s"${p.name} cannot be read through the model: ${error.render(scope.show)}")))
+            .flatMap { case (normal, claim) =>
+              val checked = new Run(scope, held, imported).establish(Context.empty, claim, p.proof)
+                .flatMap(theorem => Conv.sym(normal).flatMap(back => LogicError.lift(Kernel.eqMp(back, theorem))).fold(
+                  error => Checked.failed(refusal(p.line, s"the proof of ${p.name} cannot be read back as the translation: ${error.render(scope.show)}")),
+                  Checked.ok))
+              checked.value.filter(_ => checked.problems.isEmpty) match {
+                case None => Left(checked.problems)
+                case Some(theorem) if theorem.conclusion != Term.destEq(normal.conclusion).get._1 || theorem.hypotheses.nonEmpty =>
+                  Left(Vector(refusal(p.line, s"the proof of ${p.name} ends with ${scope.show(theorem.conclusion)}, and the axiom read through the model is ${scope.show(claim)}")))
+                case Some(theorem) =>
+                  val spent = Derivation.axiomsOf(theorem).filter(ours.contains).toVector.flatMap(domain.axiomNamed).sorted
+                  if (spent.nonEmpty)
+                    Left(Vector(refusal(p.line, s"the proof of ${p.name} in the model rests on ${spent.mkString(", ")}, an axiom of the domain, and a model proved from the axioms shows nothing about them",
+                      Some("prove it from the interpretation alone"))))
+                  else Right(p.name)
+              }
+            }
+        }
+        val proofProblems = proved.collect { case Left(ps) => ps }.flatten
+        if (proofProblems.nonEmpty) Left(proofProblems) else Right(proved.collect { case Right(name) => name })
+      }
+    }
+
+    inShape.flatMap(_ => readTypes).flatMap(interpreted)
+  }
 
   /** Why a claim cannot be a rule of the simp set, read off its shape before it is proved. */
   private def simpRefusal(scope: Scope, claim: Term): Option[String] =
@@ -408,8 +616,10 @@ final class Elaborate private (
     // the citation carries and not by their statement, because two of them can state one thing.
     val boundary = held.facts.values.map(_.conclusion).toSet ++ imported.facts.values.map(_.theorem.conclusion)
     val cited = Derivation.cited(theorem)
+    val (ofTheDomain, foundational) = Derivation.axiomsOf(theorem).toVector.partition(a => scope.domain.axiomNamed(a).isDefined)
     Price(
-      axioms = Derivation.axiomsOf(theorem).toVector.map(a => axiomNames.getOrElse(a, scope.show(a))).distinct.sorted,
+      axioms = foundational.map(a => axiomNames.getOrElse(a, scope.show(a))).distinct.sorted,
+      domain = ofTheDomain.flatMap(scope.domain.axiomNamed).distinct.sorted,
       facts = priced.restingOn(theorem, named ++ boundary).map(_.name).distinct.sorted,
       document = held.facts.keys.filter(cited.contains).toVector.sorted,
       inferences = Derivation.size(theorem),
@@ -1328,6 +1538,25 @@ final class Elaborate private (
             result <- checked(detached)
           } yield result
 
+        case Method.Settle(from) =>
+          scope.domain.built(scope) match {
+            case None =>
+              Left(here("`settle` decides a claim about the document's domain, and this document declares no axiom",
+                Some("declare the domain with `type`, `constant` and `axiom`, or use `auto`")))
+            case Some(built) =>
+              named(from).flatMap { bridges =>
+                built.settle(chain.classical, goal, bridges) match {
+                  case Domain.Verdict.Settled(theorem, _) => checked(theorem)
+                  case Domain.Verdict.CutShort(theorem, _, why) => checked(theorem, Vector(why))
+                  case Domain.Verdict.Countermodel(assignment) =>
+                    val shown = assignment.map { case (atom, value) => s"${scope.show(atom)} ${if (value) "true" else "false"}" }
+                    Left(here(s"the claim does not follow from the domain's axioms at its own subjects: its skeleton fails with ${shown.mkString(", ")}",
+                      Some("an atom is free here: a premise the claim needs and no axiom states is missing, or the axiom must be specialised at a subject the claim does not name")))
+                  case Domain.Verdict.Refused(why) => Left(here(s"`settle` refused: $why"))
+                }
+              }
+          }
+
         case Method.Rewrite(written) =>
           for {
             equations <- allEquations(line, context, goal, written)
@@ -1475,7 +1704,46 @@ object Elaborate {
    * before: the theory kept their constants and facts, while `induction` found no principle and a
    * later definition by recursion found no constructor. `InductiveSpec` holds the case.
    */
-  final case class Scope(theory: Theory, notation: Notation, logic: Logic, datatypes: Map[String, Datatype]) extends Signature
+  final case class Scope(
+    theory: Theory,
+    notation: Notation,
+    logic: Logic,
+    datatypes: Map[String, Datatype],
+    /** What the document and its imports declared without defining: `docs/adr/0085`. */
+    domain: Vocabulary = Vocabulary.empty
+  ) extends Signature
+
+  /**
+   * A domain's types, constants and axioms as a document declared them, in order, its imports'
+   * first. Kept beside the theory rather than read back out of it because the theory holds the
+   * chain's own declarations too, and what a price, `settle` and a model are about is this
+   * document's domain and not the foundation under it.
+   */
+  final case class Vocabulary(types: Vector[String], constants: Vector[(String, Type)], axioms: Vector[(String, Kernel.Thm)]) {
+    def isEmpty: Boolean = types.isEmpty && constants.isEmpty && axioms.isEmpty
+    def withType(name: String): Vocabulary = copy(types = types :+ name)
+    def withConstant(name: String, ty: Type): Vocabulary = copy(constants = constants :+ (name -> ty))
+    def withAxiom(name: String, axiom: Kernel.Thm): Vocabulary = copy(axioms = axioms :+ (name -> axiom))
+
+    /** The axiom's name, for an axiom of this vocabulary. */
+    def axiomNamed(statement: Term): Option[String] = axioms.collectFirst { case (name, a) if a.conclusion == statement => name }
+
+    /**
+     * This vocabulary as the `Domain` it is, built over the scope's theory, which already holds its
+     * declarations and its axioms: what `settle` decides against. Nothing when there is no axiom,
+     * since there is then nothing to decide a claim from.
+     */
+    def built(scope: Scope): Option[Domain.Built] =
+      if (axioms.isEmpty) None
+      else {
+        val domain = Domain("this document", types.map(_ -> 0), constants, axioms.map { case (name, a) => name -> scope.show(a.conclusion) })
+        Some(new Domain.Built(domain, scope.theory, scope.theory, scope.notation, axioms.toMap))
+      }
+  }
+
+  object Vocabulary {
+    val empty: Vocabulary = Vocabulary(Vector.empty, Vector.empty, Vector.empty)
+  }
 
   /**
    * What a declaration added to the theory, as a document importing it makes it again: see
@@ -1491,6 +1759,15 @@ object Elaborate {
 
     /** `define NAME : TYPE` and its equations, as the clauses `Datatype.defineRecursive` takes. */
     case Recursive(typeName: String, name: String, parameters: List[FVar], clauses: List[Term])
+
+    /** `type NAME`. */
+    case Opaque(name: String)
+
+    /** `constant NAME : TYPE`. */
+    case Declared(name: String, ty: Type)
+
+    /** `axiom NAME : CLAIM`, asserted again: the importer believes what the imported document asked. */
+    case Asserted(name: String, proposition: Term)
   }
 
   /**
@@ -1621,7 +1898,9 @@ object Elaborate {
     document: Vector[String],
     inferences: Int,
     notes: Vector[String],
-    imported: Vector[String] = Vector.empty
+    imported: Vector[String] = Vector.empty,
+    /** The domain axioms the theorem rests on, by name: what of the document's own belief it spends. */
+    domain: Vector[String] = Vector.empty
   ) {
 
     /**
@@ -1631,9 +1910,10 @@ object Elaborate {
      */
     def lines(holder: String): Vector[String] =
       Vector(
-        if (axioms.isEmpty) "axioms: none" else s"axioms: ${axioms.mkString(", ")}",
-        s"library facts: ${if (facts.isEmpty) "none" else facts.mkString(", ")}"
+        if (axioms.isEmpty) "axioms: none" else s"axioms: ${axioms.mkString(", ")}"
       ) ++
+        (if (domain.nonEmpty) Vector(s"domain axioms: ${domain.mkString(", ")}") else Vector.empty) ++
+        Vector(s"library facts: ${if (facts.isEmpty) "none" else facts.mkString(", ")}") ++
         (if (document.nonEmpty) Vector(s"from $holder: ${document.mkString(", ")}") else Vector.empty) ++
         (if (imported.nonEmpty) Vector(s"imported: ${imported.mkString(", ")}") else Vector.empty) ++
         Vector(s"inferences: $inferences") ++
@@ -1676,13 +1956,17 @@ object Elaborate {
   }
 
   enum Kind {
-    case Definition, Datatype, Theorem
+    case Definition, Datatype, Theorem, Type, Constant, Axiom, Model
 
     /** The word that declares it. */
     def word: String = this match {
       case Definition => "define"
       case Datatype => "datatype"
       case Theorem => "theorem"
+      case Type => "type"
+      case Constant => "constant"
+      case Axiom => "axiom"
+      case Model => "model"
     }
   }
 
@@ -1699,6 +1983,19 @@ object Elaborate {
 
     /** The declaration itself could not be read or taken: its claim, its body, or its name. */
     case Refused
+
+    /** A type or a constant of the domain the kernel accepted, with nothing said about it. */
+    case Declared
+
+    /** An axiom of the domain, asserted: believed rather than proved, and named in every price that spends it. */
+    case Asserted
+  }
+
+  object Status {
+
+    /** What the kernel took: a document whose every declaration is one of these checks. */
+    def accepted(status: Status): Boolean =
+      status == Proved || status == Defined || status == Declared || status == Asserted
   }
 
   /** One declaration and what became of it. */
@@ -1719,7 +2016,9 @@ object Elaborate {
     /** The names among [[facts]] in the simp set. */
     simp: Vector[String] = Vector.empty,
     /** What the declaration added to the theory, for a document importing it to make again. */
-    made: Option[Made] = None
+    made: Option[Made] = None,
+    /** The axioms a model proved through its interpretation; nothing for any other declaration. */
+    covers: Vector[String] = Vector.empty
   ) {
 
     /** Every fact the declaration gives later declarations and importers, by name. */
@@ -1745,7 +2044,32 @@ object Elaborate {
 
     /** Every declaration proved or defined, nothing that failed to read, and every import resolved. */
     def ok: Boolean =
-      syntax.isEmpty && imports.isEmpty && entries.forall(e => e.status == Status.Proved || e.status == Status.Defined)
+      syntax.isEmpty && imports.isEmpty && entries.forall(e => Status.accepted(e.status))
+
+    /**
+     * The document's axioms that no proved theorem spends. They are still believed by whoever
+     * believes the document, which is why they are listed rather than dropped.
+     */
+    def coherence: Option[String] = {
+      val asserted = entries.filter(e => e.kind == Kind.Axiom && e.status == Status.Asserted).map(_.name).toSet
+      entries.reverse.find(e => e.kind == Kind.Model && e.status == Status.Proved && asserted.subsetOf(e.covers.toSet))
+        .map(e => s"coherent: a model is exhibited on line ${e.line}")
+    }
+
+    /**
+     * The axioms declared after the last model that checked, which it therefore says nothing about.
+     * Without this a reader shown a model would take it for one of the whole document.
+     */
+    def uncovered: Vector[String] =
+      entries.reverse.find(e => e.kind == Kind.Model && e.status == Status.Proved) match {
+        case None => Vector.empty
+        case Some(model) => entries.filter(e => e.kind == Kind.Axiom && e.status == Status.Asserted && !model.covers.contains(e.name)).map(_.name)
+      }
+
+    def unspent: Vector[String] = {
+      val spent = entries.flatMap(_.price.toVector.flatMap(_.domain)).toSet
+      entries.filter(e => e.kind == Kind.Axiom && e.status == Status.Asserted && !spent.contains(e.name)).map(_.name)
+    }
 
     /** The report as a reader reads it. */
     def render: String = {
@@ -1755,19 +2079,27 @@ object Elaborate {
         val head = s"line ${e.line}: ${e.kind.word} ${e.name}: ${e.status.toString.toLowerCase}"
         val body =
           if (e.kind == Kind.Datatype && e.status == Status.Defined) Vector(s"  ${e.statement}", s"  facts: ${e.provides.map(_._1).mkString(", ")}")
-          else if (e.status == Status.Proved || e.status == Status.Defined) s"  |- ${e.statement}" +: e.price.toVector.flatMap(priced)
+          else if (e.kind == Kind.Type || e.kind == Kind.Constant) Vector(s"  ${e.statement}").filter(_ => e.status == Status.Declared)
+          else if (e.kind == Kind.Model) Vector(s"  ${e.statement}").filter(_ => e.status == Status.Proved)
+          else if (e.status == Status.Proved || e.status == Status.Defined || e.status == Status.Asserted) s"  |- ${e.statement}" +: e.price.toVector.flatMap(priced)
           else Vector.empty
         (head +: body) ++ e.problems.flatMap(problem)
       }
       val proved = entries.count(_.status == Status.Proved)
       val defined = entries.count(_.status == Status.Defined)
       val failed = entries.count(e => e.status == Status.Incomplete || e.status == Status.Refused)
-      val summary = s"${entries.size} declarations: $proved proved, $defined defined, $failed not proved" +
+      val declared = entries.count(_.status == Status.Declared)
+      val asserted = entries.count(_.status == Status.Asserted)
+      val domain = (if (declared > 0) s", $declared declared" else "") + (if (asserted > 0) s", $asserted asserted" else "")
+      val unspentLine = (if (unspent.nonEmpty) Vector(s"axioms no theorem spends: ${unspent.mkString(", ")}") else Vector.empty) ++
+        coherence.toVector ++
+        (if (uncovered.nonEmpty) Vector(s"no model covers ${uncovered.mkString(", ")}, declared after the last one") else Vector.empty)
+      val summary = s"${entries.size} declarations: $proved proved, $defined defined$domain, $failed not proved" +
         (if (syntax.nonEmpty) s", ${syntax.size} syntax errors" else "") +
         (if (imports.nonEmpty) s", ${imports.size} import problems" else "")
       def imported(p: Problem): Vector[String] =
         Vector(s"line ${p.line}: import: ${p.reason}") ++ p.next.map(n => s"  try: $n").toVector
-      (syntax.map(e => s"line ${e.line}: syntax: ${e.reason}") ++ imports.flatMap(imported) ++ entries.flatMap(entry) :+ summary)
+      (syntax.map(e => s"line ${e.line}: syntax: ${e.reason}") ++ imports.flatMap(imported) ++ entries.flatMap(entry) ++ unspentLine :+ summary)
         .mkString("\n")
     }
 
@@ -1798,7 +2130,8 @@ object Elaborate {
       def price(p: Price): String =
         obj("axioms" -> Some(strings(p.axioms)), "facts" -> Some(strings(p.facts)), "document" -> Some(strings(p.document)),
           "inferences" -> Some(p.inferences.toString), "notes" -> Some(strings(p.notes)),
-          "imported" -> Some(p.imported).filter(_.nonEmpty).map(strings))
+          "imported" -> Some(p.imported).filter(_.nonEmpty).map(strings),
+          "domain" -> Some(p.domain).filter(_.nonEmpty).map(strings))
       def entry(e: Entry): String =
         obj("name" -> Some(string(e.name)), "line" -> Some(e.line.toString), "kind" -> Some(string(e.kind.toString.toLowerCase)),
           "status" -> Some(string(e.status.toString.toLowerCase)), "statement" -> Some(string(e.statement)),
@@ -1808,7 +2141,9 @@ object Elaborate {
       val errors = syntax.map(e => obj("line" -> Some(e.line.toString), "message" -> Some(string(e.reason))))
       obj("ok" -> Some(ok.toString), "declarations" -> Some(entries.map(entry).mkString("[", ",", "]")),
         "syntax" -> Some(errors.mkString("[", ",", "]")),
-        "imports" -> Some(imports).filter(_.nonEmpty).map(_.map(problem).mkString("[", ",", "]")))
+        "imports" -> Some(imports).filter(_.nonEmpty).map(_.map(problem).mkString("[", ",", "]")),
+        "unspent" -> Some(unspent).filter(_.nonEmpty).map(strings),
+        "coherent" -> coherence.map(string))
     }
   }
 }

@@ -162,6 +162,12 @@ class LinarithSpec extends AnyFlatSpec with Matchers {
         refusal.render(reals.show) should include("decided rather than merely unproved")
       case other => fail(s"expected a decision over a variable, got $other")
     }
+    // And a product of variables is an atom of the fragment itself, not an unknown: the products
+    // of the hypotheses are facts about it, so the decision is the procedure's own answer.
+    linarith.prove("!x:real y:real. 0 < x /\\ 0 < y ==> 1 < x * y") match {
+      case Left(DoesNotFollow(_, _, unknowns)) => unknowns shouldBe empty
+      case other => fail(s"expected a decision over a product of variables, got $other")
+    }
   }
 
   /* --------------------------------------------- which signature the text is read in */

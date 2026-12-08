@@ -115,3 +115,5 @@ the rejected option attractive, and they will.
 | [0082](0082-num-is-lean-s-nat-and-real-is-mathlib-s-real-proved-in-lean.md) | `num` is Lean's `Nat` and `real` is Mathlib's `ℝ`, proved in Lean | accepted, extends 0081 |
 | [0083](0083-an-argument-over-linear-comparisons-is-proved-by-lazy-smt.md) | An argument over linear comparisons is proved by lazy SMT | accepted, decision 4 withdrawn by 0084 |
 | [0084](0084-a-fact-is-applied-an-equation-is-turned-and-auto-tries-the-skeleton-last.md) | A fact is applied, an equation is turned, and `auto` tries the skeleton last | accepted, withdraws decision 4 of 0083 |
+| [0085](0085-a-document-declares-a-domain-and-a-model-is-what-shows-it-coherent.md) | A document declares a domain, and a model is what shows it coherent | accepted |
+| [0086](0086-parallelism-goes-where-the-answers-are-independent-and-the-order-is-kept.md) | Parallelism goes where the answers are independent and the order is kept | proposed |

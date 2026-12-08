@@ -220,6 +220,15 @@ class PublishedSpec extends AnyFlatSpec with Matchers {
     refused.left.toOption.get.exists(_.startsWith("Q: SHARED_C cannot be defined beside the other published documents")) shouldBe true
   }
 
+  it should "refuse a document that declares a domain, whose axioms every reader of the library would believe" in {
+    val refused = publish("D" -> "type agent\nconstant Good : agent -> bool\naxiom ALL_GOOD : !a:agent. Good a")
+    // The document checks on its own: what refuses it is publishing, and once per declaration.
+    refused.left.toOption.get.exists(_.contains("does not check")) shouldBe false
+    refused.left.toOption.get.count(_.contains("declares a domain")) shouldBe 3
+    // The control: the same document without its domain publishes.
+    publish("D" -> "theorem G : T by auto").isRight shouldBe true
+  }
+
   it should "refuse one theorem name declared in two documents that do not import each other" in {
     val refused = publish("P" -> "theorem SHARED_T : T by auto", "Q" -> "theorem SHARED_T : T by auto")
     refused shouldBe Left(Vector("SHARED_T is declared in P and Q"))

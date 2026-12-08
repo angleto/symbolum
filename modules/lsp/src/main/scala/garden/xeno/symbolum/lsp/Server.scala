@@ -112,6 +112,10 @@ final class Server(elaborate: () => Elaborate, published: String => Option[Strin
           case Elaborate.Kind.Definition => SymbolKind.Constant
           case Elaborate.Kind.Theorem => SymbolKind.Function
           case Elaborate.Kind.Datatype => SymbolKind.Enum
+          case Elaborate.Kind.Type => SymbolKind.TypeParameter
+          case Elaborate.Kind.Constant => SymbolKind.Constant
+          case Elaborate.Kind.Axiom => SymbolKind.Property
+          case Elaborate.Kind.Model => SymbolKind.Object
         }
         Choice.forRight[SymbolInformation, DocumentSymbol](new DocumentSymbol(span.name, kind, range, range, span.status.toString.toLowerCase))
       }

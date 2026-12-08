@@ -109,6 +109,12 @@ object Published {
     val checked = new Workspace(elaborate, name => if (names.contains(name)) source(name) else None).check(names)
     val missing = names.filterNot(name => checked.find(name).isDefined).map(name => s"$name: no document of that name could be read")
     val failing = checked.done.filterNot(_.report.ok).map(done => s"${done.name} does not check:\n${done.report.render}")
+    // A published document is library every reader inherits, and an axiom there would be a belief
+    // nobody chose; a domain's types, constants and axioms belong to the document that declares them.
+    val domains = checked.done.flatMap(done => done.report.entries.collect {
+      case entry if entry.kind == Elaborate.Kind.Type || entry.kind == Elaborate.Kind.Constant || entry.kind == Elaborate.Kind.Axiom =>
+        s"${done.name}: ${entry.kind.word} ${entry.name} declares a domain, and a published document proves from the chain alone (docs/adr/0085)"
+    })
     val chain = elaborate.chain.widest
     val base = Elaborate.Scope(chain.theory, chain.notation, chain.logic, Map.empty)
 
@@ -138,7 +144,7 @@ object Published {
       if (scope.theory.axioms == chain.theory.axioms) Vector.empty
       else Vector(s"the published documents assert ${scope.theory.axioms.size - chain.theory.axioms.size} axioms of their own")
 
-    val refusals = missing ++ failing ++ clashes ++ shared ++ axioms
+    val refusals = missing ++ failing ++ domains ++ clashes ++ shared ++ axioms
     if (refusals.nonEmpty) Left(refusals)
     else {
       val documents = checked.done.map(done => Document(done.name, done.parsed.imports.map(_.name), done.report))
