@@ -766,7 +766,13 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 86 with the radical of an ideal, 2026-11-11, ADR 0072, read off the run and matching
     // its statement: `SQUARE_ZERO` with its one antecedent dropped is `!x. x = 0`, false at `x = 1`
     // and written in equality and a numeral.
-    decidedFalse shouldBe 86
+    // 122 when `Model.Numbers` gained division with remainder, divisibility, powers, the greatest
+    // common divisor, primality and the valuation of `num`, and `max`, `min`, `abs`, `pi`, `sin`,
+    // `cos`, `exp` and `ln` of `real`, and a counterexample search began spending its last third on
+    // tied and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run and not decomposed:
+    // the library guard in `RefutationSpec` refuted none of the 298 lemmas the model answered that
+    // day, so these are proposals the model could not read before. Plus thirty-six.
+    decidedFalse shouldBe 122
 
     // Most of those come with the point they fail at, and some do not: the claim is decided false
     // by quantifier elimination and the abduction that would name a point comes back with none.
@@ -917,7 +923,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 81 with `SQUARE_ZERO`'s false residue, `!x. x = 0`, refuted at `x = 1`, 2026-11-11, ADR 0072.
     // **Not moved in the same pass as `decidedFalse`**, read off the next run as the paragraph
     // above says it is found.
-    withAPoint shouldBe 81
+    // 121 when `Model.Numbers` gained the arithmetic of `Modular`, the magnitudes and the
+    // transcendental functions and a counterexample search began spending its last third on tied
+    // and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run that printed `decidedFalse`
+    // at 122: forty more than before against thirty-six more decided false, so four that
+    // were decided false without a point now carry one. **Moved in the same pass as `decidedFalse`.**
+    withAPoint shouldBe 121
   }
 
   it should "leave the rest in the two buckets that mean different things" taggedAs Corpus in {
@@ -1619,7 +1630,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // run and not predicted: all twenty new weakenings and seven of the eight new substitutions
     // (234 to 242, all from `RECALL_STOP` and `RECALL_PERSIST`), the sweep's substituted `Open`
     // moving 146 to 153 and its `Proved` 52 to 53 in the same run. Plus twenty-seven.
-    open shouldBe 923
+    // 903 when `Model.Numbers` gained division with remainder, divisibility, powers, the greatest
+    // common divisor, primality and the valuation of `num`, and `max`, `min`, `abs`, `pi`, `sin`,
+    // `cos`, `exp` and `ln` of `real`, and a counterexample search began spending its last third on
+    // tied and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run and not decomposed:
+    // twenty claims nothing settled are now refuted at a point. Minus twenty.
+    open shouldBe 903
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2088,7 +2104,13 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // Not moved by the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1): of their
     // twenty-eight new proposals `open` above took twenty-seven, and the twenty-eighth went to
     // none of these two buckets (the sweep's substituted `Proved` moved by one in the same run).
-    unreadable shouldBe 293
+    // 277 when `Model.Numbers` gained the arithmetic of `Modular`, the magnitudes and the
+    // transcendental functions and a counterexample search began spending its last third on tied
+    // and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run that printed `decidedFalse`
+    // at 122: sixteen claims nobody here could
+    // read are now refuted at a point, and with the twenty `open` above lost the thirty-six are
+    // exactly what `decidedFalse` gained. Minus sixteen.
+    unreadable shouldBe 277
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2596,7 +2618,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 69 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), read off the
     // run and not decomposed, which the first run did not reach because `aboutNumbers` above was
     // red: five of their twenty-eight proposals are refuted at a point by this sampler. Plus five.
-    after shouldBe 69
+    // 106 when `Model.Numbers` gained division with remainder, divisibility, powers, the greatest
+    // common divisor, primality and the valuation of `num`, and `max`, `min`, `abs`, `pi`, `sin`,
+    // `cos`, `exp` and `ln` of `real`, and a counterexample search began spending its last third on
+    // tied and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run and not decomposed:
+    // thirty-seven more proposals about the naturals are refuted at a point. Plus thirty-seven.
+    after shouldBe 106
   }
 
   /* ------------------------------------------------------ the false positive it produced */

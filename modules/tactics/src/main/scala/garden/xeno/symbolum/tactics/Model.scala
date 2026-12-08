@@ -1,7 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.{Type, TyApp}
-import garden.xeno.symbolum.theories.{Natural, Peano, Real, Series}
+import garden.xeno.symbolum.theories.{Circle, Magnitude, Modular, Natural, Peano, Real, Series, Transcendental}
 
 /**
  * What a theory's undefined constants denote, and how many things each declared type holds.
@@ -320,7 +320,14 @@ object Model {
       Peano.Predecessor,
       Peano.Subtraction,
       Peano.NonStrictOrder,
-      Peano.StrictOrder
+      Peano.StrictOrder,
+      Peano.Exponentiation,
+      Modular.DivName,
+      Modular.ModName,
+      Modular.DividesName,
+      Modular.GcdName,
+      Modular.PrimeName,
+      Modular.ValuationName
     ),
     exactTypes = Set(natural, Type.Bool),
     carriers = Reals.carriers,
@@ -349,6 +356,44 @@ object Model {
         onWholePair((left, right) => Some(Whole(if (left <= right) BigInt(0) else left - right))),
       Peano.NonStrictOrder -> onWholePair((left, right) => Some(Truth(left <= right))),
       Peano.StrictOrder -> onWholePair((left, right) => Some(Truth(left < right))),
+      // The arithmetic of `Modular`, each read off the definition it is introduced by, and each
+      // **total exactly where the definition is**. Quotient and remainder at a zero modulus are
+      // `0` and `m`, which `DivAtZero` and `ModAtZero` prove. The greatest common divisor of `0`
+      // and `0` and the valuation outside `1 < p` and `0 < n` are a choice over an empty set,
+      // about which nothing is provable, so they have **no value** here: any number would let
+      // this model refute a statement the chain cannot refute, which is the one output an
+      // untrusted model must never produce.
+      Peano.Exponentiation -> onWholePair((base, exponent) =>
+        Option.when(exponent <= Terms && base.bitLength.toLong * exponent.toLong <= Bits)(
+          Whole(base.pow(exponent.toInt))
+        )
+      ),
+      Modular.DivName ->
+        onWholePair((m, n) => Some(Whole(if (n == 0) BigInt(0) else m / n))),
+      Modular.ModName ->
+        onWholePair((m, n) => Some(Whole(if (n == 0) m else m % n))),
+      Modular.DividesName ->
+        onWholePair((a, b) => Some(Truth(if (a == 0) b == 0 else b % a == 0))),
+      Modular.GcdName ->
+        onWholePair((a, b) => Option.when(a != 0 || b != 0)(Whole(a.gcd(b)))),
+      Modular.PrimeName -> onWhole(n => Option.when(n < Trial * Trial)(Truth(prime(n)))),
+      Modular.ValuationName -> onWholePair((p, n) =>
+        Option.when(p > 1 && n > 0)(Whole(Iterator.iterate(n)(_ / p).takeWhile(_ % p == 0).size))
+      ),
+      // The magnitudes and the transcendental functions, as good as a `Double` and no better,
+      // which is the bargain every other real here makes. `max` is a choice in its definition and
+      // `min` and `abs` are written through it, so none of the three unfolds; `pi`, `sin`, `cos`
+      // and `exp` are limits. `ln` is the real whose exponential is its argument **where there is
+      // one**, and at a non-positive argument there is none and nothing is provable, so it has no
+      // value there.
+      Magnitude.MaxName -> binary((left, right) => Quantity.of(left max right)),
+      Magnitude.MinName -> binary((left, right) => Quantity.of(left min right)),
+      Magnitude.AbsName -> unary(argument => Some(argument.abs)),
+      Circle.PiName -> Quantity.of(math.Pi).get,
+      Transcendental.Sine -> unary(argument => Some(math.sin(argument))),
+      Transcendental.Cosine -> unary(argument => Some(math.cos(argument))),
+      Transcendental.Exponential -> unary(argument => Some(math.exp(argument))),
+      Transcendental.Logarithm -> unary(argument => Option.when(argument > 0)(math.log(argument))),
       Peano.EmbeddingName -> onWhole(n => Quantity.of(n.toDouble)),
       Series.PowerName -> Mapping(real, {
         case Quantity(base) => Some(onWhole(exponent => raised(base, exponent)))
@@ -358,6 +403,23 @@ object Model {
       Series.ProdName -> folded(1.0, _ * _)
     )
   )
+
+  /**
+   * How large a natural power this model computes, in bits, before declining. A bound for the
+   * reason [[Terms]] is one: a screen that computes a number of a million digits has stopped being
+   * a screen.
+   */
+  private val Bits: Long = 1L << 16
+
+  /**
+   * Below what square this model decides primality, by trial division and therefore exactly. Past
+   * it there is no value rather than a probable one, since a wrong "composite" would refute a
+   * theorem, and the sampled naturals are small anyway.
+   */
+  private val Trial: BigInt = BigInt(1) << 20
+
+  private def prime(n: BigInt): Boolean =
+    n > 1 && Iterator.iterate(BigInt(2))(_ + 1).takeWhile(d => d * d <= n).forall(n % _ != 0)
 
   /** `base ^ exponent`, declining where the exponent is unreasonable or the answer is not a number. */
   private def raised(base: Double, exponent: BigInt): Option[Value] =

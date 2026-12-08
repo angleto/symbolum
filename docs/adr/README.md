@@ -115,3 +115,4 @@ the rejected option attractive, and they will.
 | [0082](0082-num-is-lean-s-nat-and-real-is-mathlib-s-real-proved-in-lean.md) | `num` is Lean's `Nat` and `real` is Mathlib's `ℝ`, proved in Lean | accepted, extends 0081 |
 | [0083](0083-an-argument-over-linear-comparisons-is-proved-by-lazy-smt.md) | An argument over linear comparisons is proved by lazy SMT | accepted |
 | [0087](0087-an-exact-evaluator-over-cyclotomic-fields-and-its-image-modulo-a-prime.md) | An exact evaluator over cyclotomic fields, and its image modulo a prime | accepted |
+| [0088](0088-the-model-interprets-the-library-s-arithmetic-and-searches-the-ties.md) | The model interprets the library's arithmetic, and a counterexample search visits the ties | accepted |

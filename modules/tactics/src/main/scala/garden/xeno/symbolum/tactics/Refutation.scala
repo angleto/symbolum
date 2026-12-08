@@ -103,7 +103,8 @@ final class Refutation private (val evaluate: Evaluate) {
               premises,
               premises :+ opened,
               points,
-              assignment => evaluate.proposition(opened, assignment).map(!_)
+              assignment => evaluate.proposition(opened, assignment).map(!_),
+              tied = true
             )
 
             // Only a point where every premise held put the entailment to the test, so only those
@@ -452,12 +453,14 @@ final class Refutation private (val evaluate: Evaluate) {
     premises: Vector[Term],
     sampled: Vector[Term],
     points: Int,
-    holds: Map[String, Value] => Option[Boolean]
+    holds: Map[String, Value] => Option[Boolean],
+    tied: Boolean = false
   ): Refutation.Walk = {
     // Over `sampled` and not over `premises`: a variable the conclusion alone mentions, which is
     // every variable a universal conclusion was opened into, would otherwise have no value and
     // every point would come back unanswered.
-    val grid = Refutation.grid(evaluate, sampled, points)
+    val sampledGrid = Refutation.grid(evaluate, sampled, points)
+    val grid = if (tied) Refutation.tied(sampled, sampledGrid) else sampledGrid
 
     // The counts travel with the search rather than beside it: `Found` reports how many points
     // had answered when the witness turned up, so a count kept outside a lazy walk would be
@@ -753,6 +756,45 @@ object Refutation {
           }))
         case _ => None
       }
+
+  /**
+   * The same points with the last third of them moved onto the coordinates where reals **tie**.
+   *
+   * A quasi-random coordinate is never zero and two of them are never equal, so a claim false only
+   * on a diagonal or at zero survives every sampled point: `x <= y ==> x + z < y + z` is false at
+   * `x = y` and survived a hundred points on 2026-12-08, when a generator first put the library's
+   * mutations to this search at volume. The repair is to spend part of the budget on the places
+   * such claims fail: every real variable takes a value in `0, 1, -1`, enumerated mixed-radix, so
+   * a claim in three reals meets all twenty-seven combinations, every tie and every zero among
+   * them. The count of points does not change, which is what every reader of `asked` and `offered`
+   * already assumes.
+   *
+   * Only for a counterexample. Asking whether premises can hold together is a question about a
+   * set, where a coordinate landing exactly on `x = 1` would turn a sampler's honest refusal over
+   * an equality into a lucky answer, and `RefutationSpec` holds that refusal.
+   *
+   * Naturals are not moved: they are drawn from twelve values and tie by themselves.
+   */
+  def tied(terms: Vector[Term], grid: Vector[Map[String, Model.Value]]): Vector[Map[String, Model.Value]] = {
+    val reals = terms.flatMap(term => Term.freeVariables(term)).distinct.sortBy(_.name).filter(_.ty == Real.realType)
+    val combinations = reals.foldLeft(1L)((product, _) => (product * Ties.length).min(Int.MaxValue))
+    val count = combinations.min(grid.length / 3L).toInt
+
+    if (reals.isEmpty || count == 0) grid
+    else
+      grid.zipWithIndex.map { case (point, index) =>
+        val step = index - (grid.length - count)
+        if (step < 0) point
+        else
+          point ++ reals.zipWithIndex.map { case (variable, position) =>
+            val digit = (step / math.pow(Ties.length.toDouble, position.toDouble).toLong % Ties.length).toInt
+            variable.name -> Model.Quantity.of(Ties(digit)).get
+          }
+      }
+  }
+
+  /** The coordinates a real takes in [[tied]]: zero, and one on either side of it. */
+  private val Ties: Vector[Double] = Vector(0.0, 1.0, -1.0)
 
   /** How far apart two indices of a sampled function sit in the sequence. */
   private val Stride: Int = 7
