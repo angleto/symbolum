@@ -132,26 +132,21 @@ object Cyclotomic {
     // `Phi` is monic, so long division needs no inverse: subtract `c x^(i-d) Phi` from the top down.
     for (i <- (work.length - 1) to d by -1) {
       val c = work(i)
-      if (!c.isZero) {
-        var k = 0
-        while (k <= d) {
+      if (!c.isZero)
+        (0 to d).foreach { k =>
           if (modulus(k) != 0) work(i - d + k) = work(i - d + k) - c * BigRational(modulus(k))
-          k += 1
         }
-      }
     }
     new Cyclotomic(order, work.take(d).toVector)
   }
 
   /** `Phi(n)`, integer coefficients from the constant term up, cached. */
   private[symbolum] def phi(n: Int): Vector[BigInt] = {
-    val cached = phis.get(n)
-    if (cached != null) cached
-    else {
+    Option(phis.get(n)).getOrElse {
       // `x^n - 1` is the product of `Phi(d)` over the divisors `d` of `n`, so dividing out every
       // proper divisor's leaves `Phi(n)`. Each division is exact and by a monic polynomial.
-      var p: Vector[BigInt] = (BigInt(-1) +: Vector.fill(n - 1)(BigInt(0))) :+ BigInt(1)
-      (1 until n).filter(n % _ == 0).foreach(d => p = exactQuotient(p, phi(d)))
+      val whole: Vector[BigInt] = (BigInt(-1) +: Vector.fill(n - 1)(BigInt(0))) :+ BigInt(1)
+      val p = (1 until n).filter(n % _ == 0).foldLeft(whole)((rest, d) => exactQuotient(rest, phi(d)))
       phis.putIfAbsent(n, p)
       p
     }
@@ -184,16 +179,20 @@ object Cyclotomic {
 
   /** `(g, s)` with `g = gcd(a, m)` and `s * a = g` modulo `m`, over the rationals. */
   private def euclid(a: Vector[BigRational], m: Vector[BigRational]): (Vector[BigRational], Vector[BigRational]) = {
-    var r0 = trim(m)
-    var r1 = trim(a)
-    var s0 = Vector.empty[BigRational]
-    var s1 = Vector(BigRational.One)
-    while (r1.nonEmpty) {
-      val (q, r) = divide(r0, r1)
-      val s2 = subtract(s0, multiply(q, s1))
-      r0 = r1; r1 = r; s0 = s1; s1 = s2
-    }
-    (r0, s0)
+    @annotation.tailrec
+    def step(
+      r0: Vector[BigRational],
+      r1: Vector[BigRational],
+      s0: Vector[BigRational],
+      s1: Vector[BigRational]
+    ): (Vector[BigRational], Vector[BigRational]) =
+      if (r1.isEmpty) (r0, s0)
+      else {
+        val (q, r) = divide(r0, r1)
+        step(r1, r, s1, subtract(s0, multiply(q, s1)))
+      }
+
+    step(trim(m), trim(a), Vector.empty, Vector(BigRational.One))
   }
 
   private def divide(a: Vector[BigRational], b: Vector[BigRational]): (Vector[BigRational], Vector[BigRational]) = {

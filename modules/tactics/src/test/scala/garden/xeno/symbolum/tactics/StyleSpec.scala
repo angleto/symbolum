@@ -231,6 +231,13 @@ class StyleSpec extends AnyFlatSpec with Matchers {
    * `Matcher` the caller never shares.
    */
   private val ReviewedMutableState: Map[String, String] = Map(
+    "Cyclotomic.scala" ->
+      ("the table of cyclotomic polynomials by order, since `docs/adr/0087`: `Phi(n)` is computed " +
+        "by dividing `x^n - 1` by every proper divisor's, recursively, so without it a product at " +
+        "order 1024 recomputes the polynomials of all its divisors every time. The values are " +
+        "immutable vectors, `putIfAbsent` makes the first insertion safe and a race computes the " +
+        "same polynomial twice, and the table grows with the orders a process enters, which " +
+        "`Exact.MaxOrder` bounds for every caller that goes through the evaluator"),
     "Term.scala" ->
       ("one table per class of term that gives every term one instance, since `docs/adr/0069`: a " +
         "chain held 13.2 million applications spelling 1.68 million, and its copies were about " +

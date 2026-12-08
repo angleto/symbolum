@@ -207,10 +207,8 @@ object Exact {
     val smooth: BigInt = {
       val primes = (2 until 1000).filter(q => BigInt(q).isProbablePrime(64)).map(BigInt(_))
       primes.foldLeft(BigInt(1)) { (m, q) =>
-        var rest = (modulus - 1) / m
-        var part = BigInt(1)
-        while (rest % q == 0) { rest /= q; part *= q }
-        m * part
+        val times = Iterator.iterate((modulus - 1) / m)(_ / q).takeWhile(_ % q == 0).size
+        m * q.pow(times)
       }
     }
 
