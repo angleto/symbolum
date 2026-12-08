@@ -253,16 +253,17 @@ class RemedySpec extends AnyFlatSpec with Matchers {
 
   "A screened candidate" should "keep its disagreement, its agreement and its absences apart" in {
     // Four real runs of the screen, and what is asserted is that the four answers do not collapse.
-    // The candidate is the variable itself throughout, so what changes is only how many steps it is
-    // screened against and where: at one step it disagrees with iteration, at none it agrees, past
-    // `CollatzScreen.Exact` the comparison is one a double cannot make, and a candidate written in
-    // a variable the screen does not substitute has no value at all. The last two are absences and
-    // neither is a disagreement, the distinction `Refutation` keeps its outcomes apart for.
+    // The candidate is the variable itself, or its cosine where it has to leave the exact fragment,
+    // so what changes is only how many steps it is screened against and where: at one step it
+    // disagrees with iteration, at none it agrees, its cosine at a whole number is transcendental so no exact value exists to compare, and a
+    // candidate written in a variable the screen does not substitute has no value at all. The last
+    // two are absences and neither is a disagreement, the distinction `Refutation` keeps its
+    // outcomes apart for.
     val n = Var("n")
 
     val disagrees = Remedy.of(CollatzScreen.screen(n, 1, Vector(BigInt(3))))
     val agreed = Remedy.of(CollatzScreen.screen(n, 0, Vector(BigInt(3))))
-    val notExact = Remedy.of(CollatzScreen.screen(n, 0, Vector(CollatzScreen.Exact * 4)))
+    val notExact = Remedy.of(CollatzScreen.screen(garden.xeno.symbolum.Cos(n), 0, Vector(BigInt(3))))
     val notEvaluable = Remedy.of(CollatzScreen.screen(Var("m"), 1, Vector(BigInt(3))))
 
     disagrees shouldBe a[Settled]
@@ -779,9 +780,14 @@ class RemedySpec extends AnyFlatSpec with Matchers {
       Vector(Quantified.Holds, Quantified.Fails, Quantified.Refused("a linear statement"))
 
     val screened: Vector[CollatzScreen.Verdict] = Vector(
-      CollatzScreen.Disagrees(BigInt(3), garden.xeno.symbolum.CollatzSeries.iterate(BigInt(3), 1), BigInt(3)),
+      CollatzScreen.Disagrees(
+        BigInt(3),
+        garden.xeno.symbolum.CollatzSeries.iterate(BigInt(3), 1),
+        garden.xeno.symbolum.Exact.Number.Rational(garden.xeno.symbolum.BigRational(3))
+      ),
       CollatzScreen.Agreed(16),
-      CollatzScreen.NotExact(CollatzScreen.Exact * 4, 3.6e16),
+      CollatzScreen.NotExact(BigInt(3), garden.xeno.symbolum.Exact.Refusal.Transcendental("cos(3)")),
+      CollatzScreen.NotExact(BigInt(3), garden.xeno.symbolum.Exact.Refusal.TooLarge("2^n", 1L << 30)),
       CollatzScreen.NotEvaluable(BigInt(3))
     )
 

@@ -1565,8 +1565,8 @@ what the section asked for evidence of and did not have.
    is fixed and `CollatzSeriesSpec` checks every form against exact iteration, which is what
    caught the binomial series. The residue-class screen for a **new** candidate landed on
    2026-09-10 as `CollatzScreen`, which is the refutation arm pointed at the integers: it is the
-   half of the loop that works on the whole language rather than on the fragment `Translate` reads,
-   so a cosine sum is screened where it could not be certified.
+   half of the loop that reaches past the fragment `Translate` reads, so a cosine sum is screened
+   where it could not be certified.
 
    Two things about it are worth carrying. The points are two representatives of every residue
    class mod `2^k` rather than a range, because the `k`-th iterate depends on `n` only through
@@ -1576,9 +1576,12 @@ what the section asked for evidence of and did not have.
    makes. A test builds exactly that candidate and pins that one point per class would have passed
    it.
 
-   And it refuses by name past `2^53`, where a double stops holding consecutive integers apart: a
-   comparison there would report the rounding rather than the formula. Removing that bound needs an
-   exact evaluator, and `Expr.eval` over doubles is the only one this repository has.
+   Since 2026-12-08 the comparison is exact. The candidate is evaluated by `Exact`, in a cyclotomic
+   field where its cosines live, so a parity projector irrational on its own and whole in sum comes
+   back whole, and a candidate outside that fragment is refused with the evaluator's reason. Until
+   then the value was a double rounded to the nearest integer, which made the screen refuse past
+   `2^53` and, below it, round a candidate off by three tenths onto the truth on every class; the
+   spec holds that case, observed failing against the rounding screen.
 3. **Two diagnostics.** Done on 2026-09-04. A rewriter that stopped at its step limit is now told
    apart from an identity that is false: `Rewrite.atFixedPoint` asks the conversion whether it has
    anything left to do, and `proveWith` answers `NotNormalised` rather than `NotOfForm` when it
