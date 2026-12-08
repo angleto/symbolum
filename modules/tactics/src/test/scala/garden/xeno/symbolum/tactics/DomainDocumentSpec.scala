@@ -250,4 +250,37 @@ class DomainDocumentSpec extends AnyFlatSpec with Matchers {
       disagree.imports.map(_.reason).mkString should include("declared differently")
     }
   }
+
+  "The reader of a domain document" should "refuse each malformed line by what it lacks" in {
+    def malformed(text: String): String = {
+      val report = elaborate.check(text.stripMargin)
+      withClue(report.render) { report.syntax should not be empty }
+      report.syntax.map(_.reason).mkString("\n")
+    }
+    malformed("import Gate sharing ,\n") should include("`sharing` wants the names")
+    malformed("import Gate sharing a-b\n") should include("`a-b` is not a name")
+    malformed("type 1x\n") should include("`type` is written `type NAME`")
+    malformed("type thing\nmodel\n  type thing := bool\n") should include("has no `end`")
+    malformed("type thing\nmodel\n  theorem X : T by auto\nend\n") should include("this line starts with `theorem`")
+  }
+
+  "A model's axiom" should "take a proof written out, as a theorem does" in {
+    val report = check(
+      """type thing
+        |constant c : thing
+        |axiom SELF : c = c
+        |model
+        |  type thing := bool
+        |  constant c := T
+        |  axiom SELF
+        |  proof
+        |    by auto
+        |  qed
+        |end
+        |""")
+    withClue(report.render) {
+      entry(report, "model").status shouldBe Status.Proved
+      report.coherence shouldBe Some("coherent: a model is exhibited on line 4")
+    }
+  }
 }

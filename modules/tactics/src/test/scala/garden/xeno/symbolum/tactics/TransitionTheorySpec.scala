@@ -324,4 +324,37 @@ class TransitionTheorySpec extends AnyFlatSpec with Matchers {
     proved(report, "STRICT")
     refused(report, "NOT_THE_SAME") should not be empty
   }
+
+  /* ------------------------------------------------------------------ facts as written */
+
+  "A fact" should "be refused by what is wrong with how it is written" in {
+    def malformed(method: String): String = {
+      val report = elaborate.check(s"theorem X : T\nproof\n  by $method\nqed\n")
+      withClue(report.render) { report.syntax should not be empty }
+      report.syntax.map(_.reason).mkString("\n")
+    }
+    malformed("exact L (x") should include("parentheses that do not balance")
+    malformed("exact L )") should include("parentheses that do not balance")
+    malformed("exact L x+1") should include("`x+1` in `L x+1` is neither a name nor a numeral")
+    malformed("exact (x) L") should include("`(x)` is not a name")
+    malformed("rewrite h (a) at g") should include("`rewrite ... at h` rewrites a fact of the proof")
+  }
+
+  "A rewriting that would not settle" should "be refused before it runs, and a `simp` over a fact nobody holds by name" in {
+    val report = check(
+      """theorem BY_REWRITE : !f:num -> num. !a:num. (!n:num. f n = f (f n)) ==> f a = a
+        |proof
+        |  fix f a
+        |  assume h
+        |  by rewrite h (a)
+        |qed
+        |theorem BY_SIMP : !a:num. a = a
+        |proof
+        |  fix a
+        |  by simp [NOBODY_HOLDS_THIS]
+        |qed
+        |""")
+    refused(report, "BY_REWRITE").mkString should include("no rule of which puts its own left side back, found f a = f (f a)")
+    refused(report, "BY_SIMP").mkString should include("NOBODY_HOLDS_THIS")
+  }
 }

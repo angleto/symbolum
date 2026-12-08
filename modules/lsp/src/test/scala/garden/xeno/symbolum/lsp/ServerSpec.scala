@@ -122,6 +122,24 @@ class ServerSpec extends AnyFlatSpec with Matchers {
     symbols.head.getRight.getRange.getEnd.getLine shouldBe 4
   }
 
+  it should "outline a domain's type, constant, axiom and model, each as its own kind of symbol" in {
+    val domain =
+      "type thing\nconstant c : thing\naxiom SELF : c = c\nmodel\n  type thing := bool\n  constant c := T\n  axiom SELF by auto\nend"
+    val connected = new Connected
+    connected.remote.initialize(new InitializeParams).get(1, TimeUnit.MINUTES)
+    val uri = directory().resolve("Domain.sym").toUri.toString
+    val documents = connected.remote.getTextDocumentService
+    documents.didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(uri, "symbolum", 1, domain)))
+    connected.client.next(uri)
+
+    val symbols = documents.documentSymbol(new DocumentSymbolParams(new TextDocumentIdentifier(uri))).get(1, TimeUnit.MINUTES).asScala
+    symbols.map(s => s.getRight.getName -> s.getRight.getKind) shouldBe Seq(
+      "thing" -> org.eclipse.lsp4j.SymbolKind.TypeParameter,
+      "c" -> org.eclipse.lsp4j.SymbolKind.Constant,
+      "SELF" -> org.eclipse.lsp4j.SymbolKind.Property,
+      "model" -> org.eclipse.lsp4j.SymbolKind.Object)
+  }
+
   it should "read an import from the editor's text of a document beside it, and check its importer again when it changes" in {
     val twice = "define TWICE := \\n:num. n + n\ntheorem TWICE_ZERO : TWICE 0 = 0\nproof\n  rewrite TWICE\n  by arith\nqed"
     val holding = directory("A.sym" -> twice)
