@@ -605,6 +605,38 @@ final class Rules(val logic: Logic) {
     instantiatedTo(theorem, target).flatMap(isTarget(_, target))
 
   /**
+   * `G |- !x1 ... xn. A ==> B` and `D |- A'`, where `A'` is an instance of `A`, give `G, D |- !y. B'`:
+   * the quantifiers instantiated by matching the premise against the fact, the premise discharged,
+   * and the quantifiers the premise did not determine put back in front, in their order.
+   *
+   * HOL Light calls this `MATCH_MP`, and the proof language's `L h` is it. What makes it safe to offer
+   * where a reader writes a fact rather than an instance is that nothing is guessed: the instance is
+   * the one the fact forces, `mp` refuses unless the antecedent is the fact's conclusion, and a
+   * premise that does not match is refused naming both terms.
+   *
+   * The quantifiers are opened at variables fresh for both theorems, so that a quantifier the
+   * premise leaves open cannot be confused with a variable of the fact that happens to share its
+   * name, and generalising over it afterwards cannot capture one.
+   */
+  def matchMp(implication: Kernel.Thm, fact: Kernel.Thm): Either[LogicError, Kernel.Thm] = {
+    val avoid = (implication.conclusion +: (implication.hypotheses ++ fact.hypotheses :+ fact.conclusion))
+      .flatMap(Term.freeVariables).toSet
+    for {
+      stripped <- Logic.stripForall(implication.conclusion)
+      fresh = stripped._1.foldLeft(Vector.empty[FVar]) { (chosen, variable) =>
+        chosen :+ Conv.freshVariable(variable.name, variable.ty, avoid ++ chosen)
+      }
+      opened <- specPrefix(implication, fresh.toList)
+      sides <- logic.destImp(opened.conclusion).toRight(NotOfForm("an implication, perhaps under quantifiers", implication.conclusion))
+      found <- Matching.matchTerm(fresh.toSet, sides._1, fact.conclusion).toRight(NoInstantiation(sides._1, fact.conclusion))
+      instance <- lift(found.instance(opened))
+      detached <- mp(instance, fact)
+      open = fresh.filterNot(found.terms.contains).map(found.at).filter(v => Term.freeVariables(detached.conclusion).contains(v))
+      result <- genAll(detached, open.toList)
+    } yield result
+  }
+
+  /**
    * The same, with what `spec` left as a redex contracted before the comparison.
    *
    * Two operations rather than one with a flag, and the difference is not presentation: `G |- !f.

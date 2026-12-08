@@ -88,6 +88,50 @@ object Document {
   /** One constructor of a datatype: its name and the types of its arguments, as text. */
   final case class Constructor(line: Int, name: String, arguments: Vector[String])
 
+  /**
+   * A fact where a method or a step names one: `F`, or a lemma applied to arguments, `L a (t) h`.
+   *
+   * The arguments are taken left to right, each by the shape the lemma has at that point: where it
+   * is a universal, the argument is the term it is specialised at; where it is an implication, or a
+   * universal whose argument is a fact of the proof rather than a variable, the argument is a fact
+   * that discharges its first premise, the quantifiers in front instantiated by matching the premise
+   * against it. `docs/adr/0084` is the decision.
+   */
+  final case class Fact(name: String, arguments: Vector[Argument]) {
+
+    /** The fact as it was written, for a message to name it by. */
+    def text: String = (name +: arguments.map(_.text)).mkString(" ")
+  }
+
+  object Fact {
+
+    /** A fact named and applied to nothing. */
+    def named(name: String): Fact = Fact(name, Vector.empty)
+  }
+
+  /** One argument of a [[Fact]]. */
+  enum Argument {
+
+    /**
+     * A word: a name or a numeral. A term where the lemma is a universal, unless it names a fact of
+     * the proof and no fixed variable; a fact where the lemma is an implication.
+     */
+    case Word(word: String)
+
+    /** A term in parentheses, which is always a term. */
+    case Written(term: String)
+
+    def text: String = this match {
+      case Word(word) => word
+      case Written(term) => s"($term)"
+    }
+  }
+
+  /** An equation `rewrite` uses: the fact, from left to right, or from right to left after `<-`. */
+  final case class Rewriting(fact: Fact, reversed: Boolean) {
+    def text: String = if (reversed) s"<- ${fact.text}" else fact.text
+  }
+
   /** How a claim is established: one method on the same line, or a block of steps. */
   enum Justification {
     case By(line: Int, method: Method)
@@ -115,14 +159,17 @@ object Document {
     /** `show P by M`, or with a block, or `by M` with no claim: the goal is closed. */
     case Show(at: Int, claim: Option[String], proof: Justification) extends Step(at)
 
-    /** `obtain x h from F`: `F` is `?x. P x`, and the proof goes on with a fixed `x` and `h : P x`. */
-    case Obtain(at: Int, variable: String, hypothesis: String, from: String) extends Step(at)
+    /**
+     * `obtain x y h from F`: `F` is `?x y. P x y`, and the proof goes on with fixed `x` and `y` and
+     * `h : P x y`. One existential is opened per variable named.
+     */
+    case Obtain(at: Int, variables: Vector[String], hypothesis: String, from: Fact) extends Step(at)
 
     /** `cases h : P`, then `case pos:` with `h : P` and `case neg:` with `h : ~P`. */
     case Cases(at: Int, name: String, claim: String, branches: Vector[Branch]) extends Step(at)
 
     /** `cases h from F`, with `F : A \/ B`, then `case left:` with `h : A` and `case right:` with `h : B`. */
-    case CasesFrom(at: Int, name: String, from: String, branches: Vector[Branch]) extends Step(at)
+    case CasesFrom(at: Int, name: String, from: Fact, branches: Vector[Branch]) extends Step(at)
 
     /** `induction x [using LEMMA]`, then one branch per case of the induction principle. */
     case Induction(at: Int, variable: String, using: Option[String], branches: Vector[Branch]) extends Step(at)
@@ -136,17 +183,20 @@ object Document {
     /** `witness t`: the goal is `?x. P x`, and the proof goes on with `P t`. */
     case Witness(at: Int, term: String) extends Step(at)
 
-    /** `rewrite F, G`: the goal is rewritten with the equations named, and the proof goes on. */
-    case Rewrite(at: Int, facts: Vector[String]) extends Step(at)
+    /**
+     * `rewrite F, <- G`: the goal is rewritten with the equations named, and the proof goes on.
+     * With `at h`, the fact `h` of the proof is rewritten instead and replaces the old one.
+     */
+    case Rewrite(at: Int, facts: Vector[Rewriting], inside: Option[String]) extends Step(at)
 
     /** `simp` or `simp [F, G]`: the goal is rewritten with the simp set, and the facts named, and the proof goes on. */
-    case Simp(at: Int, facts: Vector[String]) extends Step(at)
+    case Simp(at: Int, facts: Vector[Fact]) extends Step(at)
 
     /**
      * `apply L`: the goal is an instance of what `L` concludes, and the proof goes on with what `L`
      * assumes. Branches numbered from 1 when it assumes more than one thing.
      */
-    case Apply(at: Int, lemma: String, branches: Vector[Branch]) extends Step(at)
+    case Apply(at: Int, lemma: Fact, branches: Vector[Branch]) extends Step(at)
 
     /** `calc a = b by M` and then `_ = c by M` lines: a chain whose ends are the goal. */
     case Calc(at: Int, links: Vector[Link]) extends Step(at)
@@ -162,34 +212,34 @@ object Document {
   enum Method {
 
     /** `auto [from F, G]`: the tactic surface, `Prove`, over the goal with the facts named as hypotheses. */
-    case Auto(from: Vector[String])
+    case Auto(from: Vector[Fact])
 
     /** `ring`: `RING`, which decides equations of commutative rings. */
     case Ring
 
     /** `linarith [from F, G]`: `LINARITH` over the reals, with the facts named as hypotheses. */
-    case Linarith(from: Vector[String])
+    case Linarith(from: Vector[Fact])
 
     /** `arith [from F, G]`: linear arithmetic over the naturals, with the facts named. */
-    case Arith(from: Vector[String])
+    case Arith(from: Vector[Fact])
 
     /**
      * `lra [from F, G]`: the connectives over comparisons of the reals, by `Lra`, with the facts
      * named as hypotheses.
      */
-    case Lra(from: Vector[String])
+    case Lra(from: Vector[Fact])
 
-    /** `rewrite F, G`: the goal rewritten with the equations named until it is `T` or `t = t`. */
-    case Rewrite(facts: Vector[String])
+    /** `rewrite F, <- G`: the goal rewritten with the equations named until it is `T` or `t = t`. */
+    case Rewrite(facts: Vector[Rewriting])
 
     /** `simp [F, G]`: the goal rewritten with the simp set and the facts named until it is `T` or `t = t`. */
-    case Simp(facts: Vector[String])
+    case Simp(facts: Vector[Fact])
 
     /** `exact F`: the goal is the fact, or an instance of it. */
-    case Exact(fact: String)
+    case Exact(fact: Fact)
 
     /** `apply L`: the goal is an instance of what `L` concludes and `L` owes nothing more. */
-    case Apply(lemma: String)
+    case Apply(lemma: Fact)
 
     /** `A then B`: `A` changes the goal and `B` closes what is left. Only `rewrite` and `simp` change a goal. */
     case Then(first: Method, second: Method)
@@ -214,8 +264,10 @@ object Document {
   /**
    * `cases NAME from FACT`, told apart from `cases NAME : CLAIM` by having no `:` and the word
    * `from` where the colon would be. A claim is a term, and `from` is no word of the term language.
+   * What follows `from` is a fact as `obtain` reads one, so a colon there belongs to a parenthesised
+   * term, `NLIST_CASES (0:num)`, and not to the claim form.
    */
-  private val CasesFromShape: scala.util.matching.Regex = "([^\\s:]+)\\s+from\\s+([^\\s:]+)".r
+  private val CasesFromShape: scala.util.matching.Regex = "([^\\s:]+)\\s+from\\s+(.+)".r
 
   /** The words a method starts with. */
   val MethodKeywords: Vector[String] =
@@ -534,17 +586,17 @@ object Document {
           val split = line.rest.indexOf(" from ")
           for {
             _ <- check(split >= 0, line.number, "`obtain` is written `obtain x h from FACT`")
-            bound <- names(line, line.rest.take(split), "a variable and a hypothesis name")
-            _ <- check(bound.size == 2, line.number, "`obtain` names exactly one variable and one hypothesis: `obtain x h from FACT`")
-            from <- single(line, line.keyword, line.rest.drop(split + 6), "the fact it opens")
-          } yield (Step.Obtain(line.number, bound(0), bound(1), from), next)
+            bound <- names(line, line.rest.take(split), "the variables it opens and a hypothesis name")
+            _ <- check(bound.size >= 2, line.number, "`obtain` names at least one variable and then the hypothesis: `obtain x h from FACT`")
+            from <- fact(line, line.rest.drop(split + 6))
+          } yield (Step.Obtain(line.number, bound.dropRight(1), bound.last, from), next)
         case "cases" if CasesFromShape.matches(line.rest) =>
           val CasesFromShape(named, from) = line.rest: @unchecked
           for {
             _ <- name(line, named)
-            _ <- name(line, from)
+            disjunction <- fact(line, from)
             grouped <- branches(line, next)
-          } yield (Step.CasesFrom(line.number, named, from, grouped._1), grouped._2)
+          } yield (Step.CasesFrom(line.number, named, disjunction, grouped._1), grouped._2)
         case "cases" =>
           for {
             parts <- split(line, line.rest, ":", "cases NAME : CLAIM, or cases NAME from FACT")
@@ -573,11 +625,19 @@ object Document {
           for {
             _ <- check(line.rest.nonEmpty, line.number, "`witness` wants the term")
           } yield (Step.Witness(line.number, line.rest), next)
-        case "rewrite" => alone(list(line, line.keyword, line.rest, "the equations it rewrites with").map(Step.Rewrite(line.number, _)))
+        case "rewrite" =>
+          val inside = atDepthZero(line.rest, " at ")
+          val (equations, target) =
+            if (inside < 0) (line.rest, None) else (line.rest.take(inside), Some(line.rest.drop(inside + 4).trim))
+          alone(for {
+            read <- rewritings(line, equations)
+            _ <- target.fold(Right(()): Either[Malformed, Unit])(name(line, _).map(_ => ()))
+          } yield Step.Rewrite(line.number, read, target))
         case "simp" => alone(simpFacts(line, line.rest).map(Step.Simp(line.number, _)))
         case "apply" =>
           for {
-            lemma <- single(line, line.keyword, line.rest, "the lemma it applies")
+            _ <- check(line.rest.trim.nonEmpty, line.number, "`apply` wants the lemma it applies")
+            lemma <- fact(line, line.rest)
             grouped <- if (at(next).exists(_.keyword == "case")) branches(line, next) else Right((Vector.empty, next))
           } yield (Step.Apply(line.number, lemma, grouped._1), grouped._2)
         case "calc" => links(line, next).map { case (read, after) => (Step.Calc(line.number, read), after) }
@@ -698,9 +758,9 @@ object Document {
       else {
         val keyword = trimmed.takeWhile(!_.isWhitespace)
         val rest = trimmed.drop(keyword.length).trim
-        def from: Either[Malformed, Vector[String]] =
+        def from: Either[Malformed, Vector[Fact]] =
           if (rest.isEmpty) Right(Vector.empty)
-          else if (rest.startsWith("from ")) list(line, keyword, rest.drop(5), "the facts it uses")
+          else if (rest.startsWith("from ")) facts(line, keyword, rest.drop(5), "the facts it uses")
           else fail(line.number, s"`$keyword` is written `$keyword` or `$keyword from F, G`")
         keyword match {
           case "auto" => from.map(Method.Auto(_))
@@ -708,10 +768,13 @@ object Document {
           case "linarith" => from.map(Method.Linarith(_))
           case "arith" => from.map(Method.Arith(_))
           case "lra" => from.map(Method.Lra(_))
-          case "rewrite" => list(line, keyword, rest, "the equations it rewrites with").map(Method.Rewrite(_))
+          case "rewrite" =>
+            if (atDepthZero(rest, " at ") >= 0)
+              fail(line.number, "`rewrite ... at h` rewrites a fact of the proof and is a step on a line of its own, not a method")
+            else rewritings(line, rest).map(Method.Rewrite(_))
           case "simp" => simpFacts(line, rest).map(Method.Simp(_))
-          case "exact" => single(line, keyword, rest, "the fact").map(Method.Exact(_))
-          case "apply" => single(line, keyword, rest, "the lemma").map(Method.Apply(_))
+          case "exact" => check(rest.nonEmpty, line.number, "`exact` wants the fact").flatMap(_ => fact(line, rest)).map(Method.Exact(_))
+          case "apply" => check(rest.nonEmpty, line.number, "`apply` wants the lemma").flatMap(_ => fact(line, rest)).map(Method.Apply(_))
           case "first" => fail(line.number, "`first` is written `first A | B`, with at least two methods")
           case other => fail(line.number, s"no method `$other`; a method is one of ${MethodKeywords.mkString(", ")}")
         }
@@ -719,31 +782,58 @@ object Document {
     }
 
     /** What follows `simp`: nothing, or the facts added to the simp set in brackets, `[F, G]`. */
-    private def simpFacts(line: Line, text: String): Either[Malformed, Vector[String]] =
+    private def simpFacts(line: Line, text: String): Either[Malformed, Vector[Fact]] =
       if (text.isEmpty) Right(Vector.empty)
-      else if (text.startsWith("[") && text.endsWith("]")) list(line, "simp", text.drop(1).dropRight(1), "the facts it adds, inside the brackets")
+      else if (text.startsWith("[") && text.endsWith("]")) facts(line, "simp", text.drop(1).dropRight(1), "the facts it adds, inside the brackets")
       else fail(line.number, "`simp` is written `simp`, or `simp [F, G]` with the facts it adds to the simp set")
 
     private def sequence[A](reads: Vector[Either[Malformed, A]]): Either[Malformed, Vector[A]] =
       reads.foldLeft(Right(Vector.empty): Either[Malformed, Vector[A]])((acc, read) => acc.flatMap(done => read.map(done :+ _)))
 
-    /** Names separated by commas, for `keyword`, which is the step or the method that wants them. */
-    private def list(line: Line, keyword: String, text: String, what: String): Either[Malformed, Vector[String]] = {
-      val found = text.split(",").map(_.trim).filter(_.nonEmpty).toVector
+    /** Facts separated by commas, for `keyword`; a comma inside parentheses belongs to a term. */
+    private def facts(line: Line, keyword: String, text: String, what: String): Either[Malformed, Vector[Fact]] = {
+      val found = commaSeparated(text)
       for {
         _ <- check(found.nonEmpty, line.number, s"`$keyword` wants $what")
-        _ <- found.find(name => !isName(name)).fold(Right(()): Either[Malformed, Unit])(bad => fail(line.number, s"`$bad` is not a name"))
-      } yield found
+        read <- sequence(found.map(fact(line, _)))
+      } yield read
     }
 
-    /** One name, for `keyword`, which is the step or the method that wants it. */
-    private def single(line: Line, keyword: String, text: String, what: String): Either[Malformed, String] = {
-      val trimmed = text.trim
+    /** The equations of `rewrite`, each a fact, reversed by a leading `<-`. */
+    private def rewritings(line: Line, text: String): Either[Malformed, Vector[Rewriting]] = {
+      val found = commaSeparated(text)
       for {
-        _ <- check(trimmed.nonEmpty, line.number, s"`$keyword` wants $what")
-        named <- name(line, trimmed)
-      } yield named
+        _ <- check(found.nonEmpty, line.number, "`rewrite` wants the equations it rewrites with")
+        read <- sequence(found.map { item =>
+          if (item.startsWith("<-")) fact(line, item.drop(2)).map(Rewriting(_, reversed = true))
+          else fact(line, item).map(Rewriting(_, reversed = false))
+        })
+      } yield read
     }
+
+    /**
+     * `L a (t) h`: a name, then words and parenthesised terms. A word is a name or a numeral; anything
+     * else, an operator above all, belongs inside parentheses, which is what keeps `L x + 1` from
+     * reading as either of the two things it could mean.
+     */
+    private def fact(line: Line, text: String): Either[Malformed, Fact] =
+      tokens(text.trim) match {
+        case None => fail(line.number, s"`${text.trim}` has parentheses that do not balance")
+        case Some(Vector()) => fail(line.number, "a fact is missing")
+        case Some(read) =>
+          read.head match {
+            case Argument.Word(head) if isName(head) =>
+              read.tail.collectFirst { case Argument.Word(word) if !isWord(word) => word } match {
+                case Some(bad) =>
+                  fail(line.number, s"`$bad` in `${text.trim}` is neither a name nor a numeral; a term goes in parentheses: `${head} (TERM)`")
+                case None => Right(Fact(head, read.tail))
+              }
+            case other => fail(line.number, s"`${other.text}` is not a name")
+          }
+      }
+
+    private def isWord(text: String): Boolean = isName(text) || (text.nonEmpty && text.forall(_.isDigit))
+
 
     private def split(line: Line, text: String, separator: String, shape: String): Either[Malformed, (String, String)] = {
       val found = text.indexOf(separator)
@@ -751,6 +841,64 @@ object Document {
       val right = if (found < 0) "" else text.drop(found + separator.length).trim
       check(found >= 0 && left.nonEmpty && right.nonEmpty, line.number, s"`${line.keyword}` is written `$shape`").map(_ => (left, right))
     }
+  }
+
+  /** The words and parenthesised groups of a fact, or `None` when a parenthesis does not close. */
+  private def tokens(text: String): Option[Vector[Argument]] = {
+    @annotation.tailrec
+    def go(position: Int, done: Vector[Argument]): Option[Vector[Argument]] =
+      if (position >= text.length) Some(done)
+      else if (text(position).isWhitespace) go(position + 1, done)
+      else if (text(position) == '(') {
+        val closing = matching(text, position)
+        if (closing < 0) None else go(closing + 1, done :+ Argument.Written(text.substring(position + 1, closing).trim))
+      } else {
+        val end = text.indexWhere(c => c.isWhitespace || c == '(' || c == ')', position)
+        val stop = if (end < 0) text.length else end
+        if (stop == position) None else go(stop, done :+ Argument.Word(text.substring(position, stop)))
+      }
+    go(0, Vector.empty)
+  }
+
+  /** The index of the parenthesis closing the one at `open`, or -1. */
+  private def matching(text: String, open: Int): Int = {
+    @annotation.tailrec
+    def go(position: Int, depth: Int): Int =
+      if (position >= text.length) -1
+      else text(position) match {
+        case '(' => go(position + 1, depth + 1)
+        case ')' => if (depth == 1) position else go(position + 1, depth - 1)
+        case _ => go(position + 1, depth)
+      }
+    go(open, 0)
+  }
+
+  /** Where `needle` first occurs outside every parenthesis, or -1. */
+  private def atDepthZero(text: String, needle: String): Int = {
+    @annotation.tailrec
+    def go(position: Int, depth: Int): Int =
+      if (position > text.length - needle.length) -1
+      else if (depth == 0 && text.startsWith(needle, position)) position
+      else text(position) match {
+        case '(' => go(position + 1, depth + 1)
+        case ')' => go(position + 1, math.max(0, depth - 1))
+        case _ => go(position + 1, depth)
+      }
+    go(0, 0)
+  }
+
+  /** `text` split at the commas outside every parenthesis, each part trimmed, the empty ones dropped. */
+  private def commaSeparated(text: String): Vector[String] = {
+    @annotation.tailrec
+    def go(position: Int, depth: Int, start: Int, done: Vector[String]): Vector[String] =
+      if (position >= text.length) done :+ text.substring(start)
+      else text(position) match {
+        case '(' => go(position + 1, depth + 1, start, done)
+        case ')' => go(position + 1, math.max(0, depth - 1), start, done)
+        case ',' if depth == 0 => go(position + 1, depth, position + 1, done :+ text.substring(start, position))
+        case _ => go(position + 1, depth, start, done)
+      }
+    go(0, 0, 0, Vector.empty).map(_.trim).filter(_.nonEmpty)
   }
 
   /** `CLAIM by METHOD` split at the last ` by `, or the claim alone. */

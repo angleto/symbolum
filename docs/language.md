@@ -233,19 +233,21 @@ written: the definition is what was written or it is refused.
 |---|---|---|
 | `fix x y` | `!x y. P` | `P`, about fixed `x` and `y` |
 | `assume h k` | `A ==> B ==> C` | `C`, with `h : A` and `k : B` |
+| `assume h` | `~A` | `F`, with `h : A` |
 | `have h : P by M` | any | the same goal, with `h : P` |
 | `have h : P` and a `proof ... qed` block | any | the same, with `P` proved by the block |
 | `show P by M` | `P` | closed |
 | `by M` | any | closed |
-| `obtain x h from F` | any, with `F : ?x. P x` | the same goal, with a fixed `x` and `h : P x` |
+| `obtain x y h from F` | any, with `F : ?x y. P x y` | the same goal, with fixed `x` and `y` and `h : P x y` |
 | `cases h : P` | any | branches `pos` with `h : P` and `neg` with `h : ~P` |
-| `cases h from F` | any, with `F : A \/ B` | branches `left` with `h : A` and `right` with `h : B` |
+| `cases h from F` | any, with `F : A \/ B` | branches `left` with `h : A` and `right` with `h : B`; `F` may be applied, `cases h from L x` |
 | `induction x` | any, with `x` fixed | one branch per case of the principle |
 | `induction x using L` | the same | the cases of `L`, numbered from 1 |
 | `split` | `A /\ B` | branches `left` and `right` |
 | `left`, `right` | `A \/ B` | `A`, or `B` |
 | `witness t` | `?x. P x` | `P t` |
-| `rewrite F, G` | any | the goal rewritten with the equations named |
+| `rewrite F, <- G` | any | the goal rewritten with the equations named, `G` from right to left |
+| `rewrite F at h` | any | the same goal, with the fact `h` rewritten in place |
 | `simp`, `simp [F, G]` | any | the goal rewritten with the simp set, and the facts named |
 | `apply L` | an instance of what `L` concludes | what `L` assumes: one goal, or branches numbered from 1 |
 | `calc a = b by M`, then `_ = c by M` lines | `a = c`, or an order | closed |
@@ -320,11 +322,11 @@ qed
 
 | method | what settles the goal |
 |---|---|
-| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures and the chaining search |
+| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures and the chaining search, and last, on a goal all of those refused, its propositional skeleton and the equations among its premises used everywhere |
 | `auto from F, G` | the same, with the facts named as hypotheses |
 | `ring` | `RING`, for equations of commutative rings |
 | `linarith`, `linarith from F, G` | `LINARITH` over the reals, with the facts named |
-| `arith`, `arith from F, G` | linear arithmetic over the naturals, with the facts named |
+| `arith`, `arith from F, G` | linear arithmetic over the naturals, a comparison or the denial of one, with the facts named |
 | `lra`, `lra from F, G` | the connectives over propositional atoms and linear comparisons of the reals, with the facts named: `Lra`, below |
 | `rewrite F, G` | the equations named, until the goal is `T` or `t = t`. A rewrite whose walk ran out of steps, or grew the term past the ceiling, is refused naming which, and is never read as a normal form |
 | `rewrite F then M` | the equations, then `M` on what is left |
@@ -340,7 +342,9 @@ by recursion is the conjunction of its equations, so `rewrite SIZE` rewrites wit
 **`simp`** rewrites with a set nobody names at the step. It holds:
 
 - the clauses of the connectives: `(x = x) = T`, `(T /\ p) = p`, `(F ==> p) = T` and the like;
+- `COND T a b = a` and `COND F a b = b`, so a guard `simp [h]` has decided takes its branch;
 - the equations defining `+` and `*` over `num`, and the freeness of `0` and `SUC`;
+- `(n <= n) = T` and `(n < n) = F` over `num`;
 - for each datatype declared here or in an imported document, the injectivity and the
   distinctness of its constructors, and for each function defined by recursion, its equations;
 - each theorem marked `[simp]`, here or in an imported document, from its declaration on.
@@ -410,9 +414,44 @@ a bound variable has no name in a term, so a refusal would print `fast` as the p
 binder. The loop learns at most `Lra.Rounds`
 lemmas for one goal and a refusal at that bound names it. `docs/adr/0083` is the decision.
 
-A name in `from`, `rewrite`, `simp`, `exact` or `apply` is looked up in the proof first, then among the
-document's own theorems and definitions, then in the library (`docs/lemmas.md`). `find` in the
-notebook searches the library by name and by shape.
+A name in `from`, `rewrite`, `simp`, `exact`, `apply`, `obtain` or `cases ... from` is looked up in
+the proof first, then among the document's own theorems and definitions, then in the library
+(`docs/lemmas.md`).
+`find` in the notebook searches the library by name and by shape.
+
+**A fact can be applied where it is named**: `L a (t) h` is `L` with its arguments taken left to
+right. Where `L` is a universal at that point the argument is the term it is specialised at, a
+name or a numeral as it stands and anything else in parentheses; where `L` is an implication, or
+a universal and the word names a fact of the proof rather than a fixed variable, the argument is
+a fact discharging the first premise, and the quantifiers in front are instantiated by matching
+the premise against it. `docs/adr/0084` is the decision.
+
+```sym
+theorem LE_SUC : !n:num. n <= n + 1 by arith
+
+theorem LT_LE : !a:num. !b:num. a < b ==> a <= b by arith
+
+theorem APPLIED : !x:num. !y:num. x < y ==> x <= y + 1
+proof
+  fix x y
+  assume h
+  have hx : x <= y by exact LT_LE h
+  by arith from hx, LE_SUC y
+qed
+```
+
+An equation is used from right to left after `<-`, and a fact of the proof is rewritten in place
+with `at`:
+
+```sym
+theorem TURNED : !f:num -> num. !g:num -> bool. !x:num. !y:num. f x = y ==> g (f x) ==> g y
+proof
+  fix f g x y
+  assume h k
+  rewrite h at k
+  by exact k
+qed
+```
 
 What a method returns is checked and never trusted: its conclusion must be the goal as written, and
 it may rest only on hypotheses the proof holds.

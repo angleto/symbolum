@@ -37,7 +37,7 @@ class DocumentSpec extends AnyFlatSpec with Matchers {
     val Step.Induction(_, variable, using, branches) = steps(1): @unchecked
     (variable, using) shouldBe (("n", None))
     branches.map(b => (b.line, b.label, b.names)) shouldBe Vector((5, "zero", Vector()), (7, "succ", Vector("m", "ih")))
-    branches(1).steps.head shouldBe Step.Show(8, None, Justification.By(8, Method.Arith(Vector("ih"))))
+    branches(1).steps.head shouldBe Step.Show(8, None, Justification.By(8, Method.Arith(Vector(Fact.named("ih")))))
   }
 
   it should "end only the declaration a syntax error is in" in {
@@ -59,13 +59,13 @@ class DocumentSpec extends AnyFlatSpec with Matchers {
     val parsed = read("theorem T : !x:real. 0 <= x * x by auto from h, k")
     val Declaration.Theorem(_, _, claim, Justification.By(_, method), _) = parsed.declarations.head: @unchecked
     claim shouldBe "!x:real. 0 <= x * x"
-    method shouldBe Method.Auto(Vector("h", "k"))
+    method shouldBe Method.Auto(Vector(Fact.named("h"), Fact.named("k")))
   }
 
   it should "read `then` and `first` as methods over methods" in {
     val parsed = read("theorem T : !x:real. x = x by first rewrite A then ring | auto")
     val Declaration.Theorem(_, _, _, Justification.By(_, method), _) = parsed.declarations.head: @unchecked
-    method shouldBe Method.First(Vector(Method.Then(Method.Rewrite(Vector("A")), Method.Ring), Method.Auto(Vector.empty)))
+    method shouldBe Method.First(Vector(Method.Then(Method.Rewrite(Vector(Rewriting(Fact.named("A"), reversed = false))), Method.Ring), Method.Auto(Vector.empty)))
   }
 
   it should "substitute where the last link ended for the `_` of a calc" in {
@@ -145,7 +145,7 @@ class DocumentSpec extends AnyFlatSpec with Matchers {
       ("show with only a method", proof("  show by ring"), 3, "`show` wants the claim it closes"),
       ("by with nothing after it", proof("  by"), 3, "`by` wants a method"),
       ("obtain without from", proof("  obtain y h e"), 3, "`obtain` is written `obtain x h from FACT`"),
-      ("obtain with three names", proof("  obtain y h k from e"), 3, "names exactly one variable and one hypothesis"),
+      ("obtain with one name", proof("  obtain h from e"), 3, "names at least one variable and then the hypothesis"),
       ("obtain from something not a name", proof("  obtain y h from 3e"), 3, "`3e` is not a name"),
       ("cases with a bad name", proof("  cases 1 : x = x\n  end"), 3, "`1` is not a name"),
       ("induction with two variables", proof("  induction x y\n  end"), 3, "`induction` is written `induction x` or `induction x using LEMMA`"),
@@ -209,11 +209,11 @@ class DocumentSpec extends AnyFlatSpec with Matchers {
     val Declaration.Theorem(_, _, _, Justification.Block(_, steps, _), _) = parsed.declarations.head: @unchecked
     val Step.Have(_, "h", "x = x", Justification.Block(_, inner, _)) = steps(1): @unchecked
     inner.head shouldBe Step.Show(6, None, Justification.By(6, Method.First(Vector(Method.Ring, Method.Auto(Vector.empty)))))
-    steps(2) shouldBe Step.Apply(8, "LEMMA", Vector(Branch(9, "1", Vector.empty, Vector(Step.Show(10, None, Justification.By(10, Method.Exact("h")))))))
+    steps(2) shouldBe Step.Apply(8, Fact.named("LEMMA"), Vector(Branch(9, "1", Vector.empty, Vector(Step.Show(10, None, Justification.By(10, Method.Exact(Fact.named("h"))))))))
     steps(3) shouldBe Step.Choose(12, false)
     steps(4) shouldBe Step.Witness(13, "x + 1")
-    steps(5) shouldBe Step.Show(14, None, Justification.By(14, Method.Linarith(Vector("h", "k"))))
-    parsed.declarations(1) shouldBe Declaration.Theorem(16, "U", "!x:real. x = x", Justification.By(16, Method.Apply("LEMMA")))
+    steps(5) shouldBe Step.Show(14, None, Justification.By(14, Method.Linarith(Vector(Fact.named("h"), Fact.named("k")))))
+    parsed.declarations(1) shouldBe Declaration.Theorem(16, "U", "!x:real. x = x", Justification.By(16, Method.Apply(Fact.named("LEMMA"))))
   }
 
   "An import" should "be read at the top of a document, apart from the declarations" in {
@@ -287,7 +287,7 @@ class DocumentSpec extends AnyFlatSpec with Matchers {
     parsed.errors shouldBe empty
     val Declaration.Theorem(_, _, _, Justification.Block(_, steps, _), _) = parsed.declarations.head: @unchecked
     val Step.CasesFrom(line, name, from, branches) = steps(2): @unchecked
-    (line, name, from, branches.map(_.label)) shouldBe ((5, "k", "h", Vector("left", "right")))
+    (line, name, from, branches.map(_.label)) shouldBe ((5, "k", Fact.named("h"), Vector("left", "right")))
     // With a colon it is the claim form, whatever follows: `from` inside a claim is not this step.
     val Step.Cases(_, named, claim, _) = steps(3): @unchecked
     (named, claim) shouldBe (("c", "p from q"))
@@ -398,9 +398,9 @@ class DocumentSpec extends AnyFlatSpec with Matchers {
     val Declaration.Theorem(_, name, _, Justification.By(_, first), marked) = parsed.declarations.head: @unchecked
     (name, first, marked) shouldBe (("A", Method.Simp(Vector.empty), true))
     val Declaration.Theorem(_, _, _, Justification.By(_, second), unmarked) = parsed.declarations(1): @unchecked
-    (second, unmarked) shouldBe ((Method.Then(Method.Simp(Vector("A", "C")), Method.Auto(Vector.empty)), false))
+    (second, unmarked) shouldBe ((Method.Then(Method.Simp(Vector(Fact.named("A"), Fact.named("C"))), Method.Auto(Vector.empty)), false))
     val Declaration.Theorem(_, _, _, Justification.Block(_, steps, _), _) = parsed.declarations(2): @unchecked
-    steps shouldBe Vector(Step.Simp(5, Vector.empty), Step.Simp(6, Vector("A")))
+    steps shouldBe Vector(Step.Simp(5, Vector.empty), Step.Simp(6, Vector(Fact.named("A"))))
     read("theorem E : T by simp A").errors.head.reason should include("`simp [F, G]`")
   }
 }

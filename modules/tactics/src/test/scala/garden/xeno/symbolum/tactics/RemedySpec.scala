@@ -135,6 +135,14 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  it should "send a decision over unknowns to a restatement, and one over variables to Settled" in {
+    // The first is what a split on a guard or a fact about the atom changes; the second is the
+    // linear fragment's answer and nothing rephrased changes it.
+    val atom = force(reals.term("0:real < x"))
+    Remedy.of(reals, DoesNotFollow(atom, "LINARITH", Vector(atom))) shouldBe a[RestateTheProblem]
+    Remedy.of(reals, DoesNotFollow(atom, "LINARITH")) shouldBe a[Settled]
+  }
+
   it should "send a countermodel to a restatement and not to a decision" in {
     // `DoesNotFollow` goes to `Settled`, because a linear search that finished has an answer that
     // no rephrasing changes. This one is the opposite: the atoms are uninterpreted, so restating
@@ -928,6 +936,10 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     "Document.Justification",
     "Document.Step",
     "Document.Method",
+    // An argument a fact is applied to, `L a (t) h`, since `docs/adr/0084`: a word or a written
+    // term. The census reads enums and sealed hierarchies, which is why `Document.Fact` and
+    // `Document.Rewriting`, plain case classes beside it, are not named here.
+    "Document.Argument",
 
     // What a checked declaration is and how it stood, which is a report and not a refusal: every
     // problem the report carries has its next step already, asked of `Remedy` where the refusal was

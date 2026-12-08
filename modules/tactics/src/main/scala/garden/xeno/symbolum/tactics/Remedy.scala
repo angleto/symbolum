@@ -374,7 +374,17 @@ object Remedy {
     //
     // The sentence keeps the procedure's own words rather than asserting the claim is false, for
     // the reason `DoesNotFollow` gives: decided over a fragment is not refuted.
-    case DoesNotFollow(goal, procedure) =>
+    // Unless the fragment read part of the goal as unknowns, and then the answer is the one a
+    // rephrasing changes: a case split on a `COND`'s guard, or a fact about what an atom stands
+    // for, gives the search something it did not have. `RestateTheProblem`, for the reason the
+    // skeleton's countermodel goes there above.
+    case DoesNotFollow(goal, procedure, unknowns) if unknowns.nonEmpty =>
+      RestateTheProblem(
+        s"something ${procedure} can read: it read ${unknowns.map(write(_, reals)).mkString(", ")} " +
+          s"as unknowns in ${write(goal, reals)}, so split on what they depend on or add a fact about them"
+      )
+
+    case DoesNotFollow(goal, procedure, _) =>
       Settled(
         s"no non-negative combination of the hypotheses gives ${write(goal, reals)}, and " +
           s"$procedure searched to the end of its fragment"

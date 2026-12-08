@@ -3,7 +3,7 @@ package garden.xeno.symbolum.tactics
 import scala.annotation.tailrec
 
 import garden.xeno.symbolum.kernel.{FVar, Kernel, Term, Type}
-import garden.xeno.symbolum.logic.{BoundReached, Classical, Conv, Logic, LogicError, NotOfForm, Propositional}
+import garden.xeno.symbolum.logic.{BoundReached, Classical, Logic, LogicError, NotOfForm, Propositional}
 import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Numeral, Order, Positivity}
 
 /**
@@ -44,18 +44,17 @@ import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Numeral,
  *
  * == A Boolean equation is a connective here ==
  *
- * `p <=> q` is equality at `bool`, which `Propositional` reads as an atom. For each one in the goal
- * three lemmas say what it means, `(p = q) ==> p ==> q`, `(p = q) ==> q ==> p` and `(p ==> q) ==>
- * (q ==> p) ==> (p = q)`, proved by `Kernel.eqMp` and `Kernel.deductAntisym`, and they go in front
- * of the goal from the first round. Without them an argument stated with `<=>` would come back with
- * an assignment that gives the equation and its two sides values no reading allows.
+ * `p <=> q` is equality at `bool`, and `Propositional` reads it as the equivalence it is, so an
+ * argument stated with `<=>` needs nothing from this class. Until `docs/adr/0084` it was an atom
+ * there, and this class put three lemmas saying what it means in front of every goal holding one;
+ * they went when the procedure learned it.
  *
  * == What a surviving assignment says ==
  *
  * It is a countermodel of the goal **read in this fragment**: the atoms that are not comparisons as
  * independent truth values, and the comparisons as `Linarith` reads them, where a product of two
  * unknowns, an application `f x` and a quotient by an unknown are atoms of their own. When every
- * atom is a Boolean variable, a truth value, a Boolean equation or a comparison between linear
+ * atom is a Boolean variable, a truth value or a comparison between linear
  * forms over variables, and `Linarith` decided that the comparisons can hold together, the goal is
  * false and the refusal says so with `LogicError.Standing.Decided`. Anywhere else the same
  * assignment is reported with the standing `Unread`, because `f x < 1` and `f y > 2` with `x = y`
@@ -96,8 +95,7 @@ final class Lra private (
       stripped <- TacticError.lift(Logic.stripForall(goal))
       (variables, body) = stripped
       _ <- if (Term.typeOf(body) == Type.Bool) Right(()) else Left(FromLogic(NotOfForm("a proposition", goal)))
-      definitions <- TacticError.lift(traverse(equivalences(body))(meaning).map(_.flatten))
-      proved <- search(goal, body, definitions, Vector.empty)
+      proved <- search(goal, body, Vector.empty)
       closed <- TacticError.lift(rules.genAll(proved, variables.toList))
     } yield closed
 
@@ -106,17 +104,16 @@ final class Lra private (
   /**
    * One round, and the next while a lemma was learned.
    *
-   * `fixed` are the lemmas giving each Boolean equation its meaning, `learned` the theory lemmas so
-   * far, in the order they were learned, which is the order they are put in front of the goal.
+   * `learned` are the theory lemmas so far, in the order they were learned, which is the order they
+   * are put in front of the goal.
    */
   @tailrec
   private def search(
     goal: Term,
     body: Term,
-    fixed: Vector[Kernel.Thm],
     learned: Vector[Kernel.Thm]
   ): Either[TacticError, Kernel.Thm] = {
-    val premises = fixed ++ learned
+    val premises = learned
     val asked = premises.foldRight(Right(body): Either[LogicError, Term])((premise, acc) =>
       acc.flatMap(logic.mkImp(premise.conclusion, _)))
 
@@ -141,7 +138,7 @@ final class Lra private (
               // and the loop would never end on its own; it is a defect and said so, not repeated.
               if (premises.exists(_.conclusion == lemma.conclusion))
                 Left(FromLogic(NotOfForm(s"an assignment the theory lemmas allow; the solver returned one ${Lra.Limit} already rules out, which is a defect here", goal)))
-              else search(goal, body, fixed, learned :+ lemma)
+              else search(goal, body, learned :+ lemma)
           }
 
       case Right(Propositional.Verdict.Undecided(why)) => Left(FromLogic(NotOfForm(why, goal)))
@@ -155,15 +152,15 @@ final class Lra private (
 
   /**
    * Whether an assignment over these atoms is an assignment over the goal itself: every atom a
-   * Boolean variable, a truth value, a Boolean equation whose meaning the lemmas fixed, or a
-   * comparison whose two sides are linear forms over variables.
+   * Boolean variable, a truth value, or a comparison whose two sides are linear forms over
+   * variables. An equation between propositions is never an atom, because the procedure reads it
+   * as a connective.
    */
   private def faithful(assignment: Vector[(Term, Boolean)]): Boolean =
     assignment.forall { case (atom, _) =>
       atom match {
         case FVar(_, ty) if ty == Type.Bool => true
         case _ if atom == logic.truth || atom == logic.falsity => true
-        case _ if booleanEquation(atom).isDefined => true
         case _ =>
           sides(atom).exists { case (left, right) =>
             Vector(left, right).forall(side => LinearForm.of(reals, side).exists(_.atoms.forall(variable)))
@@ -310,56 +307,9 @@ final class Lra private (
     }
   }
 
-  /* ---------------------------------------------------------- Boolean equations */
-
-  /** Every equation at `bool` the connectives of `body` reach, once each, innermost first. */
-  private def equivalences(body: Term): Vector[(Term, Term, Term)] = {
-    def walk(term: Term): Vector[(Term, Term, Term)] =
-      logic.destConj(term).orElse(logic.destDisj(term)).orElse(logic.destImp(term)) match {
-        case Some((left, right)) => walk(left) ++ walk(right)
-        case None =>
-          logic.destNot(term) match {
-            case Some(inner) => walk(inner)
-            case None =>
-              booleanEquation(term) match {
-                case Some((left, right)) => walk(left) ++ walk(right) :+ ((term, left, right))
-                case None => Vector.empty
-              }
-          }
-      }
-    walk(body).distinct
-  }
-
-  private def booleanEquation(term: Term): Option[(Term, Term)] =
-    Term.destEq(term).filter { case (left, _) => Term.typeOf(left) == Type.Bool }
-
   /** The two sides of a comparison: an order of either kind, or an equation. */
   private def sides(atom: Term): Option[(Term, Term)] =
     Order.destOrder(reals, atom).map { case (left, right, _) => (left, right) }.orElse(Term.destEq(atom))
-
-  /**
-   * The three lemmas fixing what `p = q` at `bool` means, closed.
-   *
-   * `(p = q) ==> p ==> q` and `(p = q) ==> q ==> p` by `Kernel.eqMp`, the second after turning the
-   * equation round, and `(p ==> q) ==> (q ==> p) ==> (p = q)` by `Kernel.deductAntisym`.
-   */
-  private def meaning(equivalence: (Term, Term, Term)): Either[LogicError, Vector[Kernel.Thm]] = {
-    val (whole, p, q) = equivalence
-    for {
-      held <- assume(whole)
-      forward <- assume(p).flatMap(a => LogicError.lift(Kernel.eqMp(held, a)))
-        .flatMap(rules.disch(p, _)).flatMap(rules.disch(whole, _))
-      turned <- Conv.sym(held)
-      backward <- assume(q).flatMap(b => LogicError.lift(Kernel.eqMp(turned, b)))
-        .flatMap(rules.disch(q, _)).flatMap(rules.disch(whole, _))
-      pq <- logic.mkImp(p, q)
-      qp <- logic.mkImp(q, p)
-      fromP <- assume(pq).flatMap(i => assume(p).flatMap(rules.mp(i, _)))
-      fromQ <- assume(qp).flatMap(i => assume(q).flatMap(rules.mp(i, _)))
-      both = Kernel.deductAntisym(fromQ, fromP)
-      introduced <- rules.disch(qp, both).flatMap(rules.disch(pq, _))
-    } yield Vector(forward, backward, introduced)
-  }
 
   /* ---------------------------------------------------------------- utilities */
 

@@ -65,8 +65,8 @@ import garden.xeno.symbolum.sat.Cnf.Literal
  *
  * == The asymmetry, which is the one way this could mislead ==
  *
- * A subterm of type `bool` that is not built from the five connectives is an **atom**, and it is
- * given no meaning at all. That includes a quantified statement: `!x. P x` is an atom here.
+ * A subterm of type `bool` that is not built from the connectives, `=` between two propositions
+ * among them, is an **atom**, and it is given no meaning at all. That includes a quantified statement: `!x. P x` is an atom here.
  *
  * For [[prove]] that is sound and is a widening rather than a hole. The replay never looks inside an
  * atom, so a theorem it produces is a theorem whatever the atom means; `(!x. P x) \/ ~(!x. P x)` is
@@ -177,6 +177,7 @@ final class Propositional private (
       .orElse(logic.destDisj(term).map { case (a, b) => ("or", a, b) })
       .orElse(logic.destImp(term).map { case (a, b) => ("imp", a, b) })
       .orElse(logic.destNot(term).map(a => ("not", a, a)))
+      .orElse(Term.destEq(term).collect { case (a, b) if Term.typeOf(a) == Type.Bool => ("iff", a, b) })
 
   private def assume(term: Term): Either[LogicError, Kernel.Thm] = LogicError.lift(Kernel.assume(term))
 
@@ -281,6 +282,30 @@ final class Propositional private (
         add(Vector(at, -r))(for {
           b <- assume(right); implication <- rules.disch(left, b)
           d <- assume(negatedOf(whole)); f <- rules.notElim(d, implication)
+        } yield f)
+
+      // An equation between propositions is their equivalence, and was an atom here until
+      // 2026-12-06: `(a = b) ==> a ==> b` came back with a countermodel. Both directions of the
+      // equation are `Kernel.eqMp`, and the equation itself is `Kernel.deductAntisym` of the two
+      // sides, each proved from the other or, where both are false, from a contradiction.
+      case "iff" =>
+        add(Vector(-at, -l, r))(for {
+          w <- assume(whole); a <- assume(left); b <- LogicError.lift(Kernel.eqMp(w, a))
+          n <- assume(negatedOf(right)); f <- rules.notElim(n, b)
+        } yield f)
+        add(Vector(-at, l, -r))(for {
+          w <- assume(whole); turned <- Conv.sym(w); b <- assume(right); a <- LogicError.lift(Kernel.eqMp(turned, b))
+          n <- assume(negatedOf(left)); f <- rules.notElim(n, a)
+        } yield f)
+        add(Vector(at, -l, -r))(for {
+          a <- assume(left); b <- assume(right); equation = Kernel.deductAntisym(a, b)
+          d <- assume(negatedOf(whole)); f <- rules.notElim(d, equation)
+        } yield f)
+        add(Vector(at, l, r))(for {
+          a <- assume(left); na <- assume(negatedOf(left)); fromA <- rules.notElim(na, a); bFromA <- rules.falsityElim(right, fromA)
+          b <- assume(right); nb <- assume(negatedOf(right)); fromB <- rules.notElim(nb, b); aFromB <- rules.falsityElim(left, fromB)
+          equation = Kernel.deductAntisym(aFromB, bFromA)
+          d <- assume(negatedOf(whole)); f <- rules.notElim(d, equation)
         } yield f)
 
       case _ =>

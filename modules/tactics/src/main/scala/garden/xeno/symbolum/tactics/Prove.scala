@@ -170,6 +170,7 @@ final class Prove private (
             chained(goal)
               .orElse(underHypotheses(goal))
               .map(Prove.Outcome.Settled.apply)
+              .orElse(lastResort(goal))
               .toRight(refusal)
         }
     }
@@ -432,49 +433,7 @@ final class Prove private (
             }
         }
 
-      case Prove.Address.Propositional =>
-        intuitionistic.prove(goal) match {
-          case Right(theorem) => Right(Prove.Outcome.Settled(theorem))
-          // The refusal that survives is the second one where there is a second procedure, which is
-          // the opposite of this class's usual rule and is right here for the reason that rule is:
-          // the first procedure's refusal is about a fragment, and once a wider procedure has run
-          // that message is about the wrong one. `Propositional` refuses by exhibiting an
-          // assignment, which is what a caller can act on.
-          case Left(fromIntuitionistic) =>
-            propositional match {
-              // No classical extension to ask, so the intuitionistic answer is the whole of what is
-              // known, and what a caller has to be told is which of two things stopped it. The
-              // calculus says "not a goal this calculus reaches", which names a fragment; what it
-              // does not say is that the goal may be classically valid and that this prover was
-              // built without the axioms for that, which is the configuration and not the
-              // mathematics. A refusal that stopped short is kept verbatim: `Standing.Exhausted`
-              // and `Standing.Unread` are the distinction `LogicError` exists to keep, and
-              // rewriting a bound that was reached into a statement about the goal would collapse
-              // them.
-              case None =>
-                Left(FromLogic(
-                  if (fromIntuitionistic.standing.stoppedShort) fromIntuitionistic
-                  else withoutTheClassicalAxioms(goal)
-                ))
-              // The case this whole type exists for. The classical procedure settles it and charges
-              // the choice axiom; whether the free route below had DECIDED against the goal or had
-              // simply stopped is the difference between a price the claim asks for and a price an
-              // arbitrary constant chose, and the two were the same answer until 2026-09-18.
-              //
-              // The depth is read off the refusal rather than written here as `Intuitionistic.Fuel`:
-              // `Intuitionistic.atDepth` rewrites the bound with the depth the run was actually
-              // given, so the refusal is the only thing that knows it, and a figure copied from the
-              // constant would be a second way of saying it and the one that goes stale.
-              case Some(classicalFragment) =>
-                TacticError.lift(classicalFragment.prove(goal)).map { theorem =>
-                  fromIntuitionistic match {
-                    case BoundReached(limit, _, allowed, _) if limit == Intuitionistic.SearchName =>
-                      Prove.Outcome.CutShort(theorem, limit, allowed)
-                    case _ => Prove.Outcome.Settled(theorem)
-                  }
-                }
-            }
-        }
+      case Prove.Address.Propositional => propositionally(goal)
 
       case Prove.Address.Evaluation =>
         evaluated(goal).map(Prove.Outcome.Settled.apply)
@@ -489,6 +448,79 @@ final class Prove private (
       case Prove.Address.Nobody(why) =>
         Left(FromLogic(NotOfForm(why, goal)))
     }
+
+  /** The propositional address: the free calculus first, then the classical procedure where there is one. */
+  private def propositionally(goal: Term): Either[TacticError, Prove.Outcome] =
+    intuitionistic.prove(goal) match {
+      case Right(theorem) => Right(Prove.Outcome.Settled(theorem))
+      // The refusal that survives is the second one where there is a second procedure, which is
+      // the opposite of this class's usual rule and is right here for the reason that rule is:
+      // the first procedure's refusal is about a fragment, and once a wider procedure has run
+      // that message is about the wrong one. `Propositional` refuses by exhibiting an
+      // assignment, which is what a caller can act on.
+      case Left(fromIntuitionistic) =>
+        propositional match {
+          // No classical extension to ask, so the intuitionistic answer is the whole of what is
+          // known, and what a caller has to be told is which of two things stopped it. The
+          // calculus says "not a goal this calculus reaches", which names a fragment; what it
+          // does not say is that the goal may be classically valid and that this prover was
+          // built without the axioms for that, which is the configuration and not the
+          // mathematics. A refusal that stopped short is kept verbatim: `Standing.Exhausted`
+          // and `Standing.Unread` are the distinction `LogicError` exists to keep, and
+          // rewriting a bound that was reached into a statement about the goal would collapse
+          // them.
+          case None =>
+            Left(FromLogic(
+              if (fromIntuitionistic.standing.stoppedShort) fromIntuitionistic
+              else withoutTheClassicalAxioms(goal)
+            ))
+          // The case this whole type exists for. The classical procedure settles it and charges
+          // the choice axiom; whether the free route below had DECIDED against the goal or had
+          // simply stopped is the difference between a price the claim asks for and a price an
+          // arbitrary constant chose, and the two were the same answer until 2026-09-18.
+          //
+          // The depth is read off the refusal rather than written here as `Intuitionistic.Fuel`:
+          // `Intuitionistic.atDepth` rewrites the bound with the depth the run was actually
+          // given, so the refusal is the only thing that knows it, and a figure copied from the
+          // constant would be a second way of saying it and the one that goes stale.
+          case Some(classicalFragment) =>
+            TacticError.lift(classicalFragment.prove(goal)).map { theorem =>
+              fromIntuitionistic match {
+                case BoundReached(limit, _, allowed, _) if limit == Intuitionistic.SearchName =>
+                  Prove.Outcome.CutShort(theorem, limit, allowed)
+                case _ => Prove.Outcome.Settled(theorem)
+              }
+            }
+        }
+    }
+
+  /**
+   * What is left to try on a goal every route above refused: its propositional skeleton, and then the
+   * equations among its premises used everywhere, by `Congruence`.
+   *
+   * The address a goal's shape chooses is narrow on purpose (`Prove.addressOf` says why), so a
+   * tautology whose atoms are applications, `~d t ==> ~e t ==> ~d t /\ ~e t`, or that holds an
+   * equation of numbers, `(u = x \/ m) ==> ~(u = x) ==> m`, went to `LINARITH` or to nobody and was
+   * refused, although the propositional procedures read any proposition as an atom. Asked here,
+   * after the chaining search and the hypotheses, on the terms [[apply]] gives those two: it can
+   * only add a theorem, the refusal reported is still the one the shape chose, and no goal proved
+   * before this existed changes route or price. `docs/adr/0084` is the decision; `docs/adr/0083`
+   * kept `lra` out of `auto` for the reason this is asked last.
+   */
+  private def lastResort(goal: Term): Option[Prove.Outcome] =
+    propositionally(goal).toOption
+      .orElse(congruence.prove(goal).toOption.map(Prove.Outcome.Settled.apply))
+
+  /**
+   * Ground equational reasoning over the premises of a goal, with the propositional address on what
+   * the rewriting leaves. Lazy because most provers are never asked a goal that reaches it.
+   */
+  private lazy val congruence: Congruence =
+    Congruence(reals.logic, goal =>
+      propositionally(goal).map(_.theorem).left.map {
+        case FromLogic(error) => error
+        case _ => NotOfForm("a tautology once the equations among its premises are used", goal)
+      })
 
   /**
    * An equation between a defined constant at numerals and a numeral, settled by computing it.

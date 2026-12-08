@@ -782,7 +782,7 @@ final class Linarith private (
       // follow. Restated here rather than at the boundary, because only this route knows that the
       // goal the caller asked about is not the goal the search was given.
       absurd <- attempt(facts :+ fact, assumed :+ hypothesis, reals.logic.falsity).left.map {
-        case DoesNotFollow(_, procedure) => DoesNotFollow(conclusion, procedure)
+        case DoesNotFollow(_, procedure, _) => DoesNotFollow(conclusion, procedure, unknownsIn(conclusion))
         case NotRebuilt(_, procedure, reason) => NotRebuilt(conclusion, procedure, reason)
         case other => other
       }
@@ -1206,8 +1206,22 @@ final class Linarith private (
   private def refusal(conclusion: Term): LogicError =
     LinearForm.obstacleIn(reals, conclusion) match {
       case Some(named) => NotOfForm(s"a goal this procedure can read: $named", conclusion)
-      case None => DoesNotFollow(conclusion, "LINARITH")
+      case None => DoesNotFollow(conclusion, "LINARITH", unknownsIn(conclusion))
     }
+
+  /**
+   * The atoms of a conclusion that are not variables, which the search read as unknowns: what
+   * `DoesNotFollow` names so that a decision over the fragment is not read as one about the claim.
+   * The denial of a comparison is read through its comparison, and a goal that is no comparison
+   * has none to name.
+   */
+  private def unknownsIn(conclusion: Term): Vector[Term] = {
+    val compared = reals.logic.destNot(conclusion).getOrElse(conclusion)
+    LinearForm.goal(reals, compared).toVector.flatMap(_._1.atoms).filter {
+      case _: FVar => false
+      case _ => true
+    }.sortBy(_.toString)
+  }
 
   /**
    * A decision taken back when the procedure did not read the statement it decided over.
