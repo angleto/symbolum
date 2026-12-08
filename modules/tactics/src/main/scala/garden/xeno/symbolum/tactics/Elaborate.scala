@@ -332,7 +332,6 @@ final class Elaborate private (
       case Document.Declaration.Constant(line, name, typeText) =>
         val outcome = for {
           ty <- Parser.parseType(scope.theory, typeText.trim)
-          _ <- if (scope.theory.constants.contains(name)) Left(NotOfForm(s"a name the theory does not hold, and $name is a constant of it", Term.variable(name, ty))) else Right(())
           wider <- declared(scope, name, ty)
         } yield (ty, wider)
         outcome match {
@@ -450,84 +449,95 @@ final class Elaborate private (
       (if (missing.isEmpty) Vector.empty
        else Vector(refusal(declared.at, s"the model leaves out ${missing.mkString(", ")}",
          Some("a model interprets every type and constant of the domain and proves every axiom, or it shows nothing"))))
-    if (domain.isEmpty) return Left(Vector(refusal(declared.at, "the document declares no domain, so there is nothing for a model to interpret",
-      Some("declare the domain with `type`, `constant` and `axiom` before its model"))))
-    if (shape.nonEmpty) return Left(shape)
+    // Each stage is asked only when the one before it had nothing to say, in this order: the shape,
+    // the types, the constants, the proofs. A stage gathers every problem of its own before failing.
+    def gathered[A](items: Vector[Either[Problem, A]]): Either[Vector[Problem], Vector[A]] = {
+      val problems = items.collect { case Left(problem) => problem }
+      if (problems.nonEmpty) Left(problems) else Right(items.collect { case Right(item) => item })
+    }
+    val inShape: Either[Vector[Problem], Unit] =
+      if (domain.isEmpty)
+        Left(Vector(refusal(declared.at, "the document declares no domain, so there is nothing for a model to interpret",
+          Some("declare the domain with `type`, `constant` and `axiom` before its model"))))
+      else if (shape.nonEmpty) Left(shape)
+      else Right(())
 
     // The types, each a type of the foundation or of the document that is not the domain's.
-    val types = declared.types.map { m =>
-      Parser.parseType(scope.theory, m.text.trim).left.map(error => refusal(m.line, s"${m.text} is not a type here: ${error.render(scope.show)}"))
-        .flatMap(ty =>
-          if ((typeNames(ty) & domainTypes).nonEmpty)
-            Left(refusal(m.line, s"${m.name} is interpreted by ${Show.show(ty)}, which is a type of the domain itself", Some("interpret it by a type of the foundation or a datatype")))
-          else Right(m.name -> ty))
-    }
-    val typeProblems = types.collect { case Left(p) => p }
-    if (typeProblems.nonEmpty) return Left(typeProblems)
-    val typeMap = types.collect { case Right(pair) => pair }.toMap
-    def through(ty: Type): Type = ty match {
-      case TyApp(name, Nil) if typeMap.contains(name) => typeMap(name)
-      case TyApp(name, arguments) => TyApp(name, arguments.map(through))
-      case other => other
-    }
+    def readTypes: Either[Vector[Problem], Map[String, Type]] =
+      gathered(declared.types.map { m =>
+        Parser.parseType(scope.theory, m.text.trim).left.map(error => refusal(m.line, s"${m.text} is not a type here: ${error.render(scope.show)}"))
+          .flatMap(ty =>
+            if ((typeNames(ty) & domainTypes).nonEmpty)
+              Left(refusal(m.line, s"${m.name} is interpreted by ${Show.show(ty)}, which is a type of the domain itself", Some("interpret it by a type of the foundation or a datatype")))
+            else Right(m.name -> ty))
+      }).map(_.toMap)
 
-    // The constants, each a term at its declared type read through the types.
-    val meanings = declared.constants.map { m =>
-      val wanted = through(domainConstants(m.name))
-      Parser.term(scope.theory, scope.notation, m.text, wanted).left.map(error => refusal(m.line, s"${m.name}: ${error.render(scope.show)}"))
-        .flatMap(term =>
-          val reached = constantNames(term) & domainConstants.keySet
-          if (reached.nonEmpty) Left(refusal(m.line, s"${m.name} is interpreted through ${reached.toVector.sorted.mkString(", ")}, which the domain declares", Some("a model says what each constant is without the domain's own vocabulary")))
-          else if (Term.freeVariables(term).nonEmpty) Left(refusal(m.line, s"${m.name} is interpreted by a term with free variables: ${Term.freeVariables(term).map(_.name).toVector.sorted.mkString(", ")}"))
-          else Right(m.name -> term))
-    }
-    val meaningProblems = meanings.collect { case Left(p) => p }
-    if (meaningProblems.nonEmpty) return Left(meaningProblems)
-    val meaningMap = meanings.collect { case Right(pair) => pair }.toMap
+    def interpreted(typeMap: Map[String, Type]): Either[Vector[Problem], Vector[String]] = {
+      def through(ty: Type): Type = ty match {
+        case TyApp(name, Nil) if typeMap.contains(name) => typeMap(name)
+        case TyApp(name, arguments) => TyApp(name, arguments.map(through))
+        case other => other
+      }
 
-    // A term read through the interpretation, built again by the kernel's own constructors.
-    def translate(term: Term, bound: List[FVar]): Either[KernelError, Term] = term match {
-      case BVar(index) => Right(bound(index))
-      case FVar(name, ty) => Right(Term.variable(name, through(ty)))
-      case Const(name, _) if meaningMap.contains(name) => Right(meaningMap(name))
-      case Const(name, ty) => scope.theory.constant(name, through(ty))
-      case App(fn, argument) => for { f <- translate(fn, bound); a <- translate(argument, bound); applied <- Term.app(f, a) } yield applied
-      case Abs(binderType, body) =>
-        val variable = Term.variable(s"_model${bound.size}", through(binderType))
-        translate(body, variable :: bound).flatMap(Term.abs(variable, _))
-    }
+      // The constants, each a term at its declared type read through the types.
+      val meanings = gathered(declared.constants.map { m =>
+        val wanted = through(domainConstants(m.name))
+        Parser.term(scope.theory, scope.notation, m.text, wanted).left.map(error => refusal(m.line, s"${m.name}: ${error.render(scope.show)}"))
+          .flatMap(term =>
+            val reached = constantNames(term) & domainConstants.keySet
+            if (reached.nonEmpty) Left(refusal(m.line, s"${m.name} is interpreted through ${reached.toVector.sorted.mkString(", ")}, which the domain declares", Some("a model says what each constant is without the domain's own vocabulary")))
+            else if (Term.freeVariables(term).nonEmpty) Left(refusal(m.line, s"${m.name} is interpreted by a term with free variables: ${Term.freeVariables(term).map(_.name).toVector.sorted.mkString(", ")}"))
+            else Right(m.name -> term))
+      }).map(_.toMap)
 
-    val proved = declared.proofs.map { p =>
-      val axiom = domain.axioms.find(_._1 == p.name).get._2.conclusion
-      // The translation has a redex wherever a constant interpreted by an abstraction was applied,
-      // and the proof is asked for its beta normal form; the theorem handed on is the translation
-      // itself, recovered from it by the kernel's own equation.
-      val read = for {
-        translated <- LogicError.lift(translate(axiom, Nil))
-        normal <- Conv.betaNormalise(translated)
-        claim <- Term.destEq(normal.conclusion).map(_._2).toRight(NotOfForm("an equation", normal.conclusion))
-      } yield (normal, claim)
-      read.left.map(error => Vector(refusal(p.line, s"${p.name} cannot be read through the model: ${error.render(scope.show)}")))
-        .flatMap { case (normal, claim) =>
-          val checked = new Run(scope, held, imported).establish(Context.empty, claim, p.proof)
-            .flatMap(theorem => Conv.sym(normal).flatMap(back => LogicError.lift(Kernel.eqMp(back, theorem))).fold(
-              error => Checked.failed(refusal(p.line, s"the proof of ${p.name} cannot be read back as the translation: ${error.render(scope.show)}")),
-              Checked.ok))
-          checked.value.filter(_ => checked.problems.isEmpty) match {
-            case None => Left(checked.problems)
-            case Some(theorem) if theorem.conclusion != Term.destEq(normal.conclusion).get._1 || theorem.hypotheses.nonEmpty =>
-              Left(Vector(refusal(p.line, s"the proof of ${p.name} ends with ${scope.show(theorem.conclusion)}, and the axiom read through the model is ${scope.show(claim)}")))
-            case Some(theorem) =>
-              val spent = Derivation.axiomsOf(theorem).filter(ours.contains).toVector.flatMap(domain.axiomNamed).sorted
-              if (spent.nonEmpty)
-                Left(Vector(refusal(p.line, s"the proof of ${p.name} in the model rests on ${spent.mkString(", ")}, an axiom of the domain, and a model proved from the axioms shows nothing about them",
-                  Some("prove it from the interpretation alone"))))
-              else Right(p.name)
-          }
+      meanings.flatMap { meaningMap =>
+        // A term read through the interpretation, built again by the kernel's own constructors.
+        def translate(term: Term, bound: List[FVar]): Either[KernelError, Term] = term match {
+          case BVar(index) => Right(bound(index))
+          case FVar(name, ty) => Right(Term.variable(name, through(ty)))
+          case Const(name, _) if meaningMap.contains(name) => Right(meaningMap(name))
+          case Const(name, ty) => scope.theory.constant(name, through(ty))
+          case App(fn, argument) => for { f <- translate(fn, bound); a <- translate(argument, bound); applied <- Term.app(f, a) } yield applied
+          case Abs(binderType, body) =>
+            val variable = Term.variable(s"_model${bound.size}", through(binderType))
+            translate(body, variable :: bound).flatMap(Term.abs(variable, _))
         }
+
+        val proved = declared.proofs.map { p =>
+          val axiom = domain.axioms.find(_._1 == p.name).get._2.conclusion
+          // The translation has a redex wherever a constant interpreted by an abstraction was
+          // applied, and the proof is asked for its beta normal form; the theorem handed on is the
+          // translation itself, recovered from it by the kernel's own equation.
+          val read = for {
+            translated <- LogicError.lift(translate(axiom, Nil))
+            normal <- Conv.betaNormalise(translated)
+            claim <- Term.destEq(normal.conclusion).map(_._2).toRight(NotOfForm("an equation", normal.conclusion))
+          } yield (normal, claim)
+          read.left.map(error => Vector(refusal(p.line, s"${p.name} cannot be read through the model: ${error.render(scope.show)}")))
+            .flatMap { case (normal, claim) =>
+              val checked = new Run(scope, held, imported).establish(Context.empty, claim, p.proof)
+                .flatMap(theorem => Conv.sym(normal).flatMap(back => LogicError.lift(Kernel.eqMp(back, theorem))).fold(
+                  error => Checked.failed(refusal(p.line, s"the proof of ${p.name} cannot be read back as the translation: ${error.render(scope.show)}")),
+                  Checked.ok))
+              checked.value.filter(_ => checked.problems.isEmpty) match {
+                case None => Left(checked.problems)
+                case Some(theorem) if theorem.conclusion != Term.destEq(normal.conclusion).get._1 || theorem.hypotheses.nonEmpty =>
+                  Left(Vector(refusal(p.line, s"the proof of ${p.name} ends with ${scope.show(theorem.conclusion)}, and the axiom read through the model is ${scope.show(claim)}")))
+                case Some(theorem) =>
+                  val spent = Derivation.axiomsOf(theorem).filter(ours.contains).toVector.flatMap(domain.axiomNamed).sorted
+                  if (spent.nonEmpty)
+                    Left(Vector(refusal(p.line, s"the proof of ${p.name} in the model rests on ${spent.mkString(", ")}, an axiom of the domain, and a model proved from the axioms shows nothing about them",
+                      Some("prove it from the interpretation alone"))))
+                  else Right(p.name)
+              }
+            }
+        }
+        val proofProblems = proved.collect { case Left(ps) => ps }.flatten
+        if (proofProblems.nonEmpty) Left(proofProblems) else Right(proved.collect { case Right(name) => name })
+      }
     }
-    val proofProblems = proved.collect { case Left(ps) => ps }.flatten
-    if (proofProblems.nonEmpty) Left(proofProblems) else Right(proved.collect { case Right(name) => name })
+
+    inShape.flatMap(_ => readTypes).flatMap(interpreted)
   }
 
   /** Why a claim cannot be a rule of the simp set, read off its shape before it is proved. */
