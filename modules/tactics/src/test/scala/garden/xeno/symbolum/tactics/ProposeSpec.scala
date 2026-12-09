@@ -772,7 +772,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // tied and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run and not decomposed:
     // the library guard in `RefutationSpec` refuted none of the 298 lemmas the model answered that
     // day, so these are proposals the model could not read before. Plus thirty-six.
-    decidedFalse shouldBe 122
+    // 124 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
+    // read off the run: two proposals refuted where the naturals coincide. Plus two.
+    decidedFalse shouldBe 124
 
     // Most of those come with the point they fail at, and some do not: the claim is decided false
     // by quantifier elimination and the abduction that would name a point comes back with none.
@@ -928,7 +930,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run that printed `decidedFalse`
     // at 122: forty more than before against thirty-six more decided false, so four that
     // were decided false without a point now carry one. **Moved in the same pass as `decidedFalse`.**
-    withAPoint shouldBe 121
+    // 123 when the tied coordinates took the naturals as well as the reals, 2026-12-08, read off
+    // the run: both proposals `decidedFalse` gained carry their point. **Not moved in the same pass
+    // as `decidedFalse`**, found on the next run, as the paragraph above says it is.
+    withAPoint shouldBe 123
   }
 
   it should "leave the rest in the two buckets that mean different things" taggedAs Corpus in {
@@ -1635,7 +1640,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // `cos`, `exp` and `ln` of `real`, and a counterexample search began spending its last third on
     // tied and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run and not decomposed:
     // twenty claims nothing settled are now refuted at a point. Minus twenty.
-    open shouldBe 903
+    // 902 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
+    // read off the run: one of the two `decidedFalse` gained. Minus one.
+    open shouldBe 902
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2110,7 +2117,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // at 122: sixteen claims nobody here could
     // read are now refuted at a point, and with the twenty `open` above lost the thirty-six are
     // exactly what `decidedFalse` gained. Minus sixteen.
-    unreadable shouldBe 277
+    // 276 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
+    // read off the run: the other of the two. Minus one.
+    unreadable shouldBe 276
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2623,7 +2632,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // `cos`, `exp` and `ln` of `real`, and a counterexample search began spending its last third on
     // tied and zero coordinates, 2026-12-08, `docs/adr/0088`, read off the run and not decomposed:
     // thirty-seven more proposals about the naturals are refuted at a point. Plus thirty-seven.
-    after shouldBe 106
+    // 107 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
+    // read off the run: one proposal about the naturals refuted at a tie. Plus one.
+    after shouldBe 107
   }
 
   /* ------------------------------------------------------ the false positive it produced */

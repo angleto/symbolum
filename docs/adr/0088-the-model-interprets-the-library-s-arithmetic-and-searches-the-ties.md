@@ -28,8 +28,11 @@ division below `2^40` and has no value above, rather than a probable one; a powe
 size in bits. The reals' ones are `Double`, the bargain every real in the model already makes, and
 `ln` has no value at a non-positive argument.
 
-`Refutation.counterexample` spends the last third of its points on the reals' ties: every real
-variable takes `0`, `1` or `-1`, enumerated mixed-radix. The number of points does not change.
+`Refutation.counterexample` spends the last third of its points on ties: every real variable
+takes `0`, `1` or `-1` and every natural `0`, `1` or `2`, enumerated mixed-radix. The number of
+points does not change. The first version left the naturals out on the argument that twelve values
+tie by themselves; past two variables they do not, and `NUM_DIVIDES n m ==> NUM_DIVIDES m k ==>
+n < k`, false wherever `n = m = k`, survived a hundred points the same day.
 `satisfying` is untouched, because there a coordinate landing on `x = 1` would turn an honest
 refusal over an equality into a lucky answer.
 
