@@ -117,3 +117,5 @@ the rejected option attractive, and they will.
 | [0084](0084-a-fact-is-applied-an-equation-is-turned-and-auto-tries-the-skeleton-last.md) | A fact is applied, an equation is turned, and `auto` tries the skeleton last | accepted, withdraws decision 4 of 0083 |
 | [0085](0085-a-document-declares-a-domain-and-a-model-is-what-shows-it-coherent.md) | A document declares a domain, and a model is what shows it coherent | accepted |
 | [0086](0086-parallelism-goes-where-the-answers-are-independent-and-the-order-is-kept.md) | Parallelism goes where the answers are independent and the order is kept | proposed |
+| [0087](0087-an-exact-evaluator-over-cyclotomic-fields-and-its-image-modulo-a-prime.md) | An exact evaluator over cyclotomic fields, and its image modulo a prime | accepted |
+| [0088](0088-the-model-interprets-the-library-s-arithmetic-and-searches-the-ties.md) | The model interprets the library's arithmetic, and a counterexample search visits the ties | accepted |

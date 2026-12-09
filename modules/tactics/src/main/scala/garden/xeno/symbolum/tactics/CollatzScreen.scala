@@ -1,6 +1,6 @@
 package garden.xeno.symbolum.tactics
 
-import garden.xeno.symbolum.{CollatzSeries, Expr}
+import garden.xeno.symbolum.{BigRational, CollatzSeries, Exact, Expr}
 
 /**
  * A candidate closed form for the Collatz iterate, screened against exact integer iteration.
@@ -8,9 +8,9 @@ import garden.xeno.symbolum.{CollatzSeries, Expr}
  * `docs/evaluation.md` has this as what is left of the falsification harness: `CollatzSeriesSpec`
  * checks the forms this repository ships, and what was missing is the screen a **new** candidate
  * goes through before anyone spends time on it. The arm this uses is the refutation arm, which is
- * the half of the discovery loop that works on the whole language rather than on the fragment
- * `Translate` reads: a point where a candidate disagrees with iteration is a fact, and no theorem is
- * produced or claimed.
+ * the half of the discovery loop that reaches past the fragment `Translate` reads: the cosines of
+ * the parity projectors are evaluated exactly here and translated by no tactic. A point where a
+ * candidate disagrees with iteration is a fact, and no theorem is produced or claimed.
  *
  * == Why the points are residue classes and not a range ==
  *
@@ -26,36 +26,44 @@ import garden.xeno.symbolum.{CollatzSeries, Expr}
  * satisfied by a candidate with the wrong slope, which is exactly the error a plausible-looking
  * formula makes.
  *
- * == Where it stops, by name ==
+ * == Exact, or a refusal that names why not ==
  *
- * `Expr.eval` is over doubles, and this compares integers, so the screen is exact only while every
- * value it touches is below `2^53`. Beyond that a double no longer holds consecutive integers apart
- * and a comparison would be reporting the rounding rather than the formula. So [[screen]] returns
- * [[CollatzScreen.NotExact]] and names the point, rather than a verdict it cannot support. That is
- * the same rule the tactics keep: a procedure that cannot settle a question refuses and says what it
- * could not do.
+ * The candidate is evaluated by `Exact` at the integer point, so the comparison with iteration is
+ * an equality of numbers and never a rounding. That covers the closed forms this repository writes,
+ * whose parity projectors are cosines at rational multiples of pi: their value at an integer is an
+ * element of a cyclotomic field, irrational term by term and whole in sum. A candidate outside that
+ * fragment, a cosine of a plain number or a literal held inexactly, is [[CollatzScreen.NotExact]]
+ * with the evaluator's reason, rather than a verdict the arithmetic cannot support.
  *
- * Exact arithmetic on the candidate would remove the bound and needs an evaluator this repository
- * does not have; `Expr.eval` is the only one, and it is over doubles.
+ * Until 2026-12-08 the value was a double, rounded to the nearest integer and compared. Two things
+ * followed from that and both are gone: past `2^53` the screen had to refuse outright, and below it
+ * a candidate off by a fraction was rounded onto the truth, so `T(n) + 3/10` agreed with iteration
+ * on every class. `CollatzScreenSpec` holds the second, observed failing against the rounding
+ * screen before it changed.
  */
 object CollatzScreen {
-
-  /** The largest integer a double holds apart from its neighbours. */
-  val Exact: BigInt = BigInt(2).pow(53)
 
   /** What the screen found. */
   sealed trait Verdict
 
-  /** A point where the candidate and iteration differ, which is a fact about the candidate. */
-  final case class Disagrees(n: BigInt, expected: BigInt, got: BigInt) extends Verdict
+  /**
+   * A point where the candidate and iteration differ, which is a fact about the candidate.
+   *
+   * `got` is the candidate's exact value, a rational or an irrational number, either of which can
+   * differ from the integer iteration gives; it is never rounded.
+   */
+  final case class Disagrees(n: BigInt, expected: BigInt, got: Exact.Number) extends Verdict
 
   /** Agreement at every point tried, with how many, since four points and four hundred differ. */
   final case class Agreed(points: Int) extends Verdict
 
-  /** The refusal: a value past what a double holds exactly, so nothing here can be compared. */
-  final case class NotExact(n: BigInt, value: Double) extends Verdict
+  /** The refusal: the exact evaluator could not give the candidate's value, and says why. */
+  final case class NotExact(n: BigInt, why: Exact.Refusal) extends Verdict
 
-  /** The candidate could not be evaluated at a point at all, which is not a disagreement. */
+  /**
+   * The candidate has no value at a point, a division by zero or a variable other than the one
+   * substituted, which is not a disagreement.
+   */
   final case class NotEvaluable(n: BigInt) extends Verdict
 
   /**
@@ -89,21 +97,11 @@ object CollatzScreen {
   ): Verdict = {
     val verdicts = points.iterator.map { n =>
       val expected = CollatzSeries.iterate(n, k)
-      // `Discovery.Constants` rather than a `pi` of our own: the parity projectors are written with
-      // a cosine, so a candidate here almost always mentions it, and two files disagreeing about
-      // what a constant is worth is the kind of difference nothing would report.
-      val got =
-        try Some(candidate.eval(Discovery.Constants + (variable -> n.toDouble)))
-        catch { case _: Throwable => None }
-
-      got match {
-        case None => NotEvaluable(n)
-        case Some(value) if value.isNaN || value.isInfinite => NotEvaluable(n)
-        case Some(value) if BigInt(math.abs(value).toLong) > Exact || n > Exact || expected > Exact =>
-          NotExact(n, value)
-        case Some(value) =>
-          val rounded = BigInt(math.round(value))
-          if (rounded == expected) Agreed(points.size) else Disagrees(n, expected, rounded)
+      Exact.value(candidate, Map(variable -> BigRational(n))) match {
+        case Left(Exact.Refusal.DivisionByZero(_) | Exact.Refusal.Unbound(_)) => NotEvaluable(n)
+        case Left(why) => NotExact(n, why)
+        case Right(Exact.Number.Rational(value)) if value == BigRational(expected) => Agreed(points.size)
+        case Right(got) => Disagrees(n, expected, got)
       }
     }
 

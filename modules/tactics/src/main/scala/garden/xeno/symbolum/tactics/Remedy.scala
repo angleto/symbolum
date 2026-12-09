@@ -718,13 +718,13 @@ object Remedy {
    * tried is evidence of the kind `Refutation.Survived` is: the message carries how many points
    * agreed, because that is the whole of what such an answer is worth.
    *
-   * Its two absences stay apart here because they are apart there. A value past
-   * `CollatzScreen.Exact` is a comparison a double cannot make, and the caller chooses the points,
-   * so what is named is the screen it would have to be; exact arithmetic on a candidate would need
-   * an evaluator this repository does not have, so [[AskDifferently]] would be naming an address
-   * that is not there. A candidate with no value at a point is the absence `Evaluate` reports and
-   * gets the answer that absence gets, and more points really will not help: the screen stops at
-   * the first such point rather than skipping it.
+   * Its two absences stay apart here because they are apart there. A candidate the exact
+   * evaluator refuses is outside the fragment it reads, rational arithmetic and the sines and
+   * cosines of rational multiples of pi, so what is named is the candidate it would have to be;
+   * a refusal on size is a limit reached rather than a fragment left, and is named as one. A
+   * candidate with no value at a point, a division by zero or a variable the screen does not
+   * substitute, is the absence `Evaluate` reports and gets the answer that absence gets, and more
+   * points really will not help: the screen stops at the first such point rather than skipping it.
    */
   /**
    * What to do about a goal put to the chaining search over the library.
@@ -768,10 +768,13 @@ object Remedy {
         s"the candidate agreed with iteration at ${Prose.count(points, "point")}, which is evidence and not a decision"
       )
 
-    case CollatzScreen.NotExact(n, value) =>
+    case CollatzScreen.NotExact(n, garden.xeno.symbolum.Exact.Refusal.TooLarge(at, estimate)) =>
+      RaiseALimit(s"the exact evaluator's size bound, reached at n = $n in $at", estimate.toString)
+
+    case CollatzScreen.NotExact(n, why) =>
       RestateTheProblem(
-        s"a screen whose values stay inside CollatzScreen.Exact (${CollatzScreen.Exact}); " +
-          s"at n = $n the candidate is $value"
+        s"a candidate inside the exact fragment, rational arithmetic and sines and cosines of " +
+          s"rational multiples of pi; at n = $n the evaluator refused: $why"
       )
 
     case CollatzScreen.NotEvaluable(n) =>

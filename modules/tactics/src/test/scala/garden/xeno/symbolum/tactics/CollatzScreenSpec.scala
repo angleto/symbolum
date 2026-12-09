@@ -55,8 +55,24 @@ class CollatzScreenSpec extends AnyFlatSpec with Matchers {
       case CollatzScreen.Disagrees(point, expected, got) =>
         point shouldBe BigInt(3)
         expected shouldBe CollatzSeries.iterate(3, 1)
-        got should not be expected
+        // `T(3) = 5`, and the added term is `(3 - 2) * 2 / 2 = 1` on the odd class.
+        got shouldBe Exact.Number.Rational(BigRational(6))
       case other => fail(s"expected a disagreement on the odd class, got $other")
+    }
+  }
+
+  "A candidate off by a fraction" should "disagree rather than be rounded onto the truth" in {
+    // The defect exact evaluation removed. Until 2026-12-08 the screen rounded the candidate's
+    // `Double` value to the nearest integer before comparing, so this candidate agreed with
+    // iteration on every class. Observed failing against that screen on 2026-12-08, with the
+    // message `expected a disagreement by three tenths, got Agreed(4)`.
+    val candidate = CollatzSeries.symbolicStep(n) + Num(3, 10)
+
+    CollatzScreen.screenByClass(candidate, 1) match {
+      case CollatzScreen.Disagrees(point, expected, got) =>
+        got shouldBe Exact.Number.Rational(BigRational(expected) + BigRational(3, 10))
+        point should be > BigInt(0)
+      case other => fail(s"expected a disagreement by three tenths, got $other")
     }
   }
 
@@ -64,21 +80,43 @@ class CollatzScreenSpec extends AnyFlatSpec with Matchers {
     CollatzScreen.screenByClass(n * Num(3) + Num(1), 1) match {
       case CollatzScreen.Disagrees(point, expected, got) =>
         expected shouldBe CollatzSeries.iterate(point, 1)
-        got shouldBe point * 3 + 1
+        got shouldBe Exact.Number.Rational(BigRational(point * 3 + 1))
       case other => fail(s"expected a disagreement, got $other")
     }
   }
 
-  "A value past what a double holds exactly" should "be refused rather than compared" in {
-    // The refusal that keeps this honest. Beyond `CollatzScreen.Exact` a double no longer holds
-    // consecutive integers apart, so a comparison would be reporting the rounding and not the
-    // formula. The screen says which point it stopped at instead of returning a verdict it cannot
-    // support.
-    val huge = CollatzScreen.Exact * 4
+  "A value past what a double holds exactly" should "be compared exactly, not refused" in {
+    // Past `2^53` a double no longer holds consecutive integers apart, and until 2026-12-08 the
+    // screen refused there. The values are exact now, so a representative far past the bound is
+    // as good a point as any: agreement for the form this repository ships, and a disagreement by
+    // exactly one for a candidate off by one, which a double at this size could not see.
+    val huge = BigInt(2).pow(80) + 5
 
-    CollatzScreen.screen(n, 0, Vector(huge)) match {
-      case CollatzScreen.NotExact(point, _) => point shouldBe huge
-      case other => fail(s"expected a refusal about exactness, got $other")
+    CollatzScreen.screen(CollatzSeries.symbolic(3), 3, Vector(huge, huge + 1)) shouldBe
+      CollatzScreen.Agreed(2)
+
+    CollatzScreen.screen(CollatzSeries.symbolic(3) + Num(1), 3, Vector(huge)) shouldBe
+      CollatzScreen.Disagrees(huge, CollatzSeries.iterate(huge, 3),
+        Exact.Number.Rational(BigRational(CollatzSeries.iterate(huge, 3) + 1)))
+  }
+
+  "The form this repository ships, deeper" should "agree on every class where the projectors are irrational" in {
+    // From four steps the projectors take `cos(pi n / 8)` and beyond, irrational one at a time,
+    // so this is the cyclotomic arithmetic doing the work rather than Niven's five values.
+    (4 to 6).foreach { k =>
+      withClue(s"k = $k: ") {
+        CollatzScreen.screenByClass(CollatzSeries.symbolic(k), k) shouldBe
+          CollatzScreen.Agreed(BigInt(2).pow(k).toInt * 2)
+      }
+    }
+  }
+
+  "A candidate outside the exact fragment" should "be refused with the evaluator's reason" in {
+    // `cos(n)` at a whole `n` is transcendental, so no exact value exists to compare; the screen
+    // says so rather than comparing a double.
+    CollatzScreen.screen(cos(n), 1, Vector(BigInt(3))) match {
+      case CollatzScreen.NotExact(point, Exact.Refusal.Transcendental(_)) => point shouldBe BigInt(3)
+      case other => fail(s"expected a refusal naming a transcendental value, got $other")
     }
   }
 

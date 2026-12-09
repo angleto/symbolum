@@ -103,7 +103,8 @@ final class Refutation private (val evaluate: Evaluate) {
               premises,
               premises :+ opened,
               points,
-              assignment => evaluate.proposition(opened, assignment).map(!_)
+              assignment => evaluate.proposition(opened, assignment).map(!_),
+              tied = true
             )
 
             // Only a point where every premise held put the entailment to the test, so only those
@@ -452,12 +453,14 @@ final class Refutation private (val evaluate: Evaluate) {
     premises: Vector[Term],
     sampled: Vector[Term],
     points: Int,
-    holds: Map[String, Value] => Option[Boolean]
+    holds: Map[String, Value] => Option[Boolean],
+    tied: Boolean = false
   ): Refutation.Walk = {
     // Over `sampled` and not over `premises`: a variable the conclusion alone mentions, which is
     // every variable a universal conclusion was opened into, would otherwise have no value and
     // every point would come back unanswered.
-    val grid = Refutation.grid(evaluate, sampled, points)
+    val sampledGrid = Refutation.grid(evaluate, sampled, points)
+    val grid = if (tied) Refutation.tied(sampled, sampledGrid) else sampledGrid
 
     // The counts travel with the search rather than beside it: `Found` reports how many points
     // had answered when the witness turned up, so a count kept outside a lazy walk would be
@@ -753,6 +756,61 @@ object Refutation {
           }))
         case _ => None
       }
+
+  /**
+   * The same points with the last third of them moved onto the coordinates where variables **tie**.
+   *
+   * A quasi-random coordinate is never zero and two of them are never equal, so a claim false only
+   * on a diagonal or at zero survives every sampled point: `x <= y ==> x + z < y + z` is false at
+   * `x = y` and survived a hundred points on 2026-12-08, when a generator first put the library's
+   * mutations to this search at volume. The repair is to spend part of the budget on the places
+   * such claims fail: every real variable takes `0`, `1` or `-1` and every natural `0`, `1` or `2`,
+   * enumerated mixed-radix, so a claim in three variables meets all twenty-seven combinations,
+   * every tie and every zero among them. The count of points does not change, which is what every
+   * reader of `asked` and `offered` already assumes.
+   *
+   * **The naturals are in it because they do not tie by themselves**, which is what the first
+   * version of this said and is false past two variables: drawn from twelve values, three of them
+   * coincide at about one point in 144, and `NUM_DIVIDES n m ==> NUM_DIVIDES m k ==> n < k`, false
+   * wherever `n = m = k`, survived a hundred points the same day.
+   *
+   * Only for a counterexample. Asking whether premises can hold together is a question about a
+   * set, where a coordinate landing exactly on `x = 1` would turn a sampler's honest refusal over
+   * an equality into a lucky answer, and `RefutationSpec` holds that refusal.
+   */
+  def tied(terms: Vector[Term], grid: Vector[Map[String, Model.Value]]): Vector[Map[String, Model.Value]] = {
+    val tying = terms
+      .flatMap(term => Term.freeVariables(term))
+      .distinct
+      .sortBy(_.name)
+      .flatMap { variable =>
+        if (variable.ty == Real.realType) Some(variable.name -> RealTies)
+        else if (variable.ty == naturalType) Some(variable.name -> WholeTies)
+        else None
+      }
+    val combinations = tying.foldLeft(1L)((product, _) => (product * Radix).min(Int.MaxValue))
+    val count = combinations.min(grid.length / 3L).toInt
+
+    if (tying.isEmpty || count == 0) grid
+    else
+      grid.zipWithIndex.map { case (point, index) =>
+        val step = index - (grid.length - count)
+        if (step < 0) point
+        else
+          point ++ tying.zipWithIndex.map { case ((name, values), position) =>
+            name -> values((step / math.pow(Radix.toDouble, position.toDouble).toLong % Radix).toInt)
+          }
+      }
+  }
+
+  /** How many values a variable takes in [[tied]]. */
+  private val Radix: Int = 3
+
+  /** A real's coordinates in [[tied]]: zero, and one on either side of it. */
+  private val RealTies: Vector[Model.Value] = Vector(0.0, 1.0, -1.0).map(Model.Quantity.of(_).get)
+
+  /** A natural's coordinates in [[tied]]: zero, where a base case lives, and the next two. */
+  private val WholeTies: Vector[Model.Value] = Vector(0, 1, 2).map(n => Model.Whole(BigInt(n)))
 
   /** How far apart two indices of a sampled function sit in the sequence. */
   private val Stride: Int = 7

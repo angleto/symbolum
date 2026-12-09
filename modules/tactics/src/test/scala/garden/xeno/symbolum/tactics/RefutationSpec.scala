@@ -234,16 +234,31 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     // and a finite carrier for `num` with a saturating successor would do exactly that:
     // `!n. ~(SUC n = n)` is false at the top element of any finite carrier. There is no carrier, and
     // this is the measurement that says the choice was the right one.
+    //
+    // Since 2026-12-08 the model also interprets division with remainder, divisibility, powers,
+    // the greatest common divisor, primality and the valuation of `num`, and `max`, `min`, `abs`,
+    // `pi`, `sin`, `cos`, `exp` and `ln` of `real`, because a generator's mutations that mentioned
+    // any of them were never asked. A point solved for is a refutation as much as a point sampled,
+    // so both are counted here; and the count of lemmas the model **answered** is asserted beside
+    // it, because an empty list of refutations is also what a model that answers nothing returns.
     val library = Library.of(chain)
-    val refuted = library.entries.flatMap { entry =>
-      naturals.counterexample(entry.theorem.hypotheses.toVector, entry.theorem.conclusion) match {
-        case Refutation.Found(witness, _) =>
-          Some(s"${entry.name} at ${witness.toVector.sortBy(_._1).map { case (n, v) => s"$n=${Model.show(v)}" }.mkString(", ")}")
-        case _ => None
-      }
+    val outcomes = library.entries.map { entry =>
+      entry -> naturals.counterexample(entry.theorem.hypotheses.toVector, entry.theorem.conclusion)
     }
+    val refuted = outcomes.flatMap {
+      case (entry, Refutation.Found(witness, _)) =>
+        Some(s"${entry.name} at ${witness.toVector.sortBy(_._1).map { case (n, v) => s"$n=${Model.show(v)}" }.mkString(", ")}")
+      case (entry, Refutation.Solved(witness, finite)) =>
+        Some(s"${entry.name} solved at $witness $finite")
+      case _ => None
+    }
+    val answered = outcomes.count { case (_, outcome) => !outcome.isInstanceOf[Refutation.NeverAsked] }
 
-    info(s"${library.entries.size} lemmas put to the model, ${refuted.size} refuted")
+    info(
+      s"${library.entries.size} lemmas put to the model, $answered answered, ${refuted.size} refuted; " +
+        outcomes.groupBy(_._2.getClass.getSimpleName).view.mapValues(_.size).toVector.sorted.mkString(" ")
+    )
+    answered should be >= AnsweredFloor
     withClue(s"theorems the model says are false:\n${refuted.mkString("\n")}\n") {
       refuted shouldBe empty
     }
@@ -768,4 +783,14 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     val silent = outcomes.collect { case (name, _: Refutation.NeverAsked) => name }
     silent shouldBe Vector("COMPLETENESS")
   }
+
+  /**
+   * How many of the library's lemmas the model must at least answer, set on 2026-12-08 below the
+   * figure measured that day so that a model losing an interpretation goes red here.
+   *
+   * Measured that day over 1233 lemmas: 178 answered before the number theory, the magnitudes and
+   * the transcendental functions were interpreted and before the tied points, 298 after, none
+   * refuted either time. The slack of eight is for the library moving, not for the model.
+   */
+  private val AnsweredFloor: Int = 290
 }
