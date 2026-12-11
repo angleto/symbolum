@@ -1642,7 +1642,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // twenty claims nothing settled are now refuted at a point. Minus twenty.
     // 902 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
     // read off the run: one of the two `decidedFalse` gained. Minus one.
-    open shouldBe 902
+    // 924 when a goal over the naturals got an address of its own, 2026-12-11, `docs/adr/0089`,
+    // read off the run that printed both: twenty-two claims comparing naturals that `unreadable`
+    // below held because no address read them are now addressed and not settled, and the two
+    // buckets moved by exactly that many in opposite directions. Plus twenty-two.
+    open shouldBe 924
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2119,7 +2123,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // exactly what `decidedFalse` gained. Minus sixteen.
     // 276 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
     // read off the run: the other of the two. Minus one.
-    unreadable shouldBe 276
+    // 254 when a goal over the naturals got an address of its own, 2026-12-11, `docs/adr/0089`:
+    // the twenty-two `open` above took, read off the run that printed both. Minus twenty-two.
+    unreadable shouldBe 254
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +

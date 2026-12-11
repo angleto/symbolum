@@ -754,37 +754,6 @@ final class Elaborate private (
       }
     }
 
-    /**
-     * `!x. A ==> P` proved as `P` from the facts and `A`, at variables fresh for the goal and the
-     * facts, then `A` discharged and the quantifiers put back.
-     *
-     * For a procedure that reads only an open goal and takes its premises as facts, which `arith`
-     * is: `!n:num. n <= n + 1 by arith` and `!a:num. !b:num. a < b ==> a <= b by arith` were refused
-     * as "expected a comparison of naturals" until 2026-12-07, although each is the same question as
-     * the goal after `fix` and `assume`.
-     */
-    private def underQuantifiers(goal: Term, facts: Vector[Kernel.Thm])(prove: (Vector[Kernel.Thm], Term) => Either[LogicError, Kernel.Thm]): Either[LogicError, Kernel.Thm] = {
-      def premisesOf(body: Term): (List[Term], Term) =
-        logic.destImp(body) match {
-          case Some((antecedent, rest)) =>
-            val (more, conclusion) = premisesOf(rest)
-            (antecedent :: more, conclusion)
-          case None => (Nil, body)
-        }
-      val avoid = (goal +: facts.flatMap(f => f.conclusion +: f.hypotheses)).flatMap(Term.freeVariables).toSet
-      for {
-        stripped <- Logic.stripForall(goal)
-        fresh = stripped._1.foldLeft(Vector.empty[FVar])((chosen, v) => chosen :+ Conv.freshVariable(v.name, v.ty, avoid ++ chosen))
-        held <- LogicError.lift(Kernel.assume(goal))
-        opened <- rules.specPrefix(held, fresh.toList)
-        (antecedents, conclusion) = premisesOf(opened.conclusion)
-        assumed <- sequenceLogic(antecedents.toVector.map(a => LogicError.lift(Kernel.assume(a))))
-        proved <- prove(facts ++ assumed, conclusion)
-        discharged <- antecedents.reverse.foldLeft[Either[LogicError, Kernel.Thm]](Right(proved))((acc, a) => acc.flatMap(rules.disch(a, _)))
-        closed <- rules.genAll(discharged, fresh.toList)
-      } yield closed
-    }
-
     /** The equations a fact states, turned to be read right to left where `<-` asked for it. */
     private def equationsOf(line: Int, context: Context, goal: Term, written: Document.Rewriting): Either[Problem, Vector[Kernel.Thm]] =
       for {
@@ -1527,7 +1496,7 @@ final class Elaborate private (
           named(from).flatMap(supplied => fromLogic(linearly(supplied, goal))).flatMap(checked(_))
 
         case Method.Arith(from) =>
-          named(from).flatMap(supplied => fromLogic(underQuantifiers(goal, supplied)(arithmetic(_, _)))).flatMap(checked(_))
+          named(from).flatMap(supplied => fromLogic(arithmetic(supplied, goal))).flatMap(checked(_))
 
         case Method.Lra(from) =>
           for {

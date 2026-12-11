@@ -353,6 +353,52 @@ class ProveSpec extends AnyFlatSpec with Matchers {
     wider.addressOf(force(wider.reals.proposition("!x:real. ~(x = 0)"))) should not be Prove.Address.Propositional
   }
 
+  "A comparison of naturals" should "be sent to the arithmetic over the naturals, and proved there" in {
+    // Seen failing at `0f903571`, before the address existed: `Ask` reported this `Unsettled` with
+    // "restate it as a goal that holds; its propositional skeleton fails", while the same claim
+    // over the reals was proved. `NaturalLinearCorpusSpec` is the corpus; this is the address.
+    val chain = garden.xeno.symbolum.theories.Chain.standard
+    val wider = force(Prove.construct(chain))
+    val goal = force(wider.reals.proposition("!n:num. !m:num. 0 < n ==> 0 < m ==> 0 < n + m"))
+
+    wider.addressOf(goal) shouldBe Prove.Address.Naturals
+    val theorem = force(wider(goal)).theorem
+    theorem.conclusion shouldBe goal
+    theorem.hypotheses shouldBe empty
+  }
+
+  it should "keep a valid skeleton on the free route it took before the address existed" in {
+    // The arithmetic costs the three axioms the reals are built on, and `n < m ==> n < m` cost
+    // nothing on the intuitionistic route that settled it while goals over `num` were the
+    // propositional address's. The propositional procedures are asked first for that reason, and
+    // this is what holds them there: asked the other way round, the same theorem comes back at
+    // three axioms.
+    val chain = garden.xeno.symbolum.theories.Chain.standard
+    val wider = force(Prove.construct(chain))
+    val goal = force(wider.reals.proposition("!n:num. !m:num. n < m ==> n < m"))
+
+    wider.addressOf(goal) shouldBe Prove.Address.Naturals
+    val theorem = force(wider(goal)).theorem
+    theorem.conclusion shouldBe goal
+    Derivation.axiomsOf(theorem) shouldBe empty
+  }
+
+  it should "be refused by the arithmetic and not by its skeleton when neither settles it" in {
+    // True over the naturals and out of the procedure's reach: it needs `n * k = 1` to make `n` a
+    // whole number at least one, which no linear argument over the images gives. What a caller is
+    // told is what the arithmetic could not do; the skeleton's sentence asks them to restate a
+    // claim that holds.
+    val chain = garden.xeno.symbolum.theories.Chain.standard
+    val wider = force(Prove.construct(chain))
+    val goal = force(wider.reals.proposition(
+      "!n:num. !m:num. !k:num. 0 < k ==> n * k = SUC 0 ==> m * k = SUC 0 ==> n * m * k = SUC 0"))
+
+    wider(goal) match {
+      case Right(outcome) => fail(s"expected a refusal, got ${outcome.theorem.conclusion}")
+      case Left(refusal) => refusal.message should not include "skeleton"
+    }
+  }
+
   "A defined constant at numerals" should "be evaluated by the prover, which is what `Ask` asks" in {
     // Step 5 of the card `Value` was built for, and the half that was separately missing. `Value`
     // has proved `NUM_DIV 17 5 = 3` since 2026-09-18 and **nothing routed a goal to it**: asked of
