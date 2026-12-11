@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
-import garden.xeno.symbolum.theories.{Chain, Convergence, Field, Ideal, Library, Linarith, LinearForm, Order, Real, RealTheory, Ring, Signature, Value}
+import garden.xeno.symbolum.theories.{Chain, Convergence, Field, Ideal, Library, Linarith, LinearForm, NaturalLinear, Order, Real, RealTheory, Ring, Signature, Value}
 
 /**
  * One entry point for "prove this goal", and one rule for which refusal survives.
@@ -109,7 +109,17 @@ final class Prove private (
    * assembled and an `Order` has never heard of, so a prover over somebody's own order has no
    * such procedure and no goal of its shape can even be stated against it.
    */
-  val convergence: Option[Convergence]
+  val convergence: Option[Convergence],
+  /**
+   * Linear arithmetic over the naturals, where the prover was built over a chain.
+   *
+   * `Option` for the reason [[convergence]] is one: `num` and `real_of_num` are a chain's, and a
+   * prover over somebody's own order has never heard of either, so no goal of this shape can be
+   * stated against it. It is its own procedure and not this prover's [[linarith]]: it decides over
+   * the chain's own `Linarith`, which is built with the default bounds, so a caller that moved the
+   * bounds of the one passed in has not moved these.
+   */
+  val naturals: Option[NaturalLinear]
 ) {
 
   /**
@@ -445,6 +455,28 @@ final class Prove private (
           case Some(procedure) => TacticError.lift(procedure.prove(goal)).map(Prove.Outcome.Settled.apply)
         }
 
+      case Prove.Address.Naturals =>
+        // Before this address existed these goals reached the propositional procedures, and one
+        // whose skeleton is valid, `n < m ==> n < m` or `n < m \/ ~(n < m)`, was settled there,
+        // the first at no axiom. They are asked first and on the same terms as before, so that every
+        // goal proved then is proved by the same route at the same price; the arithmetic is asked
+        // after, and its refusal is the one kept, because a goal about the order of naturals is
+        // better told what the arithmetic could not do than that its skeleton fails.
+        val fragment = Minimal(reals.logic)
+        val skeleton =
+          if (fragment.reads(goal) || fragment.declines(goal).isDefined) propositionally(goal).toOption
+          else None
+        skeleton match {
+          case Some(outcome) => Right(outcome)
+          case None =>
+            naturals match {
+              case None =>
+                Left(FromLogic(NotOfForm("a prover built over a chain; this one has no naturals in it", goal)))
+              case Some(procedure) =>
+                TacticError.lift(procedure.prove(goal)).map(Prove.Outcome.Settled.apply)
+            }
+        }
+
       case Prove.Address.Nobody(why) =>
         Left(FromLogic(NotOfForm(why, goal)))
     }
@@ -710,7 +742,10 @@ final class Prove private (
 
   /** The same prover, with the series procedure a chain supplies. */
   private[tactics] def withConvergence(procedure: Option[Convergence]): Prove =
-    new Prove(order, ring, linarith, field, reals, library, classical, value, procedure)
+    new Prove(order, ring, linarith, field, reals, library, classical, value, procedure, naturals)
+
+  private[tactics] def withNaturals(procedure: Option[NaturalLinear]): Prove =
+    new Prove(order, ring, linarith, field, reals, library, classical, value, convergence, procedure)
 }
 
 object Prove {
@@ -798,6 +833,24 @@ object Prove {
      */
     case Series
 
+    /**
+     * A comparison of naturals, an equation between them, the denial of one, or a conjunction or a
+     * disjunction of such: `NaturalLinear`'s, which carries the goal to the reals through
+     * `real_of_num` and hands it to LINARITH.
+     *
+     * Until 2026-12-11 every such goal was [[Nobody]]'s, and from there the propositional
+     * address took it and refused it by its skeleton: `!n:num. !m:num. 0 < n ==> 0 < m ==> 0 < n + m`
+     * was told to restate itself as a goal that holds, while the same claim over the reals was
+     * proved. The procedure had existed since the derivations beside `Complex` were written and the
+     * proof language had reached it as `arith`; nothing routed a goal of the tactic surface there.
+     * `docs/adr/0089` is the decision.
+     *
+     * **Only what would otherwise have been [[Nobody]]'s arrives here**, so no goal changes address:
+     * `NUM_DIV 17 5 = 3` is an equation between naturals and stays [[Evaluation]]'s, and a goal
+     * over the reals never reads as this shape.
+     */
+    case Naturals
+
     /** Neither shape, and `why` names what a goal would have to be. */
     case Nobody(why: String)
 
@@ -855,6 +908,7 @@ object Prove {
       libraryOf(Order.standard),
       None,
       None,
+      None,
       None
     )
 
@@ -909,7 +963,7 @@ object Prove {
     for {
       linarith <- Linarith.construct(order)
       field <- Field.construct(order.ring.arithmetic)
-    } yield new Prove(order, order.ring, linarith, field, reals, libraryOf(order), None, None, None)
+    } yield new Prove(order, order.ring, linarith, field, reals, libraryOf(order), None, None, None, None)
 
   /**
    * The prover a chain deserves: its widest signature, and everything it holds.
@@ -932,7 +986,9 @@ object Prove {
       table = Value.construct(chain).toOption
       prover <- construct(chain.order, chain.widest, Library.of(chain), linarith, Some(chain.classical), table)
       // A procedure that will not build is a capability absent, as the table's is.
-    } yield prover.withConvergence(Convergence.construct(chain).toOption)
+    } yield prover
+      .withConvergence(Convergence.construct(chain).toOption)
+      .withNaturals(NaturalLinear.of(chain).toOption)
 
   /**
    * The same, with a library the caller assembled rather than the one the order can reach.
@@ -970,7 +1026,7 @@ object Prove {
       field <- Field.construct(order.ring.arithmetic)
       logic <- reals.logic.over(reals.theory)
     } yield new Prove(
-      order, order.ring, linarith, field, reals, Some((held, logic)), classical, value, None)
+      order, order.ring, linarith, field, reals, Some((held, logic)), classical, value, None, None)
 
   /**
    * The shape test, applied under any leading quantifiers and through any antecedent.
@@ -994,6 +1050,8 @@ object Prove {
       // goal is a real reading and would sometimes even succeed, and taking it would move goals
       // away from the procedures written for them for no gain. What this picks up is the set that
       // was refused before it existed.
+      case Address.Nobody(_) if NaturalLinear.reads(reals.logic, conclusionOf(body)) => Address.Naturals
+
       case Address.Nobody(why) =>
         val fragment = Minimal(reals.logic)
 

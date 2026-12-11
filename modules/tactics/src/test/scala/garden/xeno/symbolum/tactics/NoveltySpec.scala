@@ -52,17 +52,20 @@ class NoveltySpec extends AnyFlatSpec with Matchers {
     // could read it.
     //
     // What is unreadable now is a claim no procedure addresses **and** no point refutes. True,
-    // about the naturals, and outside every fragment: `Linarith` decides the reals and there is no
-    // counterpart for `num`, so nothing here has anything to say and the sampler finds no
-    // counterexample because there is none.
+    // about the naturals, and of a shape no address reads: divisibility is a predicate, not a
+    // comparison, so nothing here has anything to say and the sampler finds no counterexample
+    // because there is none. The product of two consecutive numbers is even.
     //
-    // It was `!x:num. NUM_LE x (NUM_ADD x x)` until 2026-09-14, and this is the FOURTH time this
-    // example has been eroded by the system getting stronger rather than by anything here changing.
-    // `Peano.NUM_LE_ADD` landed that day, so the claim became an instance of a held lemma and came
-    // back `Known`. Worth reading beside the three erosions above it: each was a different
-    // mechanism, and what they have in common is that a test naming a claim the system cannot reach
-    // has a shelf life, because reaching further is the work.
-    val unreadable = reading("!x:num. NUM_LE x (NUM_MUL x x)")
+    // It was `!x:num. NUM_LE x (NUM_ADD x x)` until 2026-09-14, when `Peano.NUM_LE_ADD` landed and
+    // the claim became an instance of a held lemma, `Known`. It was `!x:num. NUM_LE x (NUM_MUL x x)`
+    // until 2026-12-11, when a comparison of naturals got an address of its own (`docs/adr/0089`)
+    // and that claim came back `Earned`: denied over the naturals it is `x * x + 1 <= x`, which no
+    // real satisfies. That is the FIFTH erosion, and it changed more than the example: since that
+    // day **no** comparison of naturals can stand here, because every one is addressed, so the
+    // example had to leave the order altogether. Each erosion was a different mechanism, and what
+    // they have in common is that a test naming a claim the system cannot reach has a shelf life,
+    // because reaching further is the work.
+    val unreadable = reading("!x:num. NUM_DIVIDES 2 (NUM_MUL x (SUC x))")
 
     unreadable.standing shouldBe Novelty.Standing.Unreadable
     unreadable.inferences shouldBe 0
@@ -197,7 +200,7 @@ class NoveltySpec extends AnyFlatSpec with Matchers {
     val readings = Vector(
       reading("!x:real. x * 1 = x"),
       reading("!x:real y:real. 1 < x /\\ 1 < y ==> 1 < x * y"),
-      reading("!x:num. NUM_LE x (NUM_MUL x x)")
+      reading("!x:num. NUM_DIVIDES 2 (NUM_MUL x (SUC x))")
     )
 
     val ranked = novelty.rank(readings)

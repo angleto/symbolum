@@ -386,11 +386,11 @@ qed
 
 | method | what settles the goal |
 |---|---|
-| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures and the chaining search, and last, on a goal all of those refused, its propositional skeleton and the equations among its premises used everywhere |
+| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures, linear arithmetic over the naturals and the chaining search, and last, on a goal all of those refused, its propositional skeleton and the equations among its premises used everywhere |
 | `auto from F, G` | the same, with the facts named as hypotheses |
 | `ring` | `RING`, for equations of commutative rings |
 | `linarith`, `linarith from F, G` | `LINARITH` over the reals, with the facts named |
-| `arith`, `arith from F, G` | linear arithmetic over the naturals, a comparison or the denial of one, with the facts named |
+| `arith`, `arith from F, G` | linear arithmetic over the naturals: a comparison or an equation, the denial of one, or a conjunction or a disjunction of them, with the facts named |
 | `lra`, `lra from F, G` | the connectives over propositional atoms and linear comparisons of the reals, with the facts named: `Lra`, below |
 | `rewrite F, G` | the equations named, until the goal is `T` or `t = t`. A rewrite whose walk ran out of steps, or grew the term past the ceiling, is refused naming which, and is never read as a normal form |
 | `rewrite F then M` | the equations, then `M` on what is left |

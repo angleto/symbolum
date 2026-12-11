@@ -119,3 +119,4 @@ the rejected option attractive, and they will.
 | [0086](0086-parallelism-goes-where-the-answers-are-independent-and-the-order-is-kept.md) | Parallelism goes where the answers are independent and the order is kept | proposed |
 | [0087](0087-an-exact-evaluator-over-cyclotomic-fields-and-its-image-modulo-a-prime.md) | An exact evaluator over cyclotomic fields, and its image modulo a prime | accepted |
 | [0088](0088-the-model-interprets-the-library-s-arithmetic-and-searches-the-ties.md) | The model interprets the library's arithmetic, and a counterexample search visits the ties | accepted |
+| [0089](0089-a-goal-over-the-naturals-has-an-address-and-the-integrality-crosses-in-both-directions.md) | A goal over the naturals has an address, and the integrality crosses in both directions | accepted |

@@ -148,9 +148,32 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
                   out <- Conv.apTerm(realOf, thm)
                 } yield Vector(out)
               case _ if onReals(thm.conclusion) => Right(Vector(thm))
-              case _ => Left(NotOfForm("a comparison of naturals", thm.conclusion))
+              case _ =>
+                turned(thm) match {
+                  case Some(converse) => converse.flatMap(lifted)
+                  case None => Left(NotOfForm("a comparison of naturals", thm.conclusion))
+                }
             }
         }
+    }
+
+  /**
+   * A denied comparison of naturals as the comparison the other way round, which the naturals'
+   * total order makes it: `~(a < b)` is `b <= a` and `~(a <= b)` is `b < a`. `None` for anything
+   * else, and in particular for `~(a = b)`, which is no single comparison: it is `a < b \/ b < a`,
+   * and taking it would mean splitting every goal it appears beside into two, which nothing here
+   * does. A fact of that shape is refused by [[lifted]] as it always was.
+   */
+  def turned(thm: Kernel.Thm): Option[R[Kernel.Thm]] =
+    logic.destNot(thm.conclusion).flatMap(comparison).map { case (name, a, b) =>
+      if (name == Peano.StrictOrder)
+        instance("~((a:num) < (b:num)) ==> b <= a", "a" -> a, "b" -> b)
+          .flatMap(tg => fact(Peano.AtMostFromNotBelow).flatMap(rules.specToReduced(_, tg)))
+          .flatMap(mp(_, thm))
+      else
+        instance("~((a:num) <= (b:num)) ==> b < a", "a" -> a, "b" -> b)
+          .flatMap(tg => notLeTheorem.flatMap(rules.specToReduced(_, tg)))
+          .flatMap(mp(_, thm))
     }
 
   /** A comparison or an equation between reals, passed to `Linarith` as it is. */
@@ -159,10 +182,17 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
     case _ => Term.destEq(term).exists(e => Term.typeOf(e._1) == Reals)
   }
 
-  /** A comparison of naturals, or a conjunction of them, from comparisons of naturals, by `Linarith` over their images. */
+  /**
+   * A comparison or an equation of naturals, the denial of one, or a conjunction or a disjunction of
+   * them, from comparisons and equations of naturals and denials of comparisons, by `Linarith` over
+   * their images.
+   */
   def numLin(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     logic.destConj(goal) match {
       case Some((l, r)) => for { a <- numLin(facts, l); b <- numLin(facts, r); out <- conj(a, b) } yield out
+      case None if logic.destDisj(goal).isDefined =>
+        val (l, r) = logic.destDisj(goal).get
+        either(facts, l, r)
       case None if logic.destNot(goal).isDefined => denied(facts, logic.destNot(goal).get)
       case None if Term.destEq(goal).exists(e => Term.typeOf(e._1) == Numbers) =>
         val (a, b) = Term.destEq(goal).get
@@ -174,43 +204,84 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
           out <- conj(up, down).flatMap(mp(anti, _))
         } yield out
       case None =>
-        for {
-          parts <- comparison(goal).toRight(NotOfForm("a comparison of naturals", goal))
-          (name, a, b) = parts
-          eqs <- embedding
-          reals <- facts.foldLeft[R[Vector[Kernel.Thm]]](Right(Vector.empty))((acc, f) =>
-            for { done <- acc; l <- lifted(f); e <- l.foldLeft[R[Vector[Kernel.Thm]]](Right(Vector.empty))((a2, g) =>
-              for { d <- a2; h <- embedded(g, eqs) } yield d :+ h) } yield done ++ e)
-          out <-
-            if (name == Peano.StrictOrder)
-              for {
-                target <- instance("real_of_num (SUC (a:num)) <= real_of_num (b:num)", "a" -> a, "b" -> b)
-                onReals <- onImages(eqs, reals, target)
-                back <- instance("real_of_num (SUC (a:num)) <= real_of_num (b:num) ==> SUC a <= b", "a" -> a, "b" -> b)
-                  .flatMap(tg => fact("NUM_REAL_LE_BACK").flatMap(rules.specToReduced(_, tg)))
-                le <- mp(back, onReals)
-                below <- instance("(a:num) < SUC a", "a" -> a).flatMap(tg => fact("NUM_LT_SUC").flatMap(rules.specToReduced(_, tg)))
-                chain <- instance("(a:num) < SUC a /\\ SUC a <= (b:num) ==> a < b", "a" -> a, "b" -> b)
-                  .flatMap(tg => fact("NUM_LT_LE_TRANS").flatMap(rules.specToReduced(_, tg)))
-                both <- conj(below, le)
-                out <- mp(chain, both)
-              } yield out
-            else
-              for {
-                target <- instance("real_of_num (a:num) <= real_of_num (b:num)", "a" -> a, "b" -> b)
-                onReals <- onImages(eqs, reals, target)
-                back <- instance("real_of_num (a:num) <= real_of_num (b:num) ==> a <= b", "a" -> a, "b" -> b)
-                  .flatMap(tg => fact("NUM_REAL_LE_BACK").flatMap(rules.specToReduced(_, tg)))
-                out <- mp(back, onReals)
-              } yield out
-        } yield out
+        directly(facts, goal) match {
+          case Right(out) => Right(out)
+          case Left(refusal) => refuted(facts, goal).left.map(_ => refusal)
+        }
     }
 
   /**
+   * `goal`, a comparison of naturals, by its image: `real_of_num a <= real_of_num b` for `a <= b`
+   * and `real_of_num (SUC a) <= real_of_num b` for `a < b`, proved over the reals and brought back
+   * by `NUM_REAL_LE_BACK`.
+   *
+   * What `Linarith` then denies is the image's denial over the **reals**, `real_of_num b <
+   * real_of_num a` and `real_of_num b < real_of_num a + 1`, and that is weaker than the denial over
+   * the naturals by up to a whole unit. [[refuted]] is what recovers the unit where it matters.
+   */
+  private def directly(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
+    for {
+      parts <- comparison(goal).toRight(NotOfForm("a comparison of naturals", goal))
+      (name, a, b) = parts
+      eqs <- embedding
+      reals <- facts.foldLeft[R[Vector[Kernel.Thm]]](Right(Vector.empty))((acc, f) =>
+        for { done <- acc; l <- lifted(f); e <- l.foldLeft[R[Vector[Kernel.Thm]]](Right(Vector.empty))((a2, g) =>
+          for { d <- a2; h <- embedded(g, eqs) } yield d :+ h) } yield done ++ e)
+      out <-
+        if (name == Peano.StrictOrder)
+          for {
+            target <- instance("real_of_num (SUC (a:num)) <= real_of_num (b:num)", "a" -> a, "b" -> b)
+            onReals <- onImages(eqs, reals, target)
+            back <- instance("real_of_num (SUC (a:num)) <= real_of_num (b:num) ==> SUC a <= b", "a" -> a, "b" -> b)
+              .flatMap(tg => fact("NUM_REAL_LE_BACK").flatMap(rules.specToReduced(_, tg)))
+            le <- mp(back, onReals)
+            below <- instance("(a:num) < SUC a", "a" -> a).flatMap(tg => fact("NUM_LT_SUC").flatMap(rules.specToReduced(_, tg)))
+            chain <- instance("(a:num) < SUC a /\\ SUC a <= (b:num) ==> a < b", "a" -> a, "b" -> b)
+              .flatMap(tg => fact("NUM_LT_LE_TRANS").flatMap(rules.specToReduced(_, tg)))
+            both <- conj(below, le)
+            out <- mp(chain, both)
+          } yield out
+        else
+          for {
+            target <- instance("real_of_num (a:num) <= real_of_num (b:num)", "a" -> a, "b" -> b)
+            onReals <- onImages(eqs, reals, target)
+            back <- instance("real_of_num (a:num) <= real_of_num (b:num) ==> a <= b", "a" -> a, "b" -> b)
+              .flatMap(tg => fact("NUM_REAL_LE_BACK").flatMap(rules.specToReduced(_, tg)))
+            out <- mp(back, onReals)
+          } yield out
+    } yield out
+
+  /**
+   * `goal`, a comparison of naturals, by contradiction: its denial, read by [[turned]] as the
+   * comparison the other way round, beside the facts proves `0 < 0`.
+   *
+   * Asked only where [[directly]] refused, and what it adds is the integrality of the denial. To
+   * prove `m < k` from `n * m < n * k` the direct route lets `Linarith` deny `real_of_num k <
+   * real_of_num m + 1`, which leaves room for `k` strictly between `m` and `m + 1` and is satisfiable
+   * over the reals; denied over the naturals it is `k <= m`, and that with `0 <= real_of_num n`
+   * multiplies into `n * k <= n * m`, which the fact contradicts. Asked second rather than instead,
+   * so every theorem the direct route already produced keeps its derivation.
+   *
+   * It calls [[directly]] and not `numLin` on `0 < 0`, which is what keeps it from asking itself
+   * the same question again when the facts are not contradictory.
+   */
+  private def refuted(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
+    for {
+      denial <- logic.mkNot(goal)
+      held <- LogicError.lift(Kernel.assume(denial))
+      converse <- turned(held).getOrElse(Left(NotOfForm("a comparison of naturals", goal)))
+      absurd <- instance("(0:num) < 0").flatMap(directly(facts :+ converse, _))
+      irreflexive <- instance("~((0:num) < 0)").flatMap(tg => fact("NUM_LT_IRREFL").flatMap(rules.specToReduced(_, tg)))
+      falsity <- rules.notElim(irreflexive, absurd)
+      out <- classical.contradiction(goal, falsity)
+    } yield out
+
+  /**
    * `~p`, for `p` a comparison or an equation of naturals: `p` beside the facts proves `0 < 0`, which
-   * `NUM_LT_IRREFL` denies. The facts being contradictory with `p` is the whole of the argument, so
-   * nothing here reads a negation as a comparison the other way round; what is denied is only ever
-   * the goal, and a denied fact is still refused by [[lifted]].
+   * `NUM_LT_IRREFL` denies. The facts being contradictory with `p` is the whole of the argument, and
+   * it needs no reading of a negation: `p` is assumed as it is written. A denied comparison among the
+   * **facts** is read the other way round by [[turned]], and a denied equation among them is refused
+   * by [[lifted]].
    */
   def denied(facts: Seq[Kernel.Thm], p: Term): R[Kernel.Thm] =
     if (comparison(p).isEmpty && !Term.destEq(p).exists(e => Term.typeOf(e._1) == Numbers))
@@ -223,6 +294,28 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
         falsity <- rules.notElim(irreflexive, absurd)
         out <- rules.notIntro(p, falsity)
       } yield out
+
+  /**
+   * `l \/ r`, by cases on `l`: where it holds the goal is its first half, and where it does not
+   * `r` is proved with `~l` among the facts, which [[turned]] reads as the comparison the other way
+   * round. That is what closes `n < m \/ m <= n` and `m < SUC n ==> m <= n \/ m = n`: neither
+   * disjunct follows from the facts alone, and each follows once the other is denied.
+   *
+   * Classical, and it has to be: the case split is the excluded middle at `l`, which costs the
+   * choice axiom the chain already charges every development over the reals. `~l` is put among the
+   * facts only when [[turned]] can read it; a denied equation is not, so `a = b \/ p` is proved only
+   * where `a = b` or `p` follows from the facts on its own. Which disjunct is split on is the first
+   * one, so a right-nested `p \/ q \/ s` is split on `p` and then on `q`.
+   */
+  def either(facts: Seq[Kernel.Thm], l: Term, r: Term): R[Kernel.Thm] =
+    for {
+      notL <- logic.mkNot(l)
+      holds <- LogicError.lift(Kernel.assume(l)).flatMap(rules.disjIntro1(r, _))
+      denial <- LogicError.lift(Kernel.assume(notL))
+      usable = if (turned(denial).isDefined) facts :+ denial else facts
+      other <- numLin(usable, r).flatMap(rules.disjIntro2(l, _))
+      out <- classical.cases(l, holds, other)
+    } yield out
 
   /** `goal` over the reals by `Linarith`, after the embedding, with every image of a natural known to be non-negative. */
   def onImages(eqs: Vector[Kernel.Thm], facts: Vector[Kernel.Thm], goal: Term): R[Kernel.Thm] =
