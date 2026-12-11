@@ -54,8 +54,34 @@ import garden.xeno.symbolum.theories.{Real, RealTheory}
 final class Evaluate private (
   private val definitions: Map[String, (Type, Term)],
   val model: Model,
-  val reals: RealTheory
+  val reals: RealTheory,
+  banded: Boolean = true
 ) {
+
+  /**
+   * The same evaluator comparing reals with no tolerance at all, `==` and `<` on the doubles.
+   *
+   * Not a better model, a second reading of the same point. The tolerance is what makes this model
+   * usable for identities, since `(x + y) * (x + y)` and its expansion differ in the last bits; it
+   * is also an absolute band below a magnitude of one, `Evaluate.indistinguishable` says why, so
+   * the model cannot tell `exp (-35)`, about `6e-16`, from nought. What this is for is telling a
+   * point whose answer rests on that band from one whose answer does not: a counterexample that is
+   * still one here was not made by the tolerance. `Refutation` asks it of every point it reports.
+   *
+   * Measured on 2026-12-11, when the refutation search began drawing reals out to a thousand: the
+   * library guard in `RefutationSpec` came back with `EXP_POSITIVE` refuted at `x = -35`,
+   * `EXP_INJECTIVE` at `x = -35, y = -67` and `EXP_LT_MONOTONE` at `x = -845, y = -42`, every one a
+   * comparison inside the band, and `0 < x ==> 1 - x * x / 2 < cos x`, which is true, had been
+   * called false by the classification that built the false corpus at `x = 0.00995`, a difference
+   * of `4e-10`.
+   */
+  def unbanded: Evaluate =
+    new Evaluate(
+      definitions,
+      model.interpreting(Real.Order, Model.binary((left, right) => Some(Model.Truth(left < right)))),
+      reals,
+      banded = false
+    )
 
   import Model.*
 
@@ -243,7 +269,8 @@ final class Evaluate private (
    * differently.
    */
   private def equal(left: Value, right: Value): Option[Boolean] = (left, right) match {
-    case (Quantity(first), Quantity(second)) => Some(Evaluate.indistinguishable(first, second))
+    case (Quantity(first), Quantity(second)) =>
+      Some(if (banded) Evaluate.indistinguishable(first, second) else first == second)
     case (Truth(first), Truth(second)) => Some(first == second)
     case (Element(first, at), Element(second, to)) => Some(first == second && at == to)
 

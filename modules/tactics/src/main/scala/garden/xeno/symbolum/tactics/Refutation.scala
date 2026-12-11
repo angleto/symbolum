@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.{Conv, Logic}
-import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural, Order, Rational, Real, Region}
+import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural, Order, Peano, Rational, Real, Region}
 
 /**
  * Searching a model for the assignment that shows an entailment false, or a hypothesis set
@@ -43,8 +43,14 @@ import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural,
  * system is of type `real` and `real` has no carrier. `solved` is the partition and says why each
  * half is what it is.
  *
+ * **A linear comparison between naturals joined the system on 2026-12-11**, read over the
+ * non-negative reals with a strict comparison as a gap of one: that decides `n < m /\ m < n` where
+ * the sampler could only report that the premises held at none of its points. It decides the
+ * contradiction and not the point, since a relaxation's point may be a fraction, and a point
+ * giving a natural a fraction is handed back to the sampler.
+ *
  * What is still sampled is the half that cannot be either: a product of two unknowns, a premise at a
- * type the model has not sized, anything mentioning `num`, which is sampled rather than enumerated.
+ * type the model has not sized, a natural under `NUM_SUB` or any operation that is not linear.
  * The solver would have to give such an atom a value of its own, and a point that assigns `x * y`
  * freely does not satisfy the premise it was found for. The proof side has no such limit, and
  * `solved` says why.
@@ -78,6 +84,9 @@ import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural,
  */
 final class Refutation private (val evaluate: Evaluate) {
 
+  /** The same model with no tolerance, which every point this reports has to satisfy as well. */
+  private lazy val unbanded: Evaluate = evaluate.unbanded
+
   import Model.*
 
   /**
@@ -104,7 +113,10 @@ final class Refutation private (val evaluate: Evaluate) {
               premises :+ opened,
               points,
               assignment => evaluate.proposition(opened, assignment).map(!_),
-              tied = true
+              assignment =>
+                unbanded.all(premises, assignment).contains(true) &&
+                  unbanded.proposition(opened, assignment).contains(false),
+              refuting = true
             )
 
             // Only a point where every premise held put the entailment to the test, so only those
@@ -157,17 +169,25 @@ final class Refutation private (val evaluate: Evaluate) {
   private def denied(conclusion: Term): Option[Term] = {
     val reals = evaluate.reals
 
-    Order.destOrder(reals, conclusion).flatMap { case (left, right, strict) =>
-      val name = if (strict) Real.NonStrictOrder else Real.Order
-      val relation = Type.fun(
-        TyApp(Real.TypeName, Nil),
-        Type.fun(TyApp(Real.TypeName, Nil), Type.Bool)
-      )
-
+    def flipped(name: String, carrier: Type, left: Term, right: Term): Option[Term] =
       (for {
-        constant <- reals.theory.constant(name, relation)
+        constant <- reals.theory.constant(name, Type.fun(carrier, Type.fun(carrier, Type.Bool)))
         applied <- Term.appAll(constant, List(right, left))
       } yield applied).toOption
+
+    Order.destOrder(reals, conclusion) match {
+      case Some((left, right, strict)) =>
+        flipped(if (strict) Real.NonStrictOrder else Real.Order, Real.realType, left, right)
+      // The same step over the naturals, which are as totally ordered: `m < n` denied is `n <= m`.
+      // Where the theory holds no `NUM_LE` the denial is not formed and the sampler answers.
+      case None =>
+        conclusion match {
+          case App(App(Const(Peano.StrictOrder, _), left), right) =>
+            flipped(Peano.NonStrictOrder, Refutation.naturalType, left, right)
+          case App(App(Const(Peano.NonStrictOrder, _), left), right) =>
+            flipped(Peano.StrictOrder, Refutation.naturalType, left, right)
+          case _ => None
+        }
     }
   }
 
@@ -193,7 +213,8 @@ final class Refutation private (val evaluate: Evaluate) {
         case None =>
           // Here a point where a premise is false did answer the question, which is about the
           // premises alone: it is one more place they were seen not to hold together.
-          val walked = search(premises, premises, points, _ => Some(true))
+          val walked =
+            search(premises, premises, points, _ => Some(true), unbanded.all(premises, _).contains(true))
           val answered = walked.held + walked.unheld
           walked.found match {
             case Some(assignment) => Refutation.Found(assignment, answered)
@@ -221,16 +242,17 @@ final class Refutation private (val evaluate: Evaluate) {
    *
    * The split is sound because the two halves **share no variable**, and that is a consequence of
    * the admission test rather than an assumption about the caller. An atom of the system is a free
-   * variable of type `real`; a variable of the other half is required below to have a finite
-   * carrier; and `real` has none. So the region is the same region at every finite assignment, and
-   * the simplex is run once rather than once per assignment.
+   * variable of type `real` or `num`; a variable of the other half is required below to have a
+   * finite carrier; and neither type has one. So the region is the same region at every finite
+   * assignment, and the simplex is run once rather than once per assignment.
    *
    * `None` here means the question is not one this can decide, so the sampler is still the answer.
    * That happens when a premise outside the system mentions a variable with no carrier: a real, a
    * natural, a product of two unknowns, a type nobody sized. It also happens when the enumeration
-   * would be larger than [[Refutation.Assignments]], and when some assignment could not be
-   * evaluated and no witness was found anywhere, because `Contradictory` is a decision over every
-   * assignment and never a count of the ones that failed.
+   * would be larger than [[Refutation.Assignments]], when some assignment could not be evaluated
+   * and no witness was found anywhere, because `Contradictory` is a decision over every assignment
+   * and never a count of the ones that failed, and when the system's point gives a natural a
+   * fraction.
    *
    * **The proof side is not held to the same rule, and the asymmetry is not an oversight.** Since
    * 2026-09-10 `LinearForm.of` multiplies a product of two unknowns out and keys the result
@@ -243,20 +265,40 @@ final class Refutation private (val evaluate: Evaluate) {
    */
   private def solved(premises: Vector[Term], refuting: Boolean): Option[Refutation.Outcome] = {
     val read = premises.map(premise => premise -> constraint(premise))
-    val system = read.collect { case (_, Some(fact)) => fact }
+    val admitted = read.collect { case (_, Some(fact)) => fact }
     val rest = read.collect { case (premise, None) => premise }
+
+    // A natural is a real that is not negative and is whole. The first half is a fact of the
+    // system, one per atom; the second is checked on the point, below, because a simplex knows
+    // nothing of it.
+    val atoms = admitted.flatMap(_.form.atoms).distinct.collect { case atom: FVar => atom }
+    val naturals = atoms.filter(_.ty == Refutation.naturalType)
+    val system =
+      admitted ++ naturals.map(atom => LinearFact(LinearFact.Kind.NonStrict, LinearForm.atom(atom)))
+
+    // The witness is keyed by name, so two atoms of one name at the two types would be one entry.
+    // Nothing is decided for such a set rather than one of them being reported at the other's value.
+    val collide = atoms.map(_.name).distinct.length != atoms.length
 
     def decision: Refutation.Outcome =
       if (refuting) Refutation.NoCounterexample(premises.length)
       else Refutation.Contradictory(premises.length)
 
-    enumerated(rest).flatMap { assignments =>
+    if (collide) None
+    else enumerated(rest).flatMap { assignments =>
       Region.satisfying(system) match {
         // The system alone has no point, so no assignment of the other half can rescue it: a
         // conjunction is unsatisfiable as soon as one of its parts is. This is the one branch that
         // decides without every assignment having answered, and it decides for that reason rather
-        // than by counting anything.
+        // than by counting anything. Over the naturals it decides over a relaxation, the system
+        // read over the non-negative reals, and that is sound in this direction: a set with no
+        // real point has no whole one.
         case None => Some(decision)
+
+        // The converse is not: the relaxation has a point and no natural may sit there, `2 * n = 1`
+        // being the smallest case. A point that gives a natural a fraction is not a witness, and
+        // nothing is decided; the sampler, which draws whole numbers, has the question back.
+        case Some(point) if naturals.exists(atom => point.get(atom).exists(_.denominator != 1)) => None
 
         case Some(point) =>
           // The count and the witness are carried together because they have to stop together:
@@ -321,6 +363,70 @@ final class Refutation private (val evaluate: Evaluate) {
         case FVar(_, ty) => ty == Real.realType
         case _ => false
       })
+      .orElse(natural(premise))
+
+  /**
+   * A comparison or an equation between naturals as a constraint, where both sides are linear.
+   *
+   * Since 2026-12-11, and the reason is the one `solved` gives for the reals: `n < m /\ m < n` is
+   * not a question for a sampler, which answered it "the premises held at none of a hundred
+   * points" where the answer is that they hold nowhere. The naturals enter the system as the reals
+   * they are, with two facts a real does not have: each atom is at least nought, which `solved`
+   * adds, and a strict comparison between whole numbers is a gap of one, so `a < b` is read as
+   * `a + 1 <= b`. That second reading is what lets the relaxation decide `n < m /\ m < n + 1`,
+   * which over the reals has every point with `n < m < n + 1`.
+   *
+   * Linear means what [[whole]] reads. Anything else, `NUM_SUB` above all, whose truncation is not
+   * linear, leaves the premise to the other half, as a product of two unknowns does over the reals.
+   */
+  private def natural(premise: Term): Option[LinearFact] = {
+    def difference(left: Term, right: Term, kind: LinearFact.Kind, gap: Rational): Option[LinearFact] =
+      for {
+        low <- whole(left)
+        high <- whole(right)
+      } yield LinearFact(kind, high + (-low) + LinearForm.number(-gap))
+
+    premise match {
+      case App(App(Const(Peano.StrictOrder, _), left), right) =>
+        difference(left, right, LinearFact.Kind.NonStrict, Rational.one)
+      case App(App(Const(Peano.NonStrictOrder, _), left), right) =>
+        difference(left, right, LinearFact.Kind.NonStrict, Rational.zero)
+      case _ =>
+        Term.destEq(premise) match {
+          case Some((left, right)) if Term.typeOf(left) == Refutation.naturalType =>
+            difference(left, right, LinearFact.Kind.Equal, Rational.zero)
+          case _ => None
+        }
+    }
+  }
+
+  /**
+   * A term of type `num` as a linear form over its variables, or nothing.
+   *
+   * A variable, a successor, a sum, a product with one side closed, and a closed term, whose value
+   * is the model's and exact, since `Model.Numbers` computes the naturals on `BigInt`.
+   */
+  private def whole(term: Term): Option[LinearForm] = term match {
+    case variable @ FVar(_, ty) if ty == Refutation.naturalType => Some(LinearForm.atom(variable))
+    case App(Const(Natural.NumberSuccessor, _), inner) =>
+      whole(inner).map(_ + LinearForm.number(Rational.one))
+    case App(App(Const(Peano.Addition, _), left), right) =>
+      for {
+        first <- whole(left)
+        second <- whole(right)
+      } yield first + second
+    case App(App(Const(Peano.Multiplication, _), left), right) =>
+      closed(left).flatMap(factor => whole(right).map(_.scaled(factor)))
+        .orElse(closed(right).flatMap(factor => whole(left).map(_.scaled(factor))))
+    case other => closed(other).map(LinearForm.number)
+  }
+
+  /** The value of a term of type `num` with no free variable, where the model has one. */
+  private def closed(term: Term): Option[Rational] =
+    Option
+      .when(Term.freeVariables(term).isEmpty && Term.typeOf(term) == Refutation.naturalType)(term)
+      .flatMap(evaluate.value(_, Map.empty))
+      .collect { case Model.Whole(value) => Rational.of(value) }
 
   /**
    * Every assignment of these terms' free variables, or nothing where there is no finite every.
@@ -448,45 +554,82 @@ final class Refutation private (val evaluate: Evaluate) {
    * entailment is put to the test only where its premises hold, and a point where one fails says
    * nothing about the conclusion. One count for both was what made `{x * x < 0}` survive a hundred
    * points at which no premise held.
+   *
+   * **Two scales and, for a counterexample, a quota rather than a count**, since 2026-12-11. The
+   * near points come first and the first `points` of them are the points every search here has
+   * always walked, ties included, so a witness found before that day is found at the same point. A
+   * counterexample search then keeps drawing near points until the premises have held at `points`
+   * of them or [[Refutation.Draws]] times as many were offered, and then walks `Scale.Wide` under
+   * the same rule with a third of the quota. `satisfying` walks the same two scales without the
+   * quota, `points` near and a third as many wide, because there every point answers.
    */
   private def search(
     premises: Vector[Term],
     sampled: Vector[Term],
     points: Int,
     holds: Map[String, Value] => Option[Boolean],
-    tied: Boolean = false
+    confirmed: Map[String, Value] => Boolean,
+    refuting: Boolean = false
   ): Refutation.Walk = {
     // Over `sampled` and not over `premises`: a variable the conclusion alone mentions, which is
     // every variable a universal conclusion was opened into, would otherwise have no value and
     // every point would come back unanswered.
-    val sampledGrid = Refutation.grid(evaluate, sampled, points)
-    val grid = if (tied) Refutation.tied(sampled, sampledGrid) else sampledGrid
+    val first = Refutation.grid(evaluate, sampled, points)
+    val near = (if (refuting) Refutation.tied(sampled, first) else first).iterator
+    val wide = Refutation.sequence(evaluate, sampled, 1, Refutation.Scale.Wide)
+    val share = points / Refutation.WideShare
 
     // The counts travel with the search rather than beside it: `Found` reports how many points
     // had answered when the witness turned up, so a count kept outside a lazy walk would be
-    // reporting the state of an iterator instead of the state of the search.
+    // reporting the state of an iterator instead of the state of the search. `offered` and `held`
+    // are this phase's own counts, which are what its cap and its quota are about; `walked` carries
+    // the totals across phases.
     @annotation.tailrec
     def walk(
-      remaining: List[Map[String, Value]],
-      held: Int,
-      unheld: Int
+      remaining: Iterator[Map[String, Value]],
+      quota: Int,
+      cap: Int,
+      walked: Refutation.Walk,
+      offered: Int = 0,
+      held: Int = 0
     ): Refutation.Walk =
-      remaining match {
-        case Nil => Refutation.Walk(grid.length, held, unheld, None)
-        case assignment :: tail =>
-          evaluate.all(premises, assignment) match {
-            case None => walk(tail, held, unheld)
-            case Some(false) => walk(tail, held, unheld + 1)
-            case Some(true) =>
-              holds(assignment) match {
-                case None => walk(tail, held, unheld)
-                case Some(false) => walk(tail, held + 1, unheld)
-                case Some(true) => Refutation.Walk(grid.length, held + 1, unheld, Some(assignment))
-              }
-          }
+      if (walked.found.isDefined || held >= quota || offered >= cap || !remaining.hasNext) walked
+      else {
+        val assignment = remaining.next()
+        val counted = walked.copy(offered = walked.offered + 1)
+        evaluate.all(premises, assignment) match {
+          case None => walk(remaining, quota, cap, counted, offered + 1, held)
+          case Some(false) =>
+            walk(remaining, quota, cap, counted.copy(unheld = walked.unheld + 1), offered + 1, held)
+          case Some(true) =>
+            holds(assignment) match {
+              case None => walk(remaining, quota, cap, counted, offered + 1, held)
+              case Some(false) =>
+                walk(remaining, quota, cap, counted.copy(held = walked.held + 1), offered + 1, held + 1)
+              // A point whose answer changes when the reals are compared without the tolerance is
+              // one the tolerance answered, and it is skipped as a point the model had nothing to
+              // say about: `Evaluate.unbanded` has the measurement.
+              case Some(true) if !confirmed(assignment) => walk(remaining, quota, cap, counted, offered + 1, held)
+              case Some(true) => counted.copy(held = walked.held + 1, found = Some(assignment))
+            }
+        }
       }
 
-    walk(grid.toList, 0, 0)
+    // Drawing on is for premises that answered and were false, which more points can get past. A
+    // set the model could not evaluate at any of the first points is not one the next points will
+    // evaluate, since they are drawn from the same sequence over the same terms, so it stops where
+    // it always did and says `NeverAsked`.
+    def answered(walked: Refutation.Walk): Boolean = walked.held + walked.unheld > 0
+
+    val empty = Refutation.Walk(0, 0, 0, None)
+    if (refuting) {
+      val first = walk(near, points, points, empty)
+      val close =
+        if (!answered(first)) first
+        else
+          walk(Refutation.beyond(evaluate, sampled, points), points, points * Refutation.Draws, first, points, first.held)
+      walk(wide, share, share * (if (answered(close)) Refutation.Draws else 1), close)
+    } else walk(wide, Int.MaxValue, share, walk(near, Int.MaxValue, points, empty))
   }
 
   /**
@@ -511,6 +654,44 @@ object Refutation {
    * on how many variables there are, and nothing can pick it for the caller.
    */
   val Points: Int = 100
+
+  /**
+   * How many points a search for a counterexample may be offered for each one it is asked to test.
+   *
+   * **The budget of a counterexample search is points at which the claim was put to the test**, and
+   * a point where a premise is false is not one: it says nothing about the conclusion, which is why
+   * [[Survived]] has counted only the others since 2026-11-12. Until 2026-12-11 the walk still
+   * stopped after a fixed number of points **offered**, so a claim whose premises hold rarely was
+   * tested at almost none of them. Measured that day on a corpus of 67 false mutations of the
+   * library's lemmas: at the default hundred, **none** was found, and the premises had held at two
+   * to nineteen points in most of them and at none in thirty-one, whose premises contain an equation
+   * between naturals. Offered two thousand points, 55 of them were found, every witness within the
+   * first 84 points that held and half of them at the first.
+   *
+   * So the walk keeps drawing from the same sequence until the premises have held at [[Points]]
+   * points or it has been offered this many times as many, whichever comes first. Twenty because it
+   * is the two thousand of that measurement, and because a claim whose premises hold at fewer than
+   * one point in twenty is one this sampler has little to say about anyway. A claim whose premises
+   * always hold costs what it did, a claim whose premises never hold costs twenty times more and
+   * still says so, as [[PremisesNeverHeld]], and a claim the model cannot evaluate at any of the
+   * first points stops there, as [[NeverAsked]], because the points after them are drawn the same
+   * way over the same terms and would not answer either.
+   *
+   * `satisfying` does not use it: there every point is an answer, a point where a premise fails
+   * included, so its budget was already the points it was offered. `docs/adr/0090` is the decision,
+   * with the wide scale, the band and the naturals' system that came with it.
+   */
+  val Draws: Int = 20
+
+  /**
+   * One point in this many is drawn at `Scale.Wide`, beside the near points rather than instead of
+   * them.
+   *
+   * Beside, because the near box is where most false claims fail and every count already pinned
+   * against it reads the same near points it read before. A third, so that a claim in one variable
+   * false past seven meets about a dozen wide points that clear it.
+   */
+  val WideShare: Int = 3
 
   /**
    * How many finite assignments the partition will enumerate before handing the question back.
@@ -542,7 +723,14 @@ object Refutation {
     def asked: Int
   }
 
-  /** The assignment, and how many points answered up to and including it. */
+  /**
+   * The assignment, and how many points answered up to and including it.
+   *
+   * Since 2026-12-11 the assignment is also one under `Evaluate.unbanded`, the same model comparing
+   * reals with no tolerance, so a point is reported only where its answer does not rest on the
+   * tolerance. It is still a sample over the reals and not a verdict; `Evaluate.exact` is what
+   * says when it is one.
+   */
   final case class Found(witness: Map[String, Model.Value], asked: Int) extends Outcome
 
   /**
@@ -713,18 +901,54 @@ object Refutation {
     // claim happens to be false and the witness was not a witness to it. An omitted variable has no
     // value, so the point has no value and the answer is `NeverAsked`, which is what "this search
     // cannot ask about that" has always meant here.
-    (1 to points).toVector.map { step =>
-      variables.indices.flatMap { position =>
-        val variable = variables(position)
-        val value = finite(position) match {
-          case Some(inhabitants) =>
-            Some(inhabitants(((step - 1) / strides(position)) % inhabitants.length))
-          case None => sampled(variable.ty, position, step)
-        }
-        value.map(variable.name -> _)
-      }.toMap
-    }
+    (1 to points).toVector.map(step => point(evaluate, variables, finite, strides, step, Scale.Near))
   }
+
+  /**
+   * The same assignments as [[grid]], without end, from the `from`-th on and at the given scale.
+   *
+   * [[grid]] is the first `points` of this at [[Scale.Near]], and the two are one sequence on
+   * purpose: a search that walks past its first hundred points meets the hundred-and-first point the
+   * sequence has, not a second sequence started over, so every point a shorter search saw is a
+   * point a longer one sees in the same place.
+   */
+  private def sequence(
+    evaluate: Evaluate,
+    terms: Vector[Term],
+    from: Int,
+    scale: Scale
+  ): Iterator[Map[String, Model.Value]] = {
+    val variables = terms.flatMap(term => Term.freeVariables(term)).distinct.sortBy(_.name)
+    val finite = variables.map(variable => evaluate.inhabitants(variable.ty))
+    val running = finite.scanLeft(1) {
+      case (stride, Some(inhabitants)) => stride * inhabitants.length
+      case (stride, None) => stride
+    }
+    val strides = finite.zip(running).map {
+      case (Some(_), stride) => stride
+      case (None, _) => 0
+    }
+    Iterator.from(from).map(step => point(evaluate, variables, finite, strides, step, scale))
+  }
+
+  /** The `step`-th assignment: the finite variables enumerated, the rest sampled at `scale`. */
+  private def point(
+    evaluate: Evaluate,
+    variables: Vector[FVar],
+    finite: Vector[Option[Vector[Model.Value]]],
+    strides: Vector[Int],
+    step: Int,
+    scale: Scale
+  ): Map[String, Model.Value] =
+    variables.indices.flatMap { position =>
+      val variable = variables(position)
+      val value = finite(position) match {
+        case Some(inhabitants) =>
+          Some(inhabitants(((step - 1) / strides(position)) % inhabitants.length))
+        case None => sampled(variable.ty, position, step, scale)
+      }
+      value.map(variable.name -> _)
+    }.toMap
 
   /**
    * The value the `step`-th sample gives a variable of this type, where there is one to give.
@@ -743,15 +967,21 @@ object Refutation {
    * are sampleable by the same trick and are not sampled, because nothing has asked: the refusal is
    * one line away from being an answer and building it now would be building it blind.
    */
-  private def sampled(ty: Type, position: Int, step: Int): Option[Model.Value] =
-    if (ty == naturalType) Some(Model.Whole(whole(position, step)))
-    else if (ty == Real.realType) Model.Quantity.of(Discovery.coordinate(position, step))
+  private def sampled(ty: Type, position: Int, step: Int, scale: Scale): Option[Model.Value] =
+    if (ty == naturalType) Some(Model.Whole(scale match {
+      case Scale.Near => whole(position, step)
+      case Scale.Wide => wideWhole(position, step)
+    }))
+    else if (ty == Real.realType) Model.Quantity.of(scale match {
+      case Scale.Near => Discovery.coordinate(position, step)
+      case Scale.Wide => wide(position, step)
+    })
     else if (ty == Type.Bool) Some(Model.Truth(Discovery.coordinate(position, step) > 0))
     else
       Type.destFun(ty) match {
         case Some((domain, codomain)) if domain == naturalType =>
           Some(Model.Mapping(domain, {
-            case Model.Whole(index) => sampled(codomain, position, step + Stride * within(index))
+            case Model.Whole(index) => sampled(codomain, position, step + Stride * within(index), scale)
             case _ => None
           }))
         case _ => None
@@ -766,8 +996,8 @@ object Refutation {
    * mutations to this search at volume. The repair is to spend part of the budget on the places
    * such claims fail: every real variable takes `0`, `1` or `-1` and every natural `0`, `1` or `2`,
    * enumerated mixed-radix, so a claim in three variables meets all twenty-seven combinations,
-   * every tie and every zero among them. The count of points does not change, which is what every
-   * reader of `asked` and `offered` already assumes.
+   * every tie and every zero among them. The ties replace near points rather than adding to them, so
+   * the first `points` a search walks are still `points`.
    *
    * **The naturals are in it because they do not tie by themselves**, which is what the first
    * version of this said and is false past two variables: drawn from twelve values, three of them
@@ -779,7 +1009,44 @@ object Refutation {
    * an equality into a lucky answer, and `RefutationSpec` holds that refusal.
    */
   def tied(terms: Vector[Term], grid: Vector[Map[String, Model.Value]]): Vector[Map[String, Model.Value]] = {
-    val tying = terms
+    val tying = ties(terms)
+    val count = combinations(tying).min(grid.length / 3L).toInt
+
+    if (tying.isEmpty || count == 0) grid
+    else
+      grid.zipWithIndex.map { case (point, index) =>
+        val step = index - (grid.length - count)
+        if (step < 0) point else point ++ tie(tying, step)
+      }
+  }
+
+  /**
+   * The near points past the first `points`, carrying on the enumeration of ties where [[tied]]
+   * stopped it.
+   *
+   * [[tied]] spends a third of the first points on ties, so a claim in three variables meets all
+   * twenty-seven combinations and a claim in five meets 33 of its 243. A search that walks on
+   * meets the rest here, each overlaid on the next near point as [[tied]] overlays them, and then
+   * plain near points. Measured on 2026-12-11: `NUM_POW n m + k = n * i + j /\ k < n /\ j < n ==>
+   * m = i /\ k = j` is false at `n = i = 1` and every other variable nought, a combination of
+   * ties, and it was the one mutation of its family that the longer walk alone did not find.
+   */
+  private def beyond(
+    evaluate: Evaluate,
+    terms: Vector[Term],
+    points: Int
+  ): Iterator[Map[String, Model.Value]] = {
+    val tying = ties(terms)
+    val done = combinations(tying).min(points / 3L)
+    sequence(evaluate, terms, points + 1, Scale.Near).zipWithIndex.map { case (point, index) =>
+      val step = done + index
+      if (tying.nonEmpty && step < combinations(tying)) point ++ tie(tying, step) else point
+    }
+  }
+
+  /** The variables that take ties, each with the values it takes. */
+  private def ties(terms: Vector[Term]): Vector[(String, Vector[Model.Value])] =
+    terms
       .flatMap(term => Term.freeVariables(term))
       .distinct
       .sortBy(_.name)
@@ -788,20 +1055,16 @@ object Refutation {
         else if (variable.ty == naturalType) Some(variable.name -> WholeTies)
         else None
       }
-    val combinations = tying.foldLeft(1L)((product, _) => (product * Radix).min(Int.MaxValue))
-    val count = combinations.min(grid.length / 3L).toInt
 
-    if (tying.isEmpty || count == 0) grid
-    else
-      grid.zipWithIndex.map { case (point, index) =>
-        val step = index - (grid.length - count)
-        if (step < 0) point
-        else
-          point ++ tying.zipWithIndex.map { case ((name, values), position) =>
-            name -> values((step / math.pow(Radix.toDouble, position.toDouble).toLong % Radix).toInt)
-          }
-      }
-  }
+  /** How many combinations of ties there are, capped where an `Int` stops. */
+  private def combinations(tying: Vector[(String, Vector[Model.Value])]): Long =
+    tying.foldLeft(1L)((product, _) => (product * Radix).min(Int.MaxValue))
+
+  /** The `step`-th combination of ties, mixed-radix with the first variable turning fastest. */
+  private def tie(tying: Vector[(String, Vector[Model.Value])], step: Long): Map[String, Model.Value] =
+    tying.zipWithIndex.map { case ((name, values), position) =>
+      name -> values((step / math.pow(Radix.toDouble, position.toDouble).toLong % Radix).toInt)
+    }.toMap
 
   /** How many values a variable takes in [[tied]]. */
   private val Radix: Int = 3
@@ -835,6 +1098,44 @@ object Refutation {
     BigInt((spread * Span).toInt.max(0).min(Span - 1))
   }
 
+  /**
+   * Where a search draws its numbers: the box every search began with, or three decades past it.
+   *
+   * [[Scale.Near]] is `[-3, 3]` for a real and `0..11` for a natural, and it is where most false
+   * claims fail, at nought, one, a tie or a sign. It is also a box, and a claim false only outside
+   * it survives any number of points drawn inside: `cos (min x (2 * pi)) = cos x` holds at every
+   * real up to `2 * pi` and fails at seven. Measured on 2026-12-11 over a corpus of 67 false
+   * mutations of the library's lemmas, six were of that kind, false at seven, ten or a hundred and
+   * nowhere in the box, and no count of near points found them.
+   *
+   * [[Scale.Wide]] keeps the same quasi-random sequence and reads each coordinate as a decimal
+   * exponent: a coordinate `v` in `[-3, 3]` becomes `sign(v) * 10^|v|` for a real, so magnitudes
+   * from one to a thousand are equally likely per decade, and `floor(10^|v|)` for a natural. A
+   * thousand because that is where the classification that found the six stopped looking, and
+   * every one of them fails well inside it.
+   *
+   * **A point found far out is no more of a verdict than one found near.** Over the reals the model
+   * computes in `Double` and compares within a tolerance relative to the larger magnitude, so a
+   * witness at a thousand is evidence exactly as a witness at two is, and `Evaluate.exact` is still
+   * the only thing that promotes a point to a refutation. The naturals are computed on `BigInt`, so
+   * there a wide witness is as exact as a near one; a claim mixing them, `Power x n` with a real
+   * base, is not exact and is not promoted, which is what keeps a power underflowing to zero at
+   * `n = 1000` from being reported as a counterexample.
+   */
+  private enum Scale {
+    case Near, Wide
+  }
+
+  /** The real the `step`-th wide sample gives the `position`-th variable. */
+  private def wide(position: Int, step: Int): Double = {
+    val coordinate = Discovery.coordinate(position, step)
+    math.signum(coordinate) * math.pow(10.0, math.abs(coordinate))
+  }
+
+  /** The natural the `step`-th wide sample gives the `position`-th variable, from one to a thousand. */
+  private def wideWhole(position: Int, step: Int): BigInt =
+    BigInt(math.pow(10.0, math.abs(Discovery.coordinate(position, step))).toLong)
+
   /** How many different naturals [[whole]] draws from. */
   private val Span: Int = 12
 
@@ -842,5 +1143,5 @@ object Refutation {
   private val High: Double = 3.0
 
   /** The type the naturals are sampled at, which is a type of `theories` and not of this module. */
-  private val naturalType: Type = TyApp(Natural.TypeName, Nil)
+  private[tactics] val naturalType: Type = TyApp(Natural.TypeName, Nil)
 }

@@ -1200,7 +1200,7 @@ The outcomes, and telling them apart is the whole point of the file:
 | `Solved` | a point where every premise holds, found by solving. Exact, and the values are rationals, with the inhabitants of any sized type beside them |
 | `Contradictory` | there is no such point at all: the premises cannot all hold. A decision, not a count of failures |
 | `NoCounterexample` | nothing satisfies the premises together with the denied conclusion, so the entailment holds over this fragment |
-| `Found` | a point, found by sampling. It answers, and it is a fact about one model |
+| `Found` | a point, found by sampling. It answers, it is a fact about one model, and since 2026-12-11 it is still a point when that model compares reals with no tolerance |
 | `Survived` | no point where the premises held was the one wanted, with the count of those points, because no witness at four points and no witness at four hundred are different findings |
 | `NeverAsked` | no point could be evaluated at all, which is what happens to a universally quantified premise over the reals: there is no finite domain to enumerate and one sample point would prove nothing |
 | `PremisesNeverHeld` | points answered, and some premise was false at every one, so the claim was put to none of them. Not a decision that the premises cannot hold: premises true only on a thin set, `x * x < 1 / 1000000000`, are missed by the sampler as reliably as premises true nowhere. `docs/adr/0077` |
@@ -1235,6 +1235,19 @@ Refutation(Evaluate.over(chain.reals, Model.Numbers))
   .counterexample(Vector.empty, claim)   // !x:num y:num. real_of_num (x + y) = real_of_num x * real_of_num y
 // Found(x = 4, y = 8)
 ```
+
+**How far a search looks, since 2026-12-11, `docs/adr/0090`.** The count a caller passes is the
+number of points at which the premises held, not the number offered: a claim is tested only where
+its premises hold, so a search whose premises held at three of a hundred points had tested the
+claim three times. It draws on from the same sequence until they have held at the count, or until
+it has been offered twenty times the count, and only if some point answered at all. Beside the
+near points, reals in `[-3, 3]` and naturals up to eleven, a third as many again are drawn at a
+wide scale, magnitudes from one to a thousand, because `cos (min x (2 * pi)) = cos x` is false only
+past `2 * pi`. And a linear comparison or equation between naturals is a constraint of the system rather
+than a premise to sample, so `n < m /\ m < n` is `Contradictory` and a false linear entailment over
+the naturals is `Solved`, its point whole. Over a corpus of 67 false claims made from the library by
+one substitution, none was refuted before and 61 are; `RefutationCorpusSpec` holds them and the six
+that are not, which are claims about two functions.
 
 **There is no carrier for `num`, and that is the decision rather than an omission.** A finite
 carrier would make a universal over the naturals enumerable and would make the model lie: with a

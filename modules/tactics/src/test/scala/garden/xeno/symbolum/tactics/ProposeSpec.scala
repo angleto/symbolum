@@ -2142,7 +2142,8 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // variable of type `num` as a natural number and one of type `num -> real` as a function.
     //
     // The proposals that name one of those constants are `aboutNumbers` below, and the ones among
-    // them refuted at a point a reader can check are `after`, where `before` says none was. Both
+    // them refuted at a point a reader can check are `after`, and `before` is how many of them the
+    // reals' model reaches, which was none until the linear system read the naturals. Both
     // counts were written here as digits once and were left behind twice while the assertions at
     // the end of the test were updated, so this names the assertions instead.
     val chain = garden.xeno.symbolum.theories.Chain.standard
@@ -2179,10 +2180,18 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // CI job was being cancelled at its sixty-minute limit.
     val aboutNumbers = findings.filter(finding => mentions(finding.proposal.claim, named))
 
+    // A point found by sampling or a point found by solving, since 2026-12-11: a linear comparison
+    // between naturals has been a constraint of the system since then, and fifteen of the proposals
+    // this counted as `Found` came back `Solved`, with an exact point, the same fifteen claims, which
+    // a probe over both commits compared one by one. Counting `Found` alone would have read as
+    // fifteen points lost.
     def witnesses(model: Model): Int = {
       val search = Refutation(Evaluate.over(chain.reals, model))
       aboutNumbers.count(finding =>
-        search.counterexample(Vector.empty, finding.proposal.claim).isInstanceOf[Refutation.Found])
+        search.counterexample(Vector.empty, finding.proposal.claim) match {
+          case _: Refutation.Found | _: Refutation.Solved => true
+          case _ => false
+        })
     }
 
     val before = witnesses(Model.Reals)
@@ -2517,7 +2526,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // run: all twenty-eight new proposals, twenty weakenings and eight substitutions, keep `SUC`
     // or `Sum` over `num`. Plus twenty-eight.
     aboutNumbers.size shouldBe 429
-    before shouldBe 0
+    // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
+    // without asking the model anything, so thirteen weakened comparisons are solved under
+    // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
+    // closed term whose value the system asks of the model and `Model.Reals` does not have.
+    before shouldBe 13
     // 32 with the two above, and this is the place the pair SPLITS from `decidedFalse`, which
     // moved by one. `after` is the SAMPLER over `Model.Numbers`, not the procedures: both
     // weakenings are false and both are written in constants that model computes, `NUM_LT` for
@@ -2640,6 +2653,8 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // thirty-seven more proposals about the naturals are refuted at a point. Plus thirty-seven.
     // 107 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
     // read off the run: one proposal about the naturals refuted at a tie. Plus one.
+    // Unchanged on 2026-12-11, when fifteen of the 107 moved from a point found by sampling to a
+    // point found by solving; `witnesses` above counts both.
     after shouldBe 107
   }
 
