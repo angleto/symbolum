@@ -1,8 +1,8 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
-import garden.xeno.symbolum.logic.{Conv, Logic}
-import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural, Order, Peano, Rational, Real, Region}
+import garden.xeno.symbolum.logic.{Conv, Logic, Rewrite}
+import garden.xeno.symbolum.theories.{Chain, Linarith, LinearFact, LinearForm, Natural, Order, Peano, Rational, Real, Region}
 
 /**
  * Searching a model for the assignment that shows an entailment false, or a hypothesis set
@@ -51,6 +51,14 @@ import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural,
  * read as its two cases, each linear, so a premise carrying one is two systems rather than a
  * sampled question.
  *
+ * **A claim about functions of the naturals is solved at fixed indices since 2026-12-12**, after the
+ * sampler and only where it found nothing. A sampled function draws each value on its own, so a
+ * claim false at the zero function, or where two values of a function tie, survives every point;
+ * `Tabulation` fixes the naturals at their ties, unfolds the chain's recurrences for the sum and
+ * the product, reads each `f k` as a real unknown, fixes one factor of each product, and hands the
+ * rest to the system below. A point found that way is reported as [[Refutation.Found]] and only
+ * once the claim as written holds against it, `docs/adr/0091`.
+ *
  * What is still sampled is the half that cannot be either: a product of two unknowns, a premise at a
  * type the model has not sized, an operation on the naturals that is not linear in cases, and more
  * truncations than [[Refutation.Branches]] allows.
@@ -85,7 +93,7 @@ import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural,
  * [[Refutation.Survived]], and reading one as the other is the mistake this distinction exists to
  * prevent.
  */
-final class Refutation private (val evaluate: Evaluate) {
+final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewrite.Rule]) {
 
   /** The same model with no tolerance, which every point this reports has to satisfy as well. */
   private lazy val unbanded: Evaluate = evaluate.unbanded
@@ -127,14 +135,63 @@ final class Refutation private (val evaluate: Evaluate) {
             // answered, and `{x * x < 0}` with the conclusion `x = 7` came back `Survived(100)`
             // with the claim tested at none of them; the linear case had been caught a day
             // earlier by `impossible`, and this is the case no solver reaches.
-            walked.found match {
-              case Some(assignment) => Refutation.Found(assignment, walked.held)
+            walked.found.map(_ -> walked.held).orElse(tabulated(premises, opened, points, walked.held)) match {
+              case Some((assignment, asked)) => Refutation.Found(assignment, asked)
               case None if walked.held > 0 => Refutation.Survived(walked.held)
               case None if walked.unheld > 0 => Refutation.PremisesNeverHeld(walked.unheld)
               case None => Refutation.NeverAsked(walked.offered)
             }
         }
       )
+  }
+
+  /**
+   * A counterexample over functions of the naturals, solved for at fixed indices where sampling
+   * found none, and the count of points the walk had tested before it.
+   *
+   * Asked only after the walk, so that it adds a witness and takes nothing away: every claim the
+   * sampler answered is answered as it was, and a claim with no function variable never reaches
+   * [[Tabulation]] at all. Each point read back is put to the claim **as written**, premises true
+   * and conclusion false under the model and under the same model without its tolerance, which is
+   * the test the walk applies to a sampled point; so the reduction is a way of proposing a point
+   * and never the reason one is reported. The count is the walk's tested points and this one.
+   */
+  private def tabulated(
+    premises: Vector[Term],
+    opened: Term,
+    points: Int,
+    tested: Int
+  ): Option[(Map[String, Model.Value], Int)] = {
+    // A claim handed over whole carries its hypotheses inside the conclusion, `h ==> c`, and that
+    // is not one relation `denied` can deny. It fails exactly where `h` holds and `c` does not, so
+    // the antecedents join the premises, a conjunction as its halves, and `c` is what is denied.
+    val logic = evaluate.reals.logic
+    def conjuncts(term: Term): Vector[Term] =
+      logic.destConj(term).fold(Vector(term)) { case (left, right) => conjuncts(left) ++ conjuncts(right) }
+    @annotation.tailrec
+    def peeled(term: Term, antecedents: Vector[Term]): (Vector[Term], Term) =
+      logic.destImp(term) match {
+        case Some((antecedent, consequent)) => peeled(consequent, antecedents ++ conjuncts(antecedent))
+        case None => (antecedents, term)
+      }
+    val (antecedents, consequent) = peeled(opened, Vector.empty)
+
+    denied(consequent).flatMap { negation =>
+      new Tabulation(evaluate.reals, evaluate, unfoldings)
+        .systems(premises ++ antecedents, negation, points)
+        .flatMap(reading =>
+          solved(reading.premises, refuting = true).collect { case Refutation.Solved(witness, _) =>
+            reading.back(witness)
+          }
+        )
+        .find(assignment =>
+          evaluate.all(premises, assignment).contains(true) &&
+            evaluate.proposition(opened, assignment).contains(false) &&
+            unbanded.all(premises, assignment).contains(true) &&
+            unbanded.proposition(opened, assignment).contains(false)
+        )
+        .map(_ -> (tested + 1))
+    }
   }
 
   /**
@@ -929,9 +986,20 @@ object Refutation {
   }
 
   /** Over the standard theory of the reals under its intended model. */
-  lazy val standard: Refutation = new Refutation(Evaluate.standard)
+  lazy val standard: Refutation = new Refutation(Evaluate.standard, Vector.empty)
 
-  def apply(evaluate: Evaluate): Refutation = new Refutation(evaluate)
+  /**
+   * Over a model and no recurrence: a function of the naturals is still tabulated where the claim
+   * applies it directly, and a sum over one is left as the sampler left it.
+   */
+  def apply(evaluate: Evaluate): Refutation = new Refutation(evaluate, Vector.empty)
+
+  /**
+   * Over the chain's reals with the naturals computed, and with the chain's recurrences for the sum
+   * and the product, which is what lets a claim about `Sum f n` be solved at a fixed `n`.
+   */
+  def over(chain: Chain): Refutation =
+    new Refutation(Evaluate.over(chain.reals, Model.Numbers), Tabulation.unfoldings(chain))
 
   /**
    * Assignments over the free variables of the terms, one per point.

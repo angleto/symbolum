@@ -902,6 +902,13 @@ class RewriteSpec extends AnyFlatSpec with Matchers {
         "back is compared with the one asked for before it is used. Every rule unfolds a constant at " +
         "a successor or replaces a closed term by a smaller one, so the walk terminates, and a walk " +
         "cut short leaves the two sides apart and is refused rather than read"),
+    "Tabulation.scala" ->
+      ("one call to `Rewrite.rewriteReporting`, in `unfold`, with the chain's four recurrences of the " +
+        "sum and the product at zero and at a successor, over a claim whose naturals were fixed to a " +
+        "written `SUC (SUC ... 0)`, so every rule unfolds a constant at a successor and the walk " +
+        "terminates. Only `Stop.Settled` is read: any other stop yields nothing and the frame is " +
+        "skipped. And nothing it yields is a theorem or a verdict, only a system proposing a point, " +
+        "which `Refutation` reports only once the claim as written is false at it under the model"),
     "Integral.scala" ->
       ("two calls to `Rewrite.rewrite`, both with `FST_PAIR` and `SND_PAIR` and nothing else, both in " +
         "the induction principle over a fine sum, and neither is read as a normal form. One reads the " +

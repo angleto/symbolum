@@ -448,7 +448,7 @@ object Cost {
     } yield new Cost(
       prove,
       field,
-      Abduce(linarith, Refutation(Evaluate.over(chain.reals, Model.Numbers))),
+      Abduce(linarith, Refutation.over(chain)),
       Quantified(linarith),
       Some(Reach.library(chain))
     )

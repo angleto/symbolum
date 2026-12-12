@@ -29,11 +29,12 @@ import garden.xeno.symbolum.theories.{Chain, Library}
  * four Taylor bounds with a capped power past `5.06` at the nearest. What changed is in
  * `Refutation.Draws` and in the wide scale, and the measurement is recorded there.
  *
- * The ones still not refuted are named in [[NotReached]], and all six quantify over two functions
- * `num -> real`: their witnesses sit on sets no sampled function lands on, the zero function or a
- * function that drops by a factor of a thousand in one step, and reaching them needs a solver over
- * the applications rather than more points. When the search learns it, this goes red and the entries
- * move.
+ * **Every one of them is refuted, since 2026-12-12**, and the assertion is that none is left. Until
+ * that day six were not, and all six quantify over two functions `num -> real`: their witnesses sit
+ * on sets no sampled function lands on, the zero function or a function that drops by a factor of a
+ * thousand in one step. What reaches them is a solver over the applications rather than more
+ * points, `Tabulation`, and `docs/adr/0091` is the decision; `tools/verify/perturb-function-refutation.sh`
+ * takes its parts back one at a time and names which of the six each one loses.
  *
  * One claim the classification called false is **true**, and is kept apart as a guard rather than
  * dropped: `0 < x ==> 1 - x * x / 2 < cos x` holds at every positive `x`, since the difference
@@ -48,7 +49,7 @@ import garden.xeno.symbolum.theories.{Chain, Library}
 class RefutationCorpusSpec extends AnyFlatSpec with Matchers {
 
   private lazy val chain = Chain.standard
-  private lazy val refutation = Refutation(Evaluate.over(chain.reals, Model.Numbers))
+  private lazy val refutation = Refutation.over(chain)
 
   /** (lemma mutated, the substitution and its site, the claim). */
   private val Corpus: Vector[(String, String, String)] = Vector(
@@ -120,16 +121,6 @@ class RefutationCorpusSpec extends AnyFlatSpec with Matchers {
     ("RECALL_PERSIST", "real_mul->real_add@all", "!f:num -> real. !g:num -> real. !n:num. 0 <= f (SUC (SUC n)) ==> f (SUC (SUC n)) <= f (SUC n) ==> 0 < g n ==> g (SUC n) <= g n + 1 ==> f (SUC n) + g n <= Sum f (SUC n) ==> f (SUC (SUC n)) + g (SUC n) <= Sum f (SUC (SUC n))"),
     ("RECALL_PERSIST", "real_mul->real_add@0", "!f:num -> real. !g:num -> real. !n:num. 0 <= f (SUC (SUC n)) ==> f (SUC (SUC n)) <= f (SUC n) ==> 0 < g n ==> g (SUC n) <= g n + 1 ==> f (SUC n) + g n <= Sum f (SUC n) ==> f (SUC (SUC n)) * g (SUC n) <= Sum f (SUC (SUC n))")  )
 
-  /** The entries the default search does not refute, by (lemma, substitution); the class comment says why. */
-  private val NotReached: Set[(String, String)] = Set(
-    ("RECALL_PERSIST", "real_le->real_lt@4"),
-    ("RECALL_PERSIST", "real_mul->div@all"),
-    ("RECALL_PERSIST", "real_mul->div@1"),
-    ("RECALL_PERSIST", "real_mul->max@all"),
-    ("RECALL_PERSIST", "real_mul->real_add@all"),
-    ("RECALL_PERSIST", "real_mul->real_add@0")
-  )
-
   /** The claim as the screen poses it: quantifiers opened, antecedents split into premises. */
   private def posed(claim: String): (Vector[Term], Term) = {
     val logic = chain.logic
@@ -156,15 +147,14 @@ class RefutationCorpusSpec extends AnyFlatSpec with Matchers {
     Corpus.map(_._1).distinct.filterNot(held) shouldBe empty
   }
 
-  "The false mutations" should "be refuted at the default count, every one but those named not reached" in {
+  "The false mutations" should "be refuted at the default count, every one of them" in {
     val outcomes = Corpus.map { case (lemma, mutation, claim) =>
       val (premises, conclusion) = posed(claim)
       ((lemma, mutation), refutation.counterexample(premises, conclusion))
     }
 
-    // Both directions, so that a claim the search learns to refute goes red here rather than
-    // staying in a list it no longer earns.
-    outcomes.collect { case (key, outcome) if !refuted(outcome) => key }.toSet shouldBe NotReached
+    // Named rather than counted, so that a claim the search stops reaching is read off the failure.
+    outcomes.collect { case (key, outcome) if !refuted(outcome) => key -> outcome } shouldBe empty
     info(s"${outcomes.count(entry => refuted(entry._2))} of ${outcomes.size} refuted")
   }
 
