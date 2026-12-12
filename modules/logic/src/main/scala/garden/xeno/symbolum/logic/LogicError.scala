@@ -232,6 +232,18 @@ final case class SkeletonFailsAt(goal: Term, assignment: Vector[(Term, Boolean)]
       assignment.map { case (atom, value) => s"${show(atom)} := $value" }.mkString(", ") +
       ": the atoms are uninterpreted, so this is about the skeleton and not about the goal"
 
+  /**
+   * The atoms that are not bare propositions, in the order the assignment gives them.
+   *
+   * Empty exactly when the skeleton **is** the goal: every atom a propositional variable or
+   * constant, so the assignment is a countermodel to the claim itself. Anything else, `0 < n` or
+   * `x = x`, has a meaning the skeleton does not read, and the assignment may give it a value no
+   * reading of it has: `x = x := false` is a row this procedure produces. A caller deciding what
+   * to say about the refusal reads this rather than re-deriving the criterion, which is
+   * [[Propositional.bare]] and the one `Minimal` addresses by.
+   */
+  def interpreted: Vector[Term] = assignment.map(_._1).filterNot(Propositional.bare)
+
   def standing: LogicError.Standing = LogicError.Standing.Unread
 }
 

@@ -117,11 +117,7 @@ final class Minimal private (val logic: Logic) {
         logic.destNot(term) match {
           case Some(inner) => propositional(inner)
           case None =>
-            term match {
-              case _: FVar => Term.typeOf(term) == Type.Bool
-              case Const(_, ty) => ty == Type.Bool
-              case _ => false
-            }
+            Propositional.bare(term)
         }
     }
 
