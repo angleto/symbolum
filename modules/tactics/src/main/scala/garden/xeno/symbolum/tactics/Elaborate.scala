@@ -1609,7 +1609,7 @@ object Elaborate {
       .fold(error => throw new IllegalStateException(s"the tactic surface does not build: ${error.message}"), identity)
     val arithmetic = NaturalLinear.of(chain)
       .fold(error => throw new IllegalStateException(s"linear arithmetic over the naturals does not build: ${error.message}"), identity)
-    new Elaborate(chain, prove, Library.of(chain), arithmetic, Refutation(Evaluate.over(chain.reals, Model.Numbers)), Reach.library(chain))
+    new Elaborate(chain, prove, Library.of(chain), arithmetic, Refutation.over(chain), Reach.library(chain))
   }
 
   private val Numbers: Type = TyApp(Natural.TypeName, Nil)

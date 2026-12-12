@@ -166,6 +166,13 @@ class GuideBlocksSpec extends AnyFlatSpec with Matchers {
         "val claim = chain.widest.proposition(\n" +
         "  \"!x:num y:num. real_of_num (x + y) = real_of_num x * real_of_num y\").toOption.get\n"),
 
+    // The same over functions of the naturals, where `chain` and `claim` are the prose's again.
+    "Refutation.over(chain)" -> Runs(
+      Prover +
+        "val chain = Chain.standard\n" +
+        "val claim = chain.widest.proposition(\n" +
+        "  \"!f:num -> real. !n:num. f n <= f (SUC n) ==> f n < f (SUC n)\").toOption.get\n"),
+
     // What would have to be assumed.
     "Abduce.standard.missing(\"!x:real y:real. 0 < x ==> 0 < x * y\")" -> Runs(Tactics),
     "Abduce.standard.missing(\"!x:real y:real. 0 < x /\\\\ x * y = 1 ==> 2 < x\")" -> Runs(Tactics),

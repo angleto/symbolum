@@ -50,7 +50,7 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
   /* ----------------------------------------------------------------- the naturals */
 
   private lazy val chain = Chain.standard
-  private lazy val naturals = Refutation(Evaluate.over(chain.reals, Model.Numbers))
+  private lazy val naturals = Refutation.over(chain)
 
   private def aboutNumbers(text: String): Refutation.Outcome = {
     val claim = chain.widest
@@ -227,6 +227,41 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
 
       case other => fail(s"expected a witness, got $other")
     }
+  }
+
+  "A claim about a function false only where two of its values tie" should "be solved at fixed indices" in {
+    // A sampled function draws every value on its own, so two of its values are never equal and
+    // this claim, false at every constant function, survives every sampled point. Read at `n = 0`
+    // it is a claim about two reals `f 0` and `f 1`, and the system solves it.
+    val outcome = aboutNumbers("!f:num -> real. !n:num. f n <= f (SUC n) ==> f n < f (SUC n)")
+
+    outcome match {
+      case Refutation.Found(witness, _) =>
+        info(s"false at ${witness.toVector.sortBy(_._1).map { case (n, v) => s"$n=${Model.show(v)}" }.mkString(", ")}")
+        val at = witness("n") match {
+          case Whole(value) => value
+          case other => fail(s"n is $other")
+        }
+        witness("f") match {
+          case Mapping(_, apply) =>
+            withClue("the witness is a table, and the two values the claim reads tie: ") {
+              apply(Whole(at)) shouldBe apply(Whole(at + 1))
+              apply(Whole(at)) should not be empty
+            }
+          case other => fail(s"f is $other")
+        }
+      case other => fail(s"expected a witness, got $other")
+    }
+  }
+
+  it should "not report a solved point that the model cannot confirm against the claim as written" in {
+    // False in exact arithmetic, at `f 0 = 1000000` and `f 1` less than a trillionth above it, and
+    // the system finds such a point. In a `Double` the two values are one value, so the premise
+    // `f 0 < f 1` is false there, and a point whose premises the model reads as false is not a
+    // witness anybody can check. The walk applies the same test to a sampled point.
+    aboutNumbers(
+      "!f:num -> real. 1000000 <= f 0 ==> f 0 < f 1 ==> f 0 + inv 1000000000000 <= f 1"
+    ) should not be a[Refutation.Found]
   }
 
   "A true claim about the naturals" should "survive, since surviving is all a sample can do" in {

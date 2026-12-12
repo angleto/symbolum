@@ -121,3 +121,4 @@ the rejected option attractive, and they will.
 | [0088](0088-the-model-interprets-the-library-s-arithmetic-and-searches-the-ties.md) | The model interprets the library's arithmetic, and a counterexample search visits the ties | accepted |
 | [0089](0089-a-goal-over-the-naturals-has-an-address-and-the-integrality-crosses-in-both-directions.md) | A goal over the naturals has an address, and the integrality crosses in both directions | accepted |
 | [0090](0090-a-counterexample-search-counts-the-points-that-test-the-claim-looks-at-two-scales-and-decides-the-naturals-linear-contradictions.md) | A counterexample search counts the points that test the claim, looks at two scales, and decides the naturals' linear contradictions | accepted |
+| [0091](0091-a-claim-about-functions-of-the-naturals-is-read-at-fixed-indices-and-solved.md) | A claim about functions of the naturals is read at fixed indices and solved | accepted |

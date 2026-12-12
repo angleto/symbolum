@@ -1247,8 +1247,8 @@ past `2 * pi`. And a linear comparison or equation between naturals is a constra
 than a premise to sample, so `n < m /\ m < n` is `Contradictory` and a false linear entailment over
 the naturals is `Solved`, its point whole. A truncated difference `n - k` is read as its two cases,
 so `n + m < n - k` is two systems and `Contradictory` too. Over a corpus of 67 false claims made from the library by
-one substitution, none was refuted before and 61 are; `RefutationCorpusSpec` holds them and the six
-that are not, which are claims about two functions.
+one substitution, none was refuted before that day and 61 were after it; the six left were claims
+about two functions, and they are the next paragraph but one.
 
 **There is no carrier for `num`, and that is the decision rather than an omission.** A finite
 carrier would make a universal over the naturals enumerable and would make the model lie: with a
@@ -1264,6 +1264,25 @@ refuted by an assignment with nothing to put in `f`. The sampled function is a f
 table: asked twice about one index it answers the same way, which is what makes the witness one.
 Witnesses print as their first few values, `<-0.51, -1.12, -1.72, -2.32, ...>`, because a witness
 nobody can inspect is a rumour.
+
+**A claim about functions is also solved, at fixed indices, since 2026-12-12, `docs/adr/0091`.** A
+sampled function draws each value on its own, so two of its values never tie and it is never the
+zero function, and a claim false only there survives every point:
+`!f n. f n <= f (SUC n) ==> f n < f (SUC n)` is false at every constant `f` and survived. Where the
+sampler finds nothing, the naturals are fixed at nought, one and two, `Sum` and `Prod` are unfolded
+by their own recurrences, each `f k` becomes a real unknown, one factor of each product and every
+divisor is fixed at a value, and the linear system solves the rest. The point is read back as a
+table, `f = <0.5, 0.5, 0.0, ...>`, and reported only once the claim as written is false at it, so a
+reduction that went wrong costs a witness and never invents one. It needs the chain, for the
+recurrences, which is why the search over the naturals is built from it:
+
+```scala
+Refutation.over(chain)
+  .counterexample(Vector.empty, claim)   // !f:num -> real. !n:num. f n <= f (SUC n) ==> f n < f (SUC n)
+// Found(n = 0, f = <0.0, 0.0, 0.0, 0.0, ...>)
+```
+
+Every claim of `RefutationCorpusSpec` is refuted at the default count since that day.
 
 **Where the arithmetic is exact, a point is a verdict.** Over the reals a sampled counterexample can
 be a rounding artefact, which is why nothing here promotes one; over the naturals it cannot, because
