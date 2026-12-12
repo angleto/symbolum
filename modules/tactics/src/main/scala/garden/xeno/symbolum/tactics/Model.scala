@@ -242,7 +242,9 @@ object Model {
    * huge reciprocal. The second was already true before this changed. The first is new: before, it
    * was a skipped point. Neither arises from the samples [[Discovery.coordinate]] draws, which lie
    * in `[-3, 3]` and are never exactly zero, so a point reaches `inv 0` only through a term that
-   * computes zero exactly, such as `x - x`, or a written `0`.
+   * computes zero exactly, such as `x - x`, or a written `0`. The refutation search draws farther
+   * since 2026-12-11, and a product, a power or an exponential that underflows has no value rather
+   * than a nought, which keeps the first case from arising there either.
    */
   val Reals: Model = Model(
     carriers = Map.empty,
@@ -250,7 +252,7 @@ object Model {
       Real.Zero -> Quantity.Zero,
       Real.One -> Quantity.One,
       Real.Addition -> binary((left, right) => Quantity.of(left + right)),
-      Real.Multiplication -> binary((left, right) => Quantity.of(left * right)),
+      Real.Multiplication -> binary((left, right) => multiplied(left, right).flatMap(Quantity.of)),
       Real.Negation -> unary(argument => Some(-argument)),
       // Exact comparison on purpose: within the tolerance and away from zero the reciprocal is the
       // answer, and the tolerance belongs to equality between values, not to which branch runs.
@@ -392,15 +394,17 @@ object Model {
       Circle.PiName -> Quantity.of(math.Pi).get,
       Transcendental.Sine -> unary(argument => Some(math.sin(argument))),
       Transcendental.Cosine -> unary(argument => Some(math.cos(argument))),
-      Transcendental.Exponential -> unary(argument => Some(math.exp(argument))),
+      // Never nought, so a nought is an underflow and not the exponential: `exp (-845)` is `0.0`
+      // in a `Double`, and a model answering with it refuted `EXP_POSITIVE` on 2026-12-11.
+      Transcendental.Exponential -> unary(argument => Some(math.exp(argument)).filter(_ != 0.0)),
       Transcendental.Logarithm -> unary(argument => Option.when(argument > 0)(math.log(argument))),
       Peano.EmbeddingName -> onWhole(n => Quantity.of(n.toDouble)),
       Series.PowerName -> Mapping(real, {
         case Quantity(base) => Some(onWhole(exponent => raised(base, exponent)))
         case _ => None
       }),
-      Series.SumName -> folded(0.0, _ + _),
-      Series.ProdName -> folded(1.0, _ * _)
+      Series.SumName -> folded(0.0, (left, right) => Some(left + right)),
+      Series.ProdName -> folded(1.0, multiplied)
     )
   )
 
@@ -421,9 +425,25 @@ object Model {
   private def prime(n: BigInt): Boolean =
     n > 1 && Iterator.iterate(BigInt(2))(_ + 1).takeWhile(d => d * d <= n).forall(n % _ != 0)
 
+  /**
+   * A product, or nothing where it underflowed: two factors neither of which is nought whose
+   * `Double` product is.
+   *
+   * The other edge of the one `Quantity.of` guards. An infinity is a `Double` that is not a real,
+   * and a nought from factors that are not nought is a real that is not the product: past about
+   * `1e-308` the arithmetic rounds a magnitude away, and what is left is a value the exact product
+   * cannot have. It could not arise while every sample lay in `[-3, 3]`; since 2026-12-11 the
+   * refutation search draws magnitudes up to a thousand, and a power or an exponential of those
+   * reaches it. The same reading is applied by `exp` and by [[raised]], which are the other two
+   * operations here whose exact result is never nought from arguments that are not.
+   */
+  private def multiplied(left: Double, right: Double): Option[Double] =
+    Some(left * right).filter(product => product != 0.0 || left == 0.0 || right == 0.0)
+
   /** `base ^ exponent`, declining where the exponent is unreasonable or the answer is not a number. */
   private def raised(base: Double, exponent: BigInt): Option[Value] =
-    if (exponent < 0 || exponent > Terms) None else Quantity.of(math.pow(base, exponent.toDouble))
+    if (exponent < 0 || exponent > Terms) None
+    else Quantity.of(math.pow(base, exponent.toDouble)).filter(power => power.value != 0.0 || base == 0.0)
 
   /**
    * `Sum` and `Prod`, which are the same fold over the same recurrence with a different unit.
@@ -434,7 +454,7 @@ object Model {
    * passing over the one point where something fails is how a model comes back true about a claim
    * that is false.
    */
-  private def folded(unit: Double, combine: (Double, Double) => Double): Value =
+  private def folded(unit: Double, combine: (Double, Double) => Option[Double]): Value =
     Mapping(Type.fun(natural, real), {
       case Mapping(_, summand) =>
         Some(onWhole { length =>
@@ -449,7 +469,8 @@ object Model {
                     case Quantity(number) => Some(number)
                     case _ => None
                   }
-                } yield combine(total, quantity)
+                  combined <- combine(total, quantity)
+                } yield combined
               }
               .flatMap(Quantity.of)
         })

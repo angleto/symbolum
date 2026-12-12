@@ -1,0 +1,107 @@
+#!/bin/sh
+# Fire the guards of the refutation search's budget, scales and naturals, `docs/adr/0090`.
+#
+# Six perturbations, each putting back one defect the change removed, and what must go red:
+#
+#   1-offered-budget     the search stops after the points it was offered, as before 2026-12-11.
+#                        `RefutationCorpusSpec` must fail on the mutations whose premises hold
+#                        rarely, the `NUM_DIVISION_UNIQUE` family first.
+#   2-no-wide            no wide point is ever drawn. `RefutationCorpusSpec` must fail on the six
+#                        false only past seven, and `RefutationSpec` on "the wide scale".
+#   3-banded-witness     a found point is not checked without the tolerance. `RefutationSpec`'s
+#                        library guard must name `EXP_POSITIVE` among the theorems refuted.
+#   4-no-naturals        no comparison between naturals is read into the system. `RefutationSpec`
+#                        must fail on "decided contradictory".
+#   5-fraction-accepted  a relaxation's point that gives a natural a fraction is reported.
+#                        `RefutationSpec` must fail on "a fraction".
+#   6-ties-stop          the ties stop with the first points. `RefutationCorpusSpec` must fail on
+#                        `NUM_DIVISION_UNIQUE NUM_MUL->NUM_POW@0`.
+#   7-underflow-is-zero  an exponential that underflows is nought. `RefutationSpec`'s library guard
+#                        must name `EXP_POSITIVE`, refuted without the band at all.
+#   8-no-truncation      a truncated difference is not read into the system. `RefutationSpec` must
+#                        fail on "a truncated difference".
+#
+# WHAT WAS SEEN, 2026-12-11, on the change that introduced it: the control green, and each of the
+# seven red, naming what its line above says; 8 was added the same night, below. 1 also fails `RefutationSpec`'s count of 2660 points
+# offered where the premises never held (760), and 2 the counts of points offered, which include
+# the wide third. With 3 alone, `EXP_INJECTIVE` and `EXP_POSITIVE` at `x = -35`; `RefutationCorpusSpec`'s
+# true claim about `cos` stays green under 3, since the default search never draws its point. 4
+# fails four tests in `RefutationSpec` and none in the corpus. 7 ran on its own, the first six
+# together, and 8 on its own after it was added, red on "a truncated difference" alone. The tree
+# read as the change left it after each.
+set -u
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+WT=${WT:-$ROOT}
+OUT=${OUT:-$WT/scratch/verify/out}; mkdir -p "$OUT"
+LOG="$OUT/refutation-scale.log"
+P=${PERTURB:?set PERTURB to a perturbation tool that captures bytes, substitutes,
+restores and verifies the restore; see tools/verify/README.md}
+
+cd "$WT" || exit 2
+
+R=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Refutation.scala
+SPEC='tactics/testOnly garden.xeno.symbolum.tactics.RefutationSpec garden.xeno.symbolum.tactics.RefutationCorpusSpec'
+
+echo "################ 0-control" >> "$LOG"
+./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 0-control" >> "$LOG"
+
+echo "################ 1-offered-budget" >> "$LOG"
+"$P" "$R" \
+  'if (!answered(first)) first' \
+  'if (true) first' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 1-offered-budget" >> "$LOG"
+
+echo "################ 2-no-wide" >> "$LOG"
+"$P" "$R" \
+  'walk(wide, share, share * (if (answered(close)) Refutation.Draws else 1), close)' \
+  'close' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 2-no-wide" >> "$LOG"
+
+echo "################ 3-banded-witness" >> "$LOG"
+"$P" "$R" \
+  'case Some(true) if !confirmed(assignment) =>' \
+  'case Some(true) if false =>' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 3-banded-witness" >> "$LOG"
+
+echo "################ 4-no-naturals" >> "$LOG"
+"$P" "$R" \
+  '      .orElse(natural(premise))' \
+  '      .orElse(None)' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 4-no-naturals" >> "$LOG"
+
+echo "################ 5-fraction-accepted" >> "$LOG"
+"$P" "$R" \
+  'case Some(point) if naturals.exists(atom => point.get(atom).exists(_.denominator != 1)) => None' \
+  'case Some(point) if false => None' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 5-fraction-accepted" >> "$LOG"
+
+echo "################ 6-ties-stop" >> "$LOG"
+"$P" "$R" \
+  'if (tying.nonEmpty && step < combinations(tying)) point ++ tie(tying, step) else point' \
+  'point' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 6-ties-stop" >> "$LOG"
+
+M=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Model.scala
+
+echo "################ 7-underflow-is-zero" >> "$LOG"
+"$P" "$M" \
+  'unary(argument => Some(math.exp(argument)).filter(_ != 0.0))' \
+  'unary(argument => Some(math.exp(argument)))' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 7-underflow-is-zero" >> "$LOG"
+
+echo "################ 8-no-truncation" >> "$LOG"
+"$P" "$R" \
+  'case truncated @ App(App(Const(Peano.Subtraction, _), left), right) =>' \
+  'case truncated @ App(App(Const("no truncation", _), left), right) =>' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 8-no-truncation" >> "$LOG"
+
+cd "$WT" && git status --porcelain >> "$LOG"

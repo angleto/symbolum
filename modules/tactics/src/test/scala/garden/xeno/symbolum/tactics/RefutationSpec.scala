@@ -126,6 +126,85 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  private def numbers(texts: Vector[String]): Vector[Term] =
+    texts.map(text =>
+      chain.widest.proposition(text).fold(error => fail(s"could not read $text: ${error.message}"), identity)
+    )
+
+  "Linear premises about the naturals" should "be decided contradictory rather than sampled" in {
+    // Until 2026-12-11 the system took only atoms of type `real`, so these went to the sampler,
+    // which reported that the premises held at none of its points: true, and not the answer.
+    naturals.satisfying(numbers(Vector("n:num < m:num", "m:num < n:num"))) should matchPattern {
+      case Refutation.Contradictory(_) =>
+    }
+
+    // The gap of one between whole numbers decides this one, and the control beside it is the same
+    // set over the reals, which every `y` strictly between `x` and `x + 1` satisfies.
+    naturals.satisfying(numbers(Vector("n:num < m:num", "m:num < n:num + 1"))) should matchPattern {
+      case Refutation.Contradictory(_) =>
+    }
+    naturals.satisfying(numbers(Vector("x:real < y:real", "y:real < x:real + 1"))) should matchPattern {
+      case Refutation.Solved(_, _) =>
+    }
+  }
+
+  it should "not report the relaxation's point where it gives a natural a fraction" in {
+    // `n + n = 1` has the point `n = 1/2` over the reals and none over the naturals. The relaxation
+    // is satisfiable, so nothing is decided, and its point is not a witness, so nothing is solved:
+    // the sampler has it back.
+    val outcome = naturals.satisfying(numbers(Vector("n:num + n = 1")))
+    outcome should not be a[Refutation.Solved]
+    outcome should not be a[Refutation.Contradictory]
+  }
+
+  it should "read a truncated difference as its two cases, and decide where neither has a point" in {
+    // The case the task that asked for the naturals named beside `n < m /\ m < n`: `n - k` is `n - k`
+    // where `k <= n` and nought where `n < k`, so `n + m < n - k` is two systems. In the first it
+    // says `m + k < 0`, in the second `n + m < 0`, and neither has a point over the naturals.
+    naturals.satisfying(numbers(Vector("n:num + m:num < NUM_SUB n k"))) should matchPattern {
+      case Refutation.Contradictory(_) =>
+    }
+
+    // A true claim through a truncation is decided, and a false one comes back with a point that is
+    // whole and that a reader can check: `n - k < n` fails at `k = 0`, and at `n = 0` too.
+    naturals.counterexample(Vector.empty, numbers(Vector("NUM_LE (NUM_SUB n k) n")).head) should matchPattern {
+      case Refutation.NoCounterexample(_) =>
+    }
+    naturals.counterexample(Vector.empty, numbers(Vector("NUM_SUB n k < n:num")).head) match {
+      case Refutation.Solved(witness, _) =>
+        val n = witness.getOrElse("n", fail(s"no value for n in $witness"))
+        val k = witness.getOrElse("k", Rational.zero)
+        all(Vector(n, k).map(_.denominator)) shouldBe BigInt(1)
+        withClue(s"at n = $n, k = $k: ") { (n == Rational.zero || k == Rational.zero) shouldBe true }
+      case other => fail(s"expected a solved point, got $other")
+    }
+
+    // And where the cases would be too many to run, nothing is decided by the system: seven
+    // truncations are a hundred and twenty-eight systems against `Refutation.Branches`.
+    val seven = (1 to 7).map(i => s"NUM_SUB a$i b$i").mkString(" + ")
+    naturals.satisfying(numbers(Vector(s"$seven < 0:num"))) should not be a[Refutation.Contradictory]
+  }
+
+  it should "deny a comparison between naturals as one, so a false entailment is solved" in {
+    // `n < m` does not give `n + 1 < m`, at `m = n + 1`; denied, the conclusion is `m <= n + 1`, one
+    // more constraint of the system, and the point that satisfies all three is the witness.
+    naturals.counterexample(numbers(Vector("n:num < m:num")), numbers(Vector("n:num + 1 < m:num")).head) match {
+      case Refutation.Solved(witness, _) =>
+        witness.values.foreach(value => value.denominator shouldBe BigInt(1))
+        (witness("n") + Rational.one) shouldBe witness("m")
+      case other => fail(s"expected a solved witness, got $other")
+    }
+  }
+
+  "A claim false only outside the near box" should "be refuted at the wide scale" in {
+    // The near points are reals in `[-3, 3]`, where `x * x < 100` holds at every one of them, and
+    // until 2026-12-11 that was every point there was. The wide scale reads the same sequence as
+    // magnitudes from one to a thousand.
+    val outcome = counterexample(Vector.empty, "x:real * x < 100")
+    outcome shouldBe a[Refutation.Found]
+    math.abs(quantity(outcome, "x")) should be >= 10.0
+  }
+
   "A claim about a summand" should "be refutable, which wants a function to be sampled" in {
     // Six of the proposals this was built for quantify over the summand rather than over a number,
     // and `!f n. 0 <= Sum f n` cannot be refuted by an assignment with nothing to put in `f`. The
@@ -153,12 +232,17 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
   "A true claim about the naturals" should "survive, since surviving is all a sample can do" in {
     Vector(
       "!x:num. !y:num. NUM_ADD x y = NUM_ADD y x",
-      "!x:num. NUM_LE x (SUC x)",
       "!x:num. !y:num. real_of_num (NUM_ADD x y) = real_of_num x + real_of_num y",
       "!x:real. !y:num. !z:num. Power x (NUM_ADD y z) = Power x y * Power x z"
     ).foreach { text =>
       withClue(s"$text: ") { aboutNumbers(text) shouldBe a[Refutation.Survived] }
     }
+
+    // A linear comparison is no longer sampled, since 2026-12-11: its denial `SUC x < x` is read as
+    // `x + 2 <= x` over the non-negative reals, which no point satisfies, so this is a decision.
+    // It was in the list above until then, and is apart from it because surviving is no longer all
+    // that can be said of it.
+    aboutNumbers("!x:num. NUM_LE x (SUC x)") shouldBe a[Refutation.NoCounterexample]
   }
 
   "A variable with nothing to put in it" should "have no value, rather than being given a real" in {
@@ -212,8 +296,11 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
       naturals.satisfying(texts.map(text =>
         chain.widest.proposition(text).fold(error => fail(error.message), identity)))
 
-    satisfying(Vector("x:num = y:num")) shouldBe a[Refutation.Found]
-    satisfying(Vector("SUC (x:num) = y:num")) shouldBe a[Refutation.Found]
+    // Since 2026-12-11 a linear equation between naturals is solved rather than landed on, so these
+    // two come back with the system's point; either way the answer is a point and not a refusal,
+    // which is what this asserts.
+    satisfying(Vector("x:num = y:num")) shouldBe a[Refutation.Solved]
+    satisfying(Vector("SUC (x:num) = y:num")) shouldBe a[Refutation.Solved]
 
     // And the second half of the same repair: this is an equality **between reals**, and every free
     // variable in it is a natural, so the grid determines it and lands on it at three.
@@ -314,9 +401,11 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     outcome.asked shouldBe 0
 
     // Points were offered and every one of them declined to answer, which is the distinction: the
-    // search was run and learned nothing, rather than not being run.
+    // search was run and learned nothing, rather than not being run. The near points and the wide
+    // ones, and no more: since 2026-12-11 a search draws on past them only when some point answered,
+    // and here none did.
     outcome match {
-      case Refutation.NeverAsked(offered) => offered shouldBe Refutation.Points
+      case Refutation.NeverAsked(offered) => offered shouldBe (Refutation.Points + Refutation.Points / Refutation.WideShare)
       case other => fail(s"expected NeverAsked, got $other")
     }
   }
@@ -334,8 +423,11 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
    */
   it should "not count a point where a premise fails as one where the claim was tested" in {
     val outcome = counterexample(Vector("x:real * x < 0"), "x:real = 7")
+    // Every point offered answered with the premise false, and since 2026-12-11 a search offers
+    // `Refutation.Draws` times its count before it gives up on premises that do not hold, near and
+    // wide alike.
     outcome match {
-      case Refutation.PremisesNeverHeld(answered) => answered shouldBe Refutation.Points
+      case Refutation.PremisesNeverHeld(answered) => answered shouldBe (Refutation.Points + Refutation.Points / Refutation.WideShare) * Refutation.Draws
       case other => fail(s"expected PremisesNeverHeld, got $other")
     }
     outcome.asked shouldBe 0
@@ -349,18 +441,20 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
 
     // The control, so the answer above cannot be the only one this search now gives: the cube is
     // positive at about half the points, and the claim, true everywhere, survives exactly those.
-    // Before the repair this read a hundred, the points where the premise failed included.
+    // Before the repair this read a hundred, the points where the premise failed included. From the
+    // repair until 2026-12-11 it read about fifty, the half of a hundred points offered where the
+    // premise held; since then the search draws on until the premise has held at its count, so it
+    // reads the count, and what the repair asserts is that the points where the premise failed are
+    // still not in it, which would make it larger.
     counterexample(Vector("0 < x:real * x * x"), "x:real * x * x * x = x * x * (x * x)") match {
-      case Refutation.Survived(asked) =>
-        asked should be > 0
-        asked should be < Refutation.Points
+      case Refutation.Survived(asked) => asked shouldBe (Refutation.Points + Refutation.Points / Refutation.WideShare)
       case other => fail(s"expected Survived, got $other")
     }
 
     // And the question about the premises alone still counts every point that answered, because
     // there a point where a premise fails is the answer it is asking for.
     satisfying(Vector("x:real * x < 0")) match {
-      case Refutation.Survived(asked) => asked shouldBe Refutation.Points
+      case Refutation.Survived(asked) => asked shouldBe (Refutation.Points + Refutation.Points / Refutation.WideShare)
       case other => fail(s"expected the premises' own question to count every point, got $other")
     }
   }
@@ -743,11 +837,11 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
 
     over(Refutation.Assignments) should matchPattern { case Refutation.Contradictory(_) => }
 
-    // One past it, and the answer drops back to what the sampler has: `Refutation.Points` points
-    // out of the `Refutation.Assignments + 1` there are, none of which was it, reported as the
-    // count it is rather than as a decision.
+    // One past it, and the answer drops back to what the sampler has: `Refutation.Points` near
+    // points and a share of wide ones out of the `Refutation.Assignments + 1` there are, none of
+    // which was it, reported as the count it is rather than as a decision.
     over(Refutation.Assignments + 1) match {
-      case Refutation.Survived(asked) => asked shouldBe Refutation.Points
+      case Refutation.Survived(asked) => asked shouldBe (Refutation.Points + Refutation.Points / Refutation.WideShare)
       case other => fail(s"expected the sampler to take it back, got $other")
     }
   }

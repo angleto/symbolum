@@ -120,3 +120,4 @@ the rejected option attractive, and they will.
 | [0087](0087-an-exact-evaluator-over-cyclotomic-fields-and-its-image-modulo-a-prime.md) | An exact evaluator over cyclotomic fields, and its image modulo a prime | accepted |
 | [0088](0088-the-model-interprets-the-library-s-arithmetic-and-searches-the-ties.md) | The model interprets the library's arithmetic, and a counterexample search visits the ties | accepted |
 | [0089](0089-a-goal-over-the-naturals-has-an-address-and-the-integrality-crosses-in-both-directions.md) | A goal over the naturals has an address, and the integrality crosses in both directions | accepted |
+| [0090](0090-a-counterexample-search-counts-the-points-that-test-the-claim-looks-at-two-scales-and-decides-the-naturals-linear-contradictions.md) | A counterexample search counts the points that test the claim, looks at two scales, and decides the naturals' linear contradictions | accepted |
