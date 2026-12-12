@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fire the guards of the refutation search's budget, scales and naturals, `docs/adr/0090`.
 #
-# Six perturbations, each putting back one defect the change removed, and what must go red:
+# Eight perturbations, each putting back one defect the change removed, and what must go red:
 #
 #   1-offered-budget     the search stops after the points it was offered, as before 2026-12-11.
 #                        `RefutationCorpusSpec` must fail on the mutations whose premises hold
@@ -29,6 +29,13 @@
 # fails four tests in `RefutationSpec` and none in the corpus. 7 ran on its own, the first six
 # together, and 8 on its own after it was added, red on "a truncated difference" alone. The tree
 # read as the change left it after each.
+#
+# 2026-12-12: 5 had stopped applying, and the perturbation tool refused it with exit 2 rather than
+# run unperturbed. The truncation change of the same night moved the fraction test out of a guard
+# on a `case` and into `integral`, which `points.find` asks of every branch's point, so 5 now
+# makes `integral` true of every point. Rerun on its own with 8 beside it as a control: 5 red on
+# "a fraction" alone, `RefutationSpec` 40 of 41, the corpus green; 8 red on "a truncated
+# difference" alone, as before; the tree read as the change left it after each.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -76,8 +83,8 @@ echo "### exit $? for 4-no-naturals" >> "$LOG"
 
 echo "################ 5-fraction-accepted" >> "$LOG"
 "$P" "$R" \
-  'case Some(point) if naturals.exists(atom => point.get(atom).exists(_.denominator != 1)) => None' \
-  'case Some(point) if false => None' \
+  'naturals.forall(atom => point.get(atom).forall(_.denominator == 1))' \
+  'naturals.forall(atom => true || point.get(atom).forall(_.denominator == 1))' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 5-fraction-accepted" >> "$LOG"
 
