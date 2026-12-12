@@ -157,6 +157,34 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     outcome should not be a[Refutation.Contradictory]
   }
 
+  it should "read a truncated difference as its two cases, and decide where neither has a point" in {
+    // The case the task that asked for the naturals named beside `n < m /\ m < n`: `n - k` is `n - k`
+    // where `k <= n` and nought where `n < k`, so `n + m < n - k` is two systems. In the first it
+    // says `m + k < 0`, in the second `n + m < 0`, and neither has a point over the naturals.
+    naturals.satisfying(numbers(Vector("n:num + m:num < NUM_SUB n k"))) should matchPattern {
+      case Refutation.Contradictory(_) =>
+    }
+
+    // A true claim through a truncation is decided, and a false one comes back with a point that is
+    // whole and that a reader can check: `n - k < n` fails at `k = 0`, and at `n = 0` too.
+    naturals.counterexample(Vector.empty, numbers(Vector("NUM_LE (NUM_SUB n k) n")).head) should matchPattern {
+      case Refutation.NoCounterexample(_) =>
+    }
+    naturals.counterexample(Vector.empty, numbers(Vector("NUM_SUB n k < n:num")).head) match {
+      case Refutation.Solved(witness, _) =>
+        val n = witness.getOrElse("n", fail(s"no value for n in $witness"))
+        val k = witness.getOrElse("k", Rational.zero)
+        all(Vector(n, k).map(_.denominator)) shouldBe BigInt(1)
+        withClue(s"at n = $n, k = $k: ") { (n == Rational.zero || k == Rational.zero) shouldBe true }
+      case other => fail(s"expected a solved point, got $other")
+    }
+
+    // And where the cases would be too many to run, nothing is decided by the system: seven
+    // truncations are a hundred and twenty-eight systems against `Refutation.Branches`.
+    val seven = (1 to 7).map(i => s"NUM_SUB a$i b$i").mkString(" + ")
+    naturals.satisfying(numbers(Vector(s"$seven < 0:num"))) should not be a[Refutation.Contradictory]
+  }
+
   it should "deny a comparison between naturals as one, so a false entailment is solved" in {
     // `n < m` does not give `n + 1 < m`, at `m = n + 1`; denied, the conclusion is `m <= n + 1`, one
     // more constraint of the system, and the point that satisfies all three is the witness.

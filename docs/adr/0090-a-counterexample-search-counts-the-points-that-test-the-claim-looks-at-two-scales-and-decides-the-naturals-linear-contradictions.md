@@ -30,7 +30,8 @@ the 67 came back refuted**. Three things were in the way, each measured:
 
 Separately, and named in the same task: a contradiction between linear comparisons of naturals,
 `n < m /\ m < n`, came back from the sampler as "the premises held at none of the points", because
-the linear system took only atoms of type `real`.
+the linear system took only atoms of type `real`; and so did `n + m < NUM_SUB n k`, where the
+subtraction truncates.
 
 And one claim the classification called false is **true**: `0 < x ==> 1 - x * x / 2 < cos x`. It was
 "refuted" at `x = 0.00995`, where the difference is about `4e-10`, inside the band within which the
@@ -68,6 +69,10 @@ below.
    point that gives a natural a fraction, `n + n = 1` at `n = 1/2`, is not a witness and the
    question goes back to the sampler. The denial of a comparison between naturals is formed as the
    reals' is, so a false linear entailment over the naturals is solved with its witness.
+7. **A truncated difference is read as its two cases**: `a - b` is `a - b` with `b <= a`, or nought
+   with `a + 1 <= b`. A premise set carrying truncations is one system per choice of cases, and has
+   a point exactly where one of them does, since the cases cover every natural. Past
+   `Refutation.Branches` systems, sixty-four, the set goes to the sampler as before.
 
 ## Consequences
 
@@ -80,8 +85,8 @@ below.
 - The true claim is not refuted, and is kept in the same spec as the guard against the band.
 - The library guard reads 0 of 1233 lemmas refuted, as before.
 - Four linear contradictions between naturals, `n < m /\ m < n` and its kind, come back
-  `Contradictory`; `n + m < NUM_SUB n k` is still sampled, since `NUM_SUB` truncates and is not
-  linear.
+  `Contradictory`, and so does `n + m < NUM_SUB n k`, which the sampler had reported as premises
+  that held at none of 2660 points.
 - **Four true claims the screen had reported refuted are not any more**, and they are the band's:
   the strict Taylor bounds `x - x * x * x / 6 < sin x` and `cos x < 1 - x * x / 2 + x^4 / 24` for
   `0 < x`, and their two of order six, which `Propose` makes from the library's Taylor bounds. At `9485f502` each came back `Found`, at `x = 0.058`, `0.161` and `0.338`, where the
@@ -101,8 +106,8 @@ below.
   `Survived`, and `x:num = y:num` is `Solved` rather than `Found`: the linear system decides both.
   In `ProposeSpec`, the row counting proposals about the naturals refuted at a point counts a point
   found by solving as well as one found by sampling, so it stays at 107, and the reals' model,
-  which reached none of them, reaches thirteen: the system asks the model nothing about a
-  comparison between variables.
+  which reached none of them, reaches fourteen: the system asks the model nothing about a
+  comparison between variables, and one of the fourteen is a truncation, `x <= (x + x) - y`.
 
 ## Alternatives
 

@@ -1245,7 +1245,8 @@ near points, reals in `[-3, 3]` and naturals up to eleven, a third as many again
 wide scale, magnitudes from one to a thousand, because `cos (min x (2 * pi)) = cos x` is false only
 past `2 * pi`. And a linear comparison or equation between naturals is a constraint of the system rather
 than a premise to sample, so `n < m /\ m < n` is `Contradictory` and a false linear entailment over
-the naturals is `Solved`, its point whole. Over a corpus of 67 false claims made from the library by
+the naturals is `Solved`, its point whole. A truncated difference `n - k` is read as its two cases,
+so `n + m < n - k` is two systems and `Contradictory` too. Over a corpus of 67 false claims made from the library by
 one substitution, none was refuted before and 61 are; `RefutationCorpusSpec` holds them and the six
 that are not, which are claims about two functions.
 

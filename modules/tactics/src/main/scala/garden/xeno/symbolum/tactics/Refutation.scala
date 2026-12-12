@@ -47,10 +47,13 @@ import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Natural,
  * non-negative reals with a strict comparison as a gap of one: that decides `n < m /\ m < n` where
  * the sampler could only report that the premises held at none of its points. It decides the
  * contradiction and not the point, since a relaxation's point may be a fraction, and a point
- * giving a natural a fraction is handed back to the sampler.
+ * giving a natural a fraction is handed back to the sampler. A truncated difference `n - k` is
+ * read as its two cases, each linear, so a premise carrying one is two systems rather than a
+ * sampled question.
  *
  * What is still sampled is the half that cannot be either: a product of two unknowns, a premise at a
- * type the model has not sized, a natural under `NUM_SUB` or any operation that is not linear.
+ * type the model has not sized, an operation on the naturals that is not linear in cases, and more
+ * truncations than [[Refutation.Branches]] allows.
  * The solver would have to give such an atom a value of its own, and a point that assigns `x * y`
  * freely does not satisfy the premise it was found for. The proof side has no such limit, and
  * `solved` says why.
@@ -265,16 +268,28 @@ final class Refutation private (val evaluate: Evaluate) {
    */
   private def solved(premises: Vector[Term], refuting: Boolean): Option[Refutation.Outcome] = {
     val read = premises.map(premise => premise -> constraint(premise))
-    val admitted = read.collect { case (_, Some(fact)) => fact }
+    val admitted = read.collect { case (_, Some(alternatives)) => alternatives }
     val rest = read.collect { case (premise, None) => premise }
+
+    // One system per choice of an alternative in every admitted premise, which is one system unless
+    // a premise truncates. Past `Refutation.Branches` nothing is decided and the sampler has it.
+    val count = admitted.foldLeft(BigInt(1))((product, alternatives) => product * alternatives.length)
+    val branches =
+      if (count > Refutation.Branches) Vector.empty
+      else
+        admitted.foldLeft(Vector(Vector.empty[LinearFact])) { (systems, alternatives) =>
+          for {
+            system <- systems
+            alternative <- alternatives
+          } yield system ++ alternative
+        }
 
     // A natural is a real that is not negative and is whole. The first half is a fact of the
     // system, one per atom; the second is checked on the point, below, because a simplex knows
     // nothing of it.
-    val atoms = admitted.flatMap(_.form.atoms).distinct.collect { case atom: FVar => atom }
+    val atoms = branches.flatten.flatMap(_.form.atoms).distinct.collect { case atom: FVar => atom }
     val naturals = atoms.filter(_.ty == Refutation.naturalType)
-    val system =
-      admitted ++ naturals.map(atom => LinearFact(LinearFact.Kind.NonStrict, LinearForm.atom(atom)))
+    val nonNegative = naturals.map(atom => LinearFact(LinearFact.Kind.NonStrict, LinearForm.atom(atom)))
 
     // The witness is keyed by name, so two atoms of one name at the two types would be one entry.
     // Nothing is decided for such a set rather than one of them being reported at the other's value.
@@ -284,21 +299,27 @@ final class Refutation private (val evaluate: Evaluate) {
       if (refuting) Refutation.NoCounterexample(premises.length)
       else Refutation.Contradictory(premises.length)
 
-    if (collide) None
+    // Every branch's point, where it has one. The branches are the cases of a truncation and they
+    // cover every natural, so the premises have a point exactly where some branch does.
+    lazy val points = branches.flatMap(system => Region.satisfying(system ++ nonNegative))
+    def integral(point: Map[Term, Rational]): Boolean =
+      naturals.forall(atom => point.get(atom).forall(_.denominator == 1))
+
+    if (collide || branches.isEmpty) None
     else enumerated(rest).flatMap { assignments =>
-      Region.satisfying(system) match {
-        // The system alone has no point, so no assignment of the other half can rescue it: a
-        // conjunction is unsatisfiable as soon as one of its parts is. This is the one branch that
-        // decides without every assignment having answered, and it decides for that reason rather
-        // than by counting anything. Over the naturals it decides over a relaxation, the system
-        // read over the non-negative reals, and that is sound in this direction: a set with no
-        // real point has no whole one.
-        case None => Some(decision)
+      points.find(integral) match {
+        // No branch has a point, so no assignment of the other half can rescue it: a conjunction
+        // is unsatisfiable as soon as one of its parts is. This is the one case that decides
+        // without every assignment having answered, and it decides for that reason rather than by
+        // counting anything. Over the naturals it decides over a relaxation, the system read over
+        // the non-negative reals, and that is sound in this direction: a set with no real point has
+        // no whole one.
+        case None if points.isEmpty => Some(decision)
 
         // The converse is not: the relaxation has a point and no natural may sit there, `2 * n = 1`
         // being the smallest case. A point that gives a natural a fraction is not a witness, and
         // nothing is decided; the sampler, which draws whole numbers, has the question back.
-        case Some(point) if naturals.exists(atom => point.get(atom).exists(_.denominator != 1)) => None
+        case None => None
 
         case Some(point) =>
           // The count and the witness are carried together because they have to stop together:
@@ -355,7 +376,7 @@ final class Refutation private (val evaluate: Evaluate) {
    * and drops the type: two atoms of one name at different types cannot both be admitted, so they
    * cannot collide into one entry.
    */
-  private def constraint(premise: Term): Option[LinearFact] =
+  private def constraint(premise: Term): Option[Vector[Vector[LinearFact]]] =
     LinearFact
       .relation(evaluate.reals, premise)
       .toOption
@@ -363,6 +384,7 @@ final class Refutation private (val evaluate: Evaluate) {
         case FVar(_, ty) => ty == Real.realType
         case _ => false
       })
+      .map(fact => Vector(Vector(fact)))
       .orElse(natural(premise))
 
   /**
@@ -376,15 +398,25 @@ final class Refutation private (val evaluate: Evaluate) {
    * `a + 1 <= b`. That second reading is what lets the relaxation decide `n < m /\ m < n + 1`,
    * which over the reals has every point with `n < m < n + 1`.
    *
-   * Linear means what [[whole]] reads. Anything else, `NUM_SUB` above all, whose truncation is not
-   * linear, leaves the premise to the other half, as a product of two unknowns does over the reals.
+   * Linear means what [[whole]] reads, and what it reads may come in cases: a premise is read as
+   * the alternatives its truncations make, each a set of facts, and the premise holds where one of
+   * them does. Anything else leaves the premise to the other half, as a product of two unknowns
+   * does over the reals.
    */
-  private def natural(premise: Term): Option[LinearFact] = {
-    def difference(left: Term, right: Term, kind: LinearFact.Kind, gap: Rational): Option[LinearFact] =
+  private def natural(premise: Term): Option[Vector[Vector[LinearFact]]] = {
+    def difference(
+      left: Term,
+      right: Term,
+      kind: LinearFact.Kind,
+      gap: Rational
+    ): Option[Vector[Vector[LinearFact]]] =
       for {
-        low <- whole(left)
-        high <- whole(right)
-      } yield LinearFact(kind, high + (-low) + LinearForm.number(-gap))
+        lows <- whole(left)
+        highs <- whole(right)
+      } yield for {
+        (low, below) <- lows
+        (high, above) <- highs
+      } yield (below ++ above) :+ LinearFact(kind, high + (-low) + LinearForm.number(-gap))
 
     premise match {
       case App(App(Const(Peano.StrictOrder, _), left), right) =>
@@ -401,24 +433,51 @@ final class Refutation private (val evaluate: Evaluate) {
   }
 
   /**
-   * A term of type `num` as a linear form over its variables, or nothing.
+   * A term of type `num` as a linear form over its variables, in cases, or nothing.
    *
-   * A variable, a successor, a sum, a product with one side closed, and a closed term, whose value
-   * is the model's and exact, since `Model.Numbers` computes the naturals on `BigInt`.
+   * A variable, a successor, a sum, a product with one side closed, a truncated difference, and a
+   * closed term, whose value is the model's and exact, since `Model.Numbers` computes the naturals
+   * on `BigInt`. Each alternative is a form and the facts under which the term is that form, and
+   * the alternatives cover every natural; only the truncation makes more than one. `a - b` over the
+   * naturals is `a - b` where `b <= a` and nought where `a + 1 <= b`, so `n + m < n - k` is two
+   * systems, each linear, and has no point because neither has one. It was a sampled question until
+   * 2026-12-11, and the sampler said its premises held at none of 2660 points.
    */
-  private def whole(term: Term): Option[LinearForm] = term match {
-    case variable @ FVar(_, ty) if ty == Refutation.naturalType => Some(LinearForm.atom(variable))
+  private def whole(term: Term): Option[Vector[(LinearForm, Vector[LinearFact])]] = term match {
+    case variable @ FVar(_, ty) if ty == Refutation.naturalType => Some(Vector(LinearForm.atom(variable) -> Vector.empty))
     case App(Const(Natural.NumberSuccessor, _), inner) =>
-      whole(inner).map(_ + LinearForm.number(Rational.one))
+      whole(inner).map(_.map { case (form, facts) => (form + LinearForm.number(Rational.one)) -> facts })
     case App(App(Const(Peano.Addition, _), left), right) =>
       for {
-        first <- whole(left)
-        second <- whole(right)
-      } yield first + second
+        firsts <- whole(left)
+        seconds <- whole(right)
+      } yield for {
+        (first, before) <- firsts
+        (second, after) <- seconds
+      } yield (first + second) -> (before ++ after)
     case App(App(Const(Peano.Multiplication, _), left), right) =>
-      closed(left).flatMap(factor => whole(right).map(_.scaled(factor)))
-        .orElse(closed(right).flatMap(factor => whole(left).map(_.scaled(factor))))
-    case other => closed(other).map(LinearForm.number)
+      def by(factor: Rational, other: Term) = whole(other).map(_.map { case (form, facts) => form.scaled(factor) -> facts })
+      closed(left).flatMap(by(_, right)).orElse(closed(right).flatMap(by(_, left)))
+    case truncated @ App(App(Const(Peano.Subtraction, _), left), right) =>
+      closed(truncated).map(value => Vector(LinearForm.number(value) -> Vector.empty)).orElse {
+        for {
+          minuends <- whole(left)
+          subtrahends <- whole(right)
+        } yield minuends.flatMap { case (minuend, before) =>
+          subtrahends.flatMap { case (subtrahend, after) =>
+            val difference = minuend + (-subtrahend)
+            Vector(
+              difference -> ((before ++ after) :+ LinearFact(LinearFact.Kind.NonStrict, difference)),
+              LinearForm.number(Rational.zero) ->
+                ((before ++ after) :+ LinearFact(
+                  LinearFact.Kind.NonStrict,
+                  subtrahend + (-minuend) + LinearForm.number(-Rational.one)
+                ))
+            )
+          }
+        }
+      }
+    case other => closed(other).map(value => Vector(LinearForm.number(value) -> Vector.empty))
   }
 
   /** The value of a term of type `num` with no free variable, where the model has one. */
@@ -716,6 +775,16 @@ object Refutation {
    * two or three variables over three or four inhabitants, which is nine to sixty-four.
    */
   val Assignments: Int = 4096
+
+  /**
+   * How many systems a set of premises may split into before the linear reading declines it.
+   *
+   * A truncated difference between naturals is two cases and each one doubles the systems, so a
+   * premise set with `k` of them is `2^k` runs of the simplex. Sixty-four is six truncations, and
+   * the premise sets this was written for carry one or two; past it the sampler has the question,
+   * which is what it had before 2026-12-11 for every one of them.
+   */
+  val Branches: Int = 64
 
   sealed trait Outcome {
 

@@ -18,14 +18,17 @@
 #                        `NUM_DIVISION_UNIQUE NUM_MUL->NUM_POW@0`.
 #   7-underflow-is-zero  an exponential that underflows is nought. `RefutationSpec`'s library guard
 #                        must name `EXP_POSITIVE`, refuted without the band at all.
+#   8-no-truncation      a truncated difference is not read into the system. `RefutationSpec` must
+#                        fail on "a truncated difference".
 #
 # WHAT WAS SEEN, 2026-12-11, on the change that introduced it: the control green, and each of the
-# seven red, naming what its line above says. 1 also fails `RefutationSpec`'s count of 2660 points
+# seven red, naming what its line above says; 8 was added the same night, below. 1 also fails `RefutationSpec`'s count of 2660 points
 # offered where the premises never held (760), and 2 the counts of points offered, which include
 # the wide third. With 3 alone, `EXP_INJECTIVE` and `EXP_POSITIVE` at `x = -35`; `RefutationCorpusSpec`'s
 # true claim about `cos` stays green under 3, since the default search never draws its point. 4
 # fails four tests in `RefutationSpec` and none in the corpus. 7 ran on its own, the first six
-# together. The tree read as the change left it after each.
+# together, and 8 on its own after it was added, red on "a truncated difference" alone. The tree
+# read as the change left it after each.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -93,5 +96,12 @@ echo "################ 7-underflow-is-zero" >> "$LOG"
   'unary(argument => Some(math.exp(argument)))' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 7-underflow-is-zero" >> "$LOG"
+
+echo "################ 8-no-truncation" >> "$LOG"
+"$P" "$R" \
+  'case truncated @ App(App(Const(Peano.Subtraction, _), left), right) =>' \
+  'case truncated @ App(App(Const("no truncation", _), left), right) =>' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 8-no-truncation" >> "$LOG"
 
 cd "$WT" && git status --porcelain >> "$LOG"

@@ -2529,8 +2529,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
-    // closed term whose value the system asks of the model and `Model.Reals` does not have.
-    before shouldBe 13
+    // closed term whose value the system asks of the model and `Model.Reals` does not have. 14 the
+    // same night, when a truncated difference joined the system as its two cases: the weakening
+    // `!x y. x <= (x + x) - y` is solved there too, at a `y` past `x`.
+    before shouldBe 14
     // 32 with the two above, and this is the place the pair SPLITS from `decidedFalse`, which
     // moved by one. `after` is the SAMPLER over `Model.Numbers`, not the procedures: both
     // weakenings are false and both are written in constants that model computes, `NUM_LT` for
