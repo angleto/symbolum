@@ -423,6 +423,20 @@ final class Propositional private (
 object Propositional {
 
   /**
+   * Whether an atom is a bare proposition: a variable or a constant of type `bool`, and not an
+   * application or an abstraction.
+   *
+   * Over atoms of this kind the skeleton is the whole statement, so a countermodel of the skeleton
+   * is a countermodel of the claim. Over any other the atom carries a meaning this procedure does
+   * not read, and `LogicError.SkeletonFailsAt.interpreted` is how a caller tells the two apart.
+   * `Minimal` addresses by the same criterion, which is why it is written once, here.
+   */
+  def bare(atom: Term): Boolean = atom match {
+    case _: FVar | _: Const => Term.typeOf(atom) == Type.Bool
+    case _ => false
+  }
+
+  /**
    * What a goal came out as, and the four are not one answer with a flag on it.
    *
    * [[Propositional.Verdict.Countermodel]] is the weak answer and the class comment says at length

@@ -143,13 +143,64 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     Remedy.of(reals, DoesNotFollow(atom, "LINARITH")) shouldBe a[Settled]
   }
 
-  it should "send a countermodel to a restatement and not to a decision" in {
+  it should "send a countermodel over bare propositions to a restatement and not to a decision" in {
     // `DoesNotFollow` goes to `Settled`, because a linear search that finished has an answer that
-    // no rephrasing changes. This one is the opposite: the atoms are uninterpreted, so restating
-    // the goal is exactly the move that can change the answer, and `PropositionalSpec` holds the
-    // goal that is true and fails here.
-    val atom = force(reals.term("0:real < x"))
-    Remedy.of(reals, SkeletonFailsAt(atom, Vector(atom -> false))) shouldBe a[RestateTheProblem]
+    // no rephrasing changes. Over bare propositions the skeleton is the claim, so the assignment is
+    // a countermodel of it, and restating the claim is the move.
+    val p = Term.variable("p", Type.Bool)
+    val q = Term.variable("q", Type.Bool)
+    val goal = force(reals.logic.mkDisj(p, q))
+    val remedy = Remedy.of(reals, SkeletonFailsAt(goal, Vector(p -> false, q -> false)))
+
+    remedy shouldBe a[RestateTheProblem]
+    remedy.message should include("a goal that holds")
+  }
+
+  it should "not tell a claim over arithmetic atoms to restate itself as one that holds" in {
+    // The two claims the card was opened on, both true and both refused by their skeleton at
+    // `0f903571` with "restate it as a goal that holds", which reads as a verdict of falsity. The
+    // address over the naturals proves them now, so the refusal is built here rather than reached;
+    // `AskSpec` reaches one that is still refused. What is asserted is both halves of the
+    // acceptance: no advice to make the claim true, and the fragment each atom belongs to named.
+    val wide = garden.xeno.symbolum.theories.Chain.standard.widest
+    def atom(text: String): Term = force(wide.term(text))
+
+    val positiveN = atom("0 < n:num")
+    val positiveM = atom("0 < m:num")
+    val sum = atom("0 < n:num + m")
+    val claim = force(wide.proposition("!n:num. !m:num. 0 < n ==> 0 < m ==> 0 < n + m"))
+    val first = Remedy.of(wide, SkeletonFailsAt(claim, Vector(positiveN -> true, positiveM -> true, sum -> false)))
+
+    val less = atom("n:num < m")
+    val atMost = atom("m:num <= n")
+    val total = force(wide.proposition("!n:num. !m:num. n < m \\/ m <= n"))
+    val second = Remedy.of(wide, SkeletonFailsAt(total, Vector(less -> false, atMost -> false)))
+
+    for (remedy <- Vector(first, second)) withClue(s"${remedy.message}\n") {
+      remedy shouldBe a[AskDifferently]
+      remedy.message should not include "a goal that holds"
+      remedy.message should include("says nothing about the claim")
+      remedy.message should include("a comparison of naturals")
+    }
+    // Every atom named, in the theory's notation, and not only the first.
+    second.message should include(s"${wide.show(less)} is a comparison of naturals")
+    second.message should include(s"${wide.show(atMost)} is a comparison of naturals")
+  }
+
+  it should "name an atom's fragment by the address a goal of its shape is sent to" in {
+    // One atom per address the match names that a skeleton atom can reach, so a row renamed in
+    // `Prove.Address` or answered by the wrong phrase is red here rather than on a page.
+    val order = force(reals.term("0:real < x"))
+    val equation = force(reals.term("x:real = x"))
+    val goal = force(reals.logic.mkDisj(order, equation))
+    val remedy = Remedy.of(reals, SkeletonFailsAt(goal, Vector(order -> false, equation -> false)))
+
+    remedy.message should include(s"${reals.show(order)} is an inequality, LINARITH's")
+    remedy.message should include(s"${reals.show(equation)} is an equation between reals")
+    // Without a theory nothing has an address, and the atom is still not called false.
+    val bare = Remedy.of(SkeletonFailsAt(goal, Vector(order -> false, equation -> false)))
+    bare shouldBe a[AskDifferently]
+    bare.message should include("a statement with a meaning of its own")
   }
 
   /**

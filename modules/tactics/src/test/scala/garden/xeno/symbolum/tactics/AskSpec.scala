@@ -51,6 +51,22 @@ class AskSpec extends AnyFlatSpec with Matchers {
     page should include("inferences over 2 axioms")
   }
 
+  "A true claim the propositional skeleton cannot settle" should "not be told to restate itself as one that holds" in {
+    // True, and refused through 2026-12-11 with "restate it as a goal that holds; its propositional
+    // skeleton fails at 0 < exp x := false, x = x := false". Its conclusion is a disjunction over
+    // the reals, which no arithmetic address takes, so the skeleton is all that is asked; what the
+    // page says about that has to be that the skeleton is not the claim, and which procedure each
+    // atom belongs to. The claim and its refusal are the card's shape on an address that still
+    // reaches it, after the naturals' address took the two the card was opened on.
+    val page = Ask.of("!x:real. 0 < exp x \\/ x = x")
+
+    page should startWith("Unsettled:")
+    page should not include "a goal that holds"
+    page should include("says nothing about the claim")
+    page should include("0 < exp x is an inequality, LINARITH's")
+    page should include("x = x is an equation between reals")
+  }
+
   "A claim already read" should "be answered from the term, without going through the text" in {
     // The overload a caller holding a `Term` wants, which nothing reached. Asserted against the
     // text route rather than against a fixed page, so it stays true when the printer changes.

@@ -243,6 +243,28 @@ object Remedy {
    * The theory is optional rather than required because the mapping is also used where none is at
    * hand, and a required argument would have every caller invent one.
    */
+  /**
+   * Which procedure an atom of a propositional skeleton belongs to, as the noun phrase a refusal
+   * names it by.
+   *
+   * The address is `Prove`'s own and not a shape test written here, so an atom is named by the
+   * procedure a goal of that shape is sent to; an address added there that this match does not
+   * name stops the build here. Without a theory there is no address to ask, and the atom is named
+   * for the one thing known about it.
+   */
+  private def fragmentOf(atom: Term, reals: Option[Signature]): String =
+    reals.fold("a statement with a meaning of its own")(signature =>
+      Prove.addressOf(signature, atom) match {
+        case Prove.Address.Order => "an inequality, LINARITH's"
+        case Prove.Address.Equation => "an equation between reals, RING's and LINARITH's"
+        case Prove.Address.Naturals => "a comparison of naturals, the arithmetic over the naturals'"
+        case Prove.Address.Evaluation => "a defined constant at numerals, Value's"
+        case Prove.Address.Series => "a question about a series, Convergence's"
+        case Prove.Address.Propositional => "a statement of propositions"
+        case Prove.Address.Nobody(_) => "in no procedure's fragment"
+      }
+    )
+
   private def write(term: Term, reals: Option[Signature]): String =
     reals.fold(term.toString)(_.show(term))
 
@@ -355,15 +377,26 @@ object Remedy {
     // back as `(x = (BIT1 (BIT1 (BIT0 (BIT0 (BIT0 (BIT1 1)))))))`. It carries the pairs now, and
     // this is the only place that has a theory to render them against.
     //
-    // `RestateTheProblem` and not `Settled`, which is where `DoesNotFollow` goes: the atoms are
-    // uninterpreted, so what failed is the skeleton and restating the goal is exactly the move that
-    // can change the answer. The refusal's own documentation carries why that is not a decision.
-    case SkeletonFailsAt(_, assignment) =>
-      RestateTheProblem(
-        "a goal that holds; its propositional skeleton fails at " +
-          assignment.map { case (atom, value) => s"${write(atom, reals)} := $value" }
-            .mkString(", ")
-      )
+    // Two answers, and which atoms the skeleton was built over decides between them. Over bare
+    // propositions the skeleton is the claim and the assignment a countermodel of it, so restating
+    // the claim is the move. Over atoms with a meaning of their own, `0 < n` or `x = x`, the
+    // assignment reads them as independent and can give them values no reading has (`x = x :=
+    // false` is one this produced), so it says nothing about the claim. Until 2026-12-12 both went
+    // to "restate it as a goal that holds", and on a true claim that reads as a verdict of falsity:
+    // `!x:real. 0 < exp x \/ x = x` got it. Neither is `Settled`, which is where `DoesNotFollow`
+    // goes, because the procedure's fragment ends at the connectives and not at the claim.
+    case refusal @ SkeletonFailsAt(_, assignment) =>
+      val values =
+        assignment.map { case (atom, value) => s"${write(atom, reals)} := $value" }.mkString(", ")
+      if (refusal.interpreted.isEmpty)
+        RestateTheProblem(s"a goal that holds; its propositional skeleton fails at $values")
+      else
+        AskDifferently(
+          s"its propositional skeleton fails at $values, with the atoms read as independent " +
+            "propositions, which says nothing about the claim: " +
+            refusal.interpreted.map(atom => s"${write(atom, reals)} is ${fragmentOf(atom, reals)}").mkString(", ") +
+            "; ask a part one of those reads, or split on an atom and ask each case"
+        )
 
     // `Settled` rather than `RestateTheProblem`, which is what this arrived as while it was a
     // `NotOfForm`, and the difference is the whole of the case. Restating is how to find out
