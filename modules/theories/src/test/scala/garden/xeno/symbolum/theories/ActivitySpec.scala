@@ -73,6 +73,43 @@ class ActivitySpec extends AnyFlatSpec with Matchers {
     register.status(period) shouldBe empty
   }
 
+  /** `count` outermost units of a second each, back to back. */
+  private def shortUnits(register: Activity.Register, now: AtomicLong, count: Int): Unit =
+    (0 until count).foreach(_ => register.within("Prove", Activity.NoDetail) { now.addAndGet(second); () })
+
+  it should "name a run of short units by how many and since when, and nothing a nanosecond before" in {
+    // What `ReachSpec` is: no unit a minute old, and a minute and a half of them.
+    val (register, now) = registerAt(0L)
+    shortUnits(register, now, 59)
+    val (young, old) = register.within("Prove", () => "the sixtieth") {
+      now.addAndGet(second - 1)
+      val young = register.status(period)
+      now.addAndGet(1 + 10 * second)
+      (young, register.status(period))
+    }
+    young shouldBe empty
+    old should have size 1
+    old.head should startWith("[symbolum 1m10s]")
+    old.head should include("59 done in 1m10s, now Prove 11s: the sixtieth")
+  }
+
+  it should "carry a run across a pause of the gap, and start a new one after a longer pause" in {
+    val gap = Activity.GapSeconds * second
+    def after(pause: Long): Vector[String] = {
+      val (register, now) = registerAt(0L)
+      shortUnits(register, now, 40)
+      now.addAndGet(pause)
+      register.within("Prove", Activity.NoDetail) {
+        now.addAndGet(30 * second)
+        register.status(period)
+      }
+    }
+    // Across the gap the run is 40 + 5 + 30 seconds old and is named; a nanosecond longer, the
+    // run began after the pause and is 30 seconds old, so nothing is said.
+    after(gap).head should include("40 done in 1m15s, now Prove 30s")
+    after(gap + 1) shouldBe empty
+  }
+
   it should "restore the outer unit when an inner one ends" in {
     val (register, now) = registerAt(0L)
     val lines = register.within("outer", () => "kept") {

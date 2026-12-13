@@ -7,11 +7,16 @@
 #      "nothing a nanosecond before" and "not render a detail it does not print" must fail.
 #   2-never-forgets: a unit that ends leaves its frame behind; "forget a unit once it ends" and
 #      "restore the outer unit" must fail.
+#   3-runs-never-continue: every outermost unit starts a run of its own, so a loop of short units
+#      is never older than its current unit; "name a run of short units" and "carry a run across a
+#      pause of the gap" must fail.
 #
-# WHAT WAS SEEN, 2026-12-13, on branch long-run-activity before its first commit: the control 13
-# of 13; 1-prints-everything red on exactly the two tests named above, 11 of 13; 2-never-forgets red
-# on the two named above and on the heartbeat's end-to-end test, 10 of 13, because the short unit it
-# expects silence from never leaves the register. Each failure an assertion, none a compile error.
+# WHAT WAS SEEN, 2026-12-13. Before the runs: the control 13 of 13; 1-prints-everything red on
+# the two tests named above; 2-never-forgets red on those two and the heartbeat's end-to-end test.
+# With the runs, on branch activity-runs before its commit: the control 15 of 15;
+# 1-prints-everything red on 4 (its two, and both run tests); 3-runs-never-continue red on exactly
+# its two; 2-never-forgets red on 5 (its two, the end-to-end test, both run tests). Each failure an
+# assertion, none a compile error.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -35,6 +40,13 @@ echo "################ 1-prints-everything" >> "$LOG"
   'case Some(started) if now - started >= 0L =>' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 1-prints-everything" >> "$LOG"
+
+echo "################ 3-runs-never-continue" >> "$LOG"
+"$P" "$SOURCE" \
+  '.filter(previous => now - previous.lastEnded <= gap)' \
+  '.filter(previous => false)' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 3-runs-never-continue" >> "$LOG"
 
 echo "################ 2-never-forgets" >> "$LOG"
 "$P" "$SOURCE" \

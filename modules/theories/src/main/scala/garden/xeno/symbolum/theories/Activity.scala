@@ -22,11 +22,14 @@ import scala.util.control.NonFatal
  * Code that does a unit of work names it with [[Activity.within]], and a pass over many items opens
  * a [[Activity.Batch]] and advances it per item. Both are records in a [[Activity.Register]], one
  * stack of frames per thread, and recording costs a list cons and a map write: nothing is printed
- * and nothing is rendered there. A daemon thread, the [[Activity.Heartbeat]], looks at the register
- * once a second and prints, at most once per period, only when the **oldest** unit still open has
- * been open longer than that period. Then it prints, on standard error, one line per open batch (how many of how many,
- * and for how long) and one per busy thread, naming the unit it started with and the innermost one
- * it is in, each with its age.
+ * and nothing is rendered there. Beside the stack each thread has a [[Activity.Run]], its outermost
+ * units one after another with pauses no longer than [[Activity.GapSeconds]], which is what makes a
+ * loop of short units as visible as one long unit. A daemon thread, the [[Activity.Heartbeat]], looks
+ * at the register once a second and prints, at most once per period, only when an open batch or a
+ * busy thread's run is older than that period. Then it prints, on standard error, one line per open
+ * batch (how many of how many, and for how long) and one per busy thread: how many units its run
+ * has finished and since when, the unit it started with and the innermost one it is in, each with
+ * its age.
  *
  * So a run shorter than the period prints nothing at all, which is most of the suite, and a long
  * one prints a status every period until it ends. That is the trade the suite log asks for: a
@@ -67,6 +70,21 @@ object Activity {
   /** Busy threads named on one status, the oldest first; the rest are counted. */
   val ThreadsShown: Int = 4
 
+  /**
+   * The longest pause between two units on one thread that still counts them as one run.
+   *
+   * A corpus is a loop of short units, each well under a period: `ReachSpec` puts a statement to the
+   * prover at a time, and in the whole suite of 2026-12-13 it ran its minute and a half with nothing
+   * printed, because no single unit was ever a minute old. What is long there is the run, so the
+   * register keeps one per thread, from the first outermost unit after a pause to now. Five seconds
+   * is far above the bookkeeping between two items of a loop and far below a period, so a run is a
+   * loop and a thread that went idle and came back is a new one.
+   */
+  val GapSeconds: Int = 5
+
+  /** A thread's outermost units one after another: when the first began, how many have ended, when the last did. */
+  final case class Run(started: Long, finished: Int, lastEnded: Long)
+
   /** One unit of work open on one thread: what it is, a detail rendered only when printed, and when it began. */
   final case class Frame(what: String, detail: () => String, started: Long)
 
@@ -89,18 +107,30 @@ object Activity {
    */
   final class Register(val clock: () => Long) {
     private val stacks = new ConcurrentHashMap[Thread, List[Frame]]
+    private val runs = new ConcurrentHashMap[Thread, Run]
     private val batches = ConcurrentHashMap.newKeySet[Batch]()
+    private val gap = GapSeconds * 1000000000L
 
     /** `body`, recorded as the unit `what` on this thread for as long as it runs. */
     def within[A](what: String, detail: () => String)(body: => A): A = {
       val thread = Thread.currentThread
       val outer = Option(stacks.get(thread)).getOrElse(Nil)
-      stacks.put(thread, Frame(what, detail, clock()) :: outer)
+      val now = clock()
+      // An outermost unit continues the thread's run when the last one ended under a gap ago, and
+      // starts one otherwise. Only this thread writes its own entries, in both maps.
+      val run =
+        if (outer.nonEmpty) None
+        else {
+          val current = Option(runs.get(thread)).filter(previous => now - previous.lastEnded <= gap)
+            .getOrElse(Run(now, 0, now))
+          runs.put(thread, current)
+          Some(current)
+        }
+      stacks.put(thread, Frame(what, detail, now) :: outer)
       try body
       finally {
-        // Only this thread writes its own entry, so what it put there is what it takes back.
         if (outer.isEmpty) stacks.remove(thread) else stacks.put(thread, outer)
-        ()
+        run.foreach(current => runs.put(thread, current.copy(finished = current.finished + 1, lastEnded = clock())))
       }
     }
 
@@ -113,27 +143,42 @@ object Activity {
     }
 
     /**
-     * What a heartbeat prints now: nothing when the oldest open unit is younger than `period`
-     * nanoseconds, otherwise a line per batch and per busy thread.
+     * What a heartbeat prints now: nothing when every open batch, and every busy thread's run, is
+     * younger than `period` nanoseconds, otherwise a line per batch and per busy thread.
+     *
+     * A thread is busy while a unit is open on it, and busy since its run began; a run of one unit
+     * is that unit, so a single long unit is reported as it always was. A thread between two units
+     * of a run is not named, and nothing is lost by that: a gap is a few milliseconds of a loop's
+     * bookkeeping, and the next look finds it inside the next unit.
      */
     def status(period: Long): Vector[String] = {
       val now = clock()
+      // A run whose thread went idle for longer than a gap is over, and this is where it is let go,
+      // so the map holds the threads busy recently rather than every thread that ever recorded.
+      runs.asScala.foreach { case (thread, run) =>
+        if (!stacks.containsKey(thread) && now - run.lastEnded > gap) runs.remove(thread, run)
+      }
       val open = batches.asScala.toVector.sortBy(_.started)
-      val busy = stacks.asScala.toVector.collect { case (thread, frames) if frames.nonEmpty => (thread, frames) }
-        .sortBy { case (_, frames) => frames.last.started }
-      val oldest = (open.map(_.started) ++ busy.map { case (_, frames) => frames.last.started }).minOption
+      val busy = stacks.asScala.toVector
+        .collect { case (thread, frames) if frames.nonEmpty =>
+          val run = Option(runs.get(thread)).filter(_.started <= frames.last.started)
+          (thread, frames, run.fold(frames.last.started)(_.started), run.fold(0)(_.finished))
+        }
+        .sortBy(_._3)
+      val oldest = (open.map(_.started) ++ busy.map(_._3)).minOption
       oldest match {
         case Some(started) if now - started >= period =>
           val since = s"[symbolum ${age(now - started)}]"
           val passes = open.map(batch => s"$since ${batch.title}: ${batch.done} of ${batch.total}, ${age(now - batch.started)}")
-          val threads = busy.take(ThreadsShown).map { case (thread, frames) =>
+          val threads = busy.take(ThreadsShown).map { case (thread, frames, busySince, finished) =>
             val first = frames.last
             val inner = frames.head
             val path =
               if (frames.size == 1) s"${first.what} ${age(now - first.started)}"
               else s"${first.what} ${age(now - first.started)} > ${inner.what} ${age(now - inner.started)}"
+            val sofar = if (finished == 0) "" else s"$finished done in ${age(now - busySince)}, now "
             val detail = rendered(if (inner.detail eq NoDetail) first.detail else inner.detail)
-            s"$since ${thread.getName}: $path${if (detail.isEmpty) "" else s": $detail"}"
+            s"$since ${thread.getName}: $sofar$path${if (detail.isEmpty) "" else s": $detail"}"
           }
           val more = busy.size - ThreadsShown
           passes ++ threads ++ (if (more > 0) Vector(s"$since and $more more thread(s) busy") else Vector.empty)
@@ -218,7 +263,12 @@ object Activity {
   /** The process's register, over the JVM's monotonic clock. */
   val register: Register = new Register(() => System.nanoTime())
 
-  /** Started the first time anything is recorded, and only if the period is not `0`. */
+  /**
+   * Started the first time anything is recorded, and only if the period is not `0`. With the
+   * heartbeat off nothing is recorded either, since nobody would read it: a run is let go by the
+   * status that finds it idle, so recording with no status would keep one per thread for the life
+   * of the process.
+   */
   private lazy val heartbeat: Option[Heartbeat] =
     periodFrom(Option(System.getProperty(HeartbeatProperty))).map { period =>
       val beating = new Heartbeat(register, period, System.err)
@@ -227,20 +277,14 @@ object Activity {
     }
 
   /** `body`, recorded in the process's register as the unit `what`, with `detail` printed if it runs long. */
-  def within[A](what: String, detail: => String)(body: => A): A = {
-    heartbeat
-    register.within(what, () => detail)(body)
-  }
+  def within[A](what: String, detail: => String)(body: => A): A =
+    if (heartbeat.isEmpty) body else register.within(what, () => detail)(body)
 
   /** `body`, recorded as the unit `what`, with no detail. */
-  def within[A](what: String)(body: => A): A = {
-    heartbeat
-    register.within(what, NoDetail)(body)
-  }
+  def within[A](what: String)(body: => A): A =
+    if (heartbeat.isEmpty) body else register.within(what, NoDetail)(body)
 
   /** `body`, given a batch of `total` items in the process's register. */
-  def batch[A](title: String, total: Int)(body: Batch => A): A = {
-    heartbeat
-    register.batch(title, total)(body)
-  }
+  def batch[A](title: String, total: Int)(body: Batch => A): A =
+    if (heartbeat.isEmpty) body(new Batch(title, total, 0L)) else register.batch(title, total)(body)
 }
