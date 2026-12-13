@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.Logic
-import garden.xeno.symbolum.theories.{Library, Signature}
+import garden.xeno.symbolum.theories.{Activity, Library, Signature}
 
 /**
  * The half of the discovery loop that proposes, which did not exist.
@@ -224,10 +224,13 @@ final class Propose private (val novelty: Novelty, val library: Library, val log
    */
   def readings(of: Vector[Proposal], threads: Int = Parallel.threads): Vector[Taken] = {
     val unread = of.map(_.claim).distinct.filterNot(read.containsKey)
-    Parallel.map(unread, threads) { claim =>
-      val started = System.nanoTime()
-      val reading = novelty.of(claim).toOption
-      Taken(reading, (System.nanoTime() - started) / 1000000L)
+    Activity.batch("readings of proposals", unread.size) { pass =>
+      Parallel.map(unread, threads) { claim =>
+        val started = System.nanoTime()
+        val reading = Activity.within("reading", reals.show(claim))(novelty.of(claim).toOption)
+        pass.advance()
+        Taken(reading, (System.nanoTime() - started) / 1000000L)
+      }
     }.zip(unread).foreach { case (taken, claim) => read.putIfAbsent(claim, taken) }
     of.map(proposal => read.get(proposal.claim))
   }

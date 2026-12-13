@@ -419,6 +419,10 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     // `|- F` from.
     "Domain" -> DeclaresNothing,
 
+    // A register of what each thread is doing and a heartbeat that prints it on standard error
+    // when a unit runs longer than a minute: no type, no constant, no axiom, and nothing it holds
+    // reaches a theorem.
+    "Activity" -> NotADevelopment,
     "Certificate" -> NotADevelopment,
     "Chain" -> NotADevelopment,
     "Coefficient" -> NotADevelopment,
