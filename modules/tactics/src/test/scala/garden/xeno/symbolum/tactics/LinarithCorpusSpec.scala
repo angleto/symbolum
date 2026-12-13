@@ -30,11 +30,19 @@ import garden.xeno.symbolum.theories.*
  *    prover; it is the width of the reader, which is deliberately narrow. An unreadable hypothesis
  *    makes its whole declaration unreadable rather than being dropped, which is what keeps a limit
  *    of the reader from being counted as a failure of the prover.
- *  - **another theory's**: the declaration is about `ℕ` or `ℤ`. This is the bucket that matters
- *    most for honesty, and it is not a reader limitation. Over the integers `x < y` gives
- *    `x + 1 <= y`, which is false over the reals, so reading such a goal as a goal about the reals
- *    would be reading a different statement. The theory here has no naturals, so those declarations
- *    are not put to it at all.
+ *  - **another theory's**: the declaration is about `ℤ`, or about `ℕ` beside another type through
+ *    a coercion. Not a reader limitation: over the integers `x < y` gives `x + 1 <= y`, which is
+ *    false over the reals, so reading such a goal over the reals would be reading a different
+ *    statement, and this theory has no route for a linear goal over the integers. A statement
+ *    about `ℕ` and `ℚ` at once is about the coercion between them, which reading either half
+ *    alone would drop.
+ *  - **over the naturals alone**, proved or refused: every variable is a natural and nothing is
+ *    ascribed another type, so the declaration is read as a claim over `num` and put to the whole
+ *    tactic surface, which addresses it to the arithmetic over the naturals, where `x < y` does
+ *    give `x + 1 <= y`. Until 2026-12-13 these were in the bucket above, under a sentence saying
+ *    the theory had no naturals, which stopped being true when `num` became a defined type and
+ *    was a decision about a route rather than a fact once the naturals had one. A refusal here is
+ *    named by line, not excused: the corpus says the claim is true.
  *  - **outside the fragment**: read, and refused by [[Translate]] by name: a fractional literal, an
  *    exponent it will not expand, or a function the theory has no constant for. Division was the
  *    whole of this bucket until 2026-09-09, when [[Translate]] learned that reading `x / y` asks
@@ -57,10 +65,13 @@ class LinarithCorpusSpec extends AnyFlatSpec with Matchers {
   private val NoticeFile: String = "third-party/mathlib/README.md"
 
   private enum Outcome:
-    case Proved, Unreadable, ForeignType, Outside, NotLinear, Unproved
+    case Proved, Unreadable, ForeignType, Outside, NotLinear, Unproved, NaturalsProved, NaturalsRefused
 
-  /** The types whose statements are not statements about an ordered field. */
-  private val Discrete: Set[String] = Set("ℕ", "ℤ", "Nat", "Int")
+  /** The integers, whose statements this theory has no route for. */
+  private val Integers: Set[String] = Set("ℤ", "Int")
+
+  /** The naturals, whose statements are read over `num` and put to the tactic surface. */
+  private val Naturals: Set[String] = Set("ℕ", "Nat")
 
   private def read(relative: String): String =
     LeanCorpus.read(relative).getOrElse(fail(s"cannot find $relative"))
@@ -68,6 +79,10 @@ class LinarithCorpusSpec extends AnyFlatSpec with Matchers {
   private val reals = Real.standard
   private val linarith = Linarith.standard
   private val realType: Type = TyApp(Real.TypeName, Nil)
+
+  /** The tactic surface over the standard chain, which addresses a goal over `num` to the naturals. */
+  private lazy val prover: Prove =
+    Prove.construct(Chain.standard).fold(error => fail(s"the tactic surface: $error"), identity)
 
   private val corpus: Vector[LeanCorpus.Declaration] =
     LeanCorpus.declarations(read(CorpusFile))
@@ -201,6 +216,124 @@ class LinarithCorpusSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  /* --------------------------------------------------------------- reading over the naturals */
+
+  /**
+   * The types a text ascribes to a parenthesised term, `(q : Rat)` giving `Rat`.
+   *
+   * The reader keeps a literal under an ascription and drops the type, which is right over an
+   * ordered field and wrong here: `(2 : ℤ) ^ i ≤ 2 ^ n` over naturals `i` and `n` is a statement
+   * about the integers, and read with the ascription gone it would be one about `num`, where `-`
+   * truncates. So a declaration over the naturals is read over `num` only when no ascription in it
+   * names another type.
+   */
+  private def ascriptions(text: String): Vector[String] =
+    """\(\s*[^():]+:\s*([^\s()]+)\s*\)""".r.findAllMatchIn(text).map(_.group(1)).toVector
+
+  /** The relation part of a binder group, after its first colon, or nothing for an instance. */
+  private def relationText(group: String): String =
+    if (group.startsWith("[")) ""
+    else group.indexOf(':') match {
+      case -1 => ""
+      case at => group.substring(at + 1, group.length - 1)
+    }
+
+  /**
+   * An expression as text over `num`, or why it is not one.
+   *
+   * Sum, product and whole literals are the naturals' own and read as they are written. Subtraction
+   * over `ℕ` truncates and so does `-` over `num`, but the two are not the same spelling here, where
+   * `-` keeps the prefix form; division floors in both and has the same problem; a power is
+   * `Power`'s over the reals. Each is refused by name rather than read, which is the one place a
+   * wrong reading could come from.
+   */
+  private def overNaturals(expression: garden.xeno.symbolum.Expr, names: Map[String, String]): Either[String, String] = {
+    import garden.xeno.symbolum.{Add, Div, Mul, Neg, Num, Pow, Sub, Var}
+    def all(parts: Vector[garden.xeno.symbolum.Expr], operator: String): Either[String, String] =
+      parts
+        .foldLeft(Right(Vector.empty): Either[String, Vector[String]]) { (acc, part) =>
+          acc.flatMap(done => overNaturals(part, names).map(done :+ _))
+        }
+        .map(_.mkString("(", s" $operator ", ")"))
+    expression match {
+      case Var(name) => names.get(name).toRight(s"$name is not a variable the declaration binds")
+      case n: Num =>
+        val (numerator, denominator) = n.fraction
+        if (denominator == 1 && numerator >= 0 && garden.xeno.symbolum.Rational.isWhole(numerator))
+          Right(numerator.toLong.toString)
+        else Left(s"$n is not a natural number")
+      case Add(terms) => all(terms, "+")
+      case Mul(factors) => all(factors, "*")
+      case _: Sub => Left("subtraction over the naturals truncates, and is not read here")
+      case _: Div => Left("division over the naturals floors, and is not read here")
+      case _: Neg => Left("a negation is not a natural number")
+      case _: Pow => Left("a power over the naturals is not read here")
+      case other => Left(s"$other is not read over the naturals")
+    }
+  }
+
+  /** A relation as text over `num`. */
+  private def overNaturals(relation: LeanSyntax.Relation, names: Map[String, String]): Either[String, String] = {
+    val symbol = relation.comparison match {
+      case LeanSyntax.Comparison.Less => "<"
+      case LeanSyntax.Comparison.LessEqual => "<="
+      case LeanSyntax.Comparison.Equal => "="
+    }
+    for {
+      left <- overNaturals(relation.left, names)
+      right <- overNaturals(relation.right, names)
+    } yield s"$left $symbol $right"
+  }
+
+  /**
+   * A declaration whose every variable is a natural, read over `num` and put to the tactic surface.
+   *
+   * The variables are renamed `v0`, `v1` and so on in the order they are bound, since a Lean name
+   * such as `p'` is not an identifier here; the text is the claim `Ask` would be given, and what
+   * comes back is the surface's own verdict, proved or refused with its message.
+   */
+  private def naturals(binders: Vector[Binder], goalText: String): (Outcome, String) = {
+    val variables = binders.collect { case Binder.Variables(names, _) => names }.flatten
+    val names = variables.zipWithIndex.map { case (name, index) => name -> s"v$index" }.toMap
+    val hypotheses = binders.collect { case Binder.Assumption(relation) => relation }
+
+    // A goal the reader does not read is the reader's width, as it is over the reals; a goal it
+    // reads and that has no spelling over `num` is outside the fragment.
+    val read: Either[String, Option[LeanSyntax.Relation]] =
+      if (goalText.trim == "False") Right(None) else LeanSyntax.relation(goalText).map(Some(_))
+
+    val premises = hypotheses.foldLeft(Right(Vector.empty): Either[String, Vector[String]]) { (acc, relation) =>
+      acc.flatMap(done => overNaturals(relation, names).map(done :+ _))
+    }
+
+    read match {
+      case Left(why) => (Outcome.Unreadable, why)
+      case Right(relation) =>
+        (for {
+          goal <- relation.fold(Right("F"): Either[String, String])(overNaturals(_, names))
+          facts <- premises
+        } yield {
+          val body = if (facts.isEmpty) goal else facts.map(f => s"($f)").mkString(" /\\ ") + s" ==> ($goal)"
+          variables.map(name => s"!${names(name)}:num. ").mkString + body
+        }) match {
+          case Left(why) => (Outcome.Outside, why)
+          case Right(claim) => attempted(claim)
+        }
+    }
+  }
+
+  /** A claim over `num` put to the tactic surface. */
+  private def attempted(claim: String): (Outcome, String) =
+    prover.reals.proposition(claim) match {
+      case Left(error) => (Outcome.Unreadable, s"$claim: ${error.message}")
+      case Right(goal) =>
+        prover(goal) match {
+          case Right(_) => (Outcome.NaturalsProved, claim)
+          case Left(error) =>
+            (Outcome.NaturalsRefused, s"$claim: ${error.message.linesIterator.nextOption().getOrElse("")}")
+        }
+    }
+
   /* ------------------------------------------------------------------ the measurement */
 
   private lazy val outcomes: Vector[(LeanCorpus.Declaration, Outcome, String)] =
@@ -210,13 +343,21 @@ class LinarithCorpusSpec extends AnyFlatSpec with Matchers {
 
         case Some((groups, goalText)) =>
           val binders = groups.map(binder)
-          val foreign = binders.collect {
-            case Binder.Variables(_, typeName) if Discrete.contains(typeName) => typeName
-          }
+          val types = binders.collect { case Binder.Variables(_, typeName) => typeName }.distinct
+          val integers = types.filter(Integers.contains)
           val unusable = binders.collect { case Binder.Unusable(text) => text }
 
-          if (foreign.nonEmpty) (Outcome.ForeignType, foreign.distinct.mkString(", "))
-          else if (unusable.nonEmpty) (Outcome.Unreadable, s"a hypothesis: ${unusable.head}")
+          if (integers.nonEmpty) (Outcome.ForeignType, integers.mkString(", "))
+          else if (types.exists(Naturals.contains)) {
+            // Over the naturals alone, or beside another type. Beside one, the statement is about a
+            // coercion between the two, and reading it over `num` would drop the coercion.
+            val besides =
+              (types.filterNot(Naturals.contains) ++
+                (groups.map(relationText) :+ goalText).flatMap(ascriptions).filterNot(Naturals.contains)).distinct
+            if (besides.nonEmpty) (Outcome.ForeignType, s"${types.filter(Naturals.contains).mkString(", ")} beside ${besides.mkString(", ")}")
+            else if (unusable.nonEmpty) (Outcome.Unreadable, s"a hypothesis: ${unusable.head}")
+            else naturals(binders, goalText)
+          } else if (unusable.nonEmpty) (Outcome.Unreadable, s"a hypothesis: ${unusable.head}")
           else
             // `False` as a goal is read, and it is not an exception to the syntax-only rule: it is
             // the same falsity the logic already has, and asking whether the premises imply it is
@@ -299,12 +440,13 @@ class LinarithCorpusSpec extends AnyFlatSpec with Matchers {
       s"${corpus.size} declarations, ${goals.size} closed by exactly linarith: " +
         s"proved ${count(Outcome.Proved)}, another theory's ${count(Outcome.ForeignType)}, " +
         s"unreadable ${count(Outcome.Unreadable)}, outside the fragment ${count(Outcome.Outside)}, " +
-        s"not linear ${count(Outcome.NotLinear)}, unproved ${count(Outcome.Unproved)}"
+        s"not linear ${count(Outcome.NotLinear)}, unproved ${count(Outcome.Unproved)}, " +
+        s"over the naturals proved ${count(Outcome.NaturalsProved)} and refused ${count(Outcome.NaturalsRefused)}"
     )
 
     // Where the excluded ones went, by line, because the size of a bucket is a claim about this
     // corpus that a reader should be able to check against the file rather than take on trust.
-    Outcome.values.filterNot(_ == Outcome.Proved).foreach { bucket =>
+    Outcome.values.filterNot(Set(Outcome.Proved, Outcome.NaturalsProved)).foreach { bucket =>
       val members = outcomes.collect { case (declaration, `bucket`, why) => s"${declaration.line} ($why)" }
       if (members.nonEmpty) info(s"$bucket: ${members.mkString(", ")}")
     }
@@ -354,6 +496,33 @@ class LinarithCorpusSpec extends AnyFlatSpec with Matchers {
     count(Outcome.Proved) should be >= 10
   }
 
+  /**
+   * The declarations over the naturals alone that the tactic surface refuses, by line, with why.
+   *
+   * Written out rather than counted, for the reason [[KnownUnproved]] is: an entry that starts being
+   * proved goes red here as well as one that starts being refused, so a limit that goes away takes
+   * its entry with it.
+   */
+  private val NaturalsRefusedKnown: Map[Int, String] = Map()
+
+  "The declarations over the naturals alone" should "be put to the tactic surface over num, and refused only by name" in {
+    val proved = outcomes.collect { case (declaration, Outcome.NaturalsProved, claim) => s"${declaration.line}: $claim" }
+    if (proved.nonEmpty) info(s"proved over num: ${proved.mkString("; ")}")
+
+    val refused = outcomes.collect { case (declaration, Outcome.NaturalsRefused, why) => declaration.line -> why }.toMap
+    withClue(s"refused over num and not named:\n${(refused -- NaturalsRefusedKnown.keySet).mkString("\n")}\n") {
+      (refused.keySet -- NaturalsRefusedKnown.keySet) shouldBe empty
+    }
+    withClue(s"named as refused and no longer refused, so remove them: ${NaturalsRefusedKnown.keySet -- refused.keySet}\n") {
+      (NaturalsRefusedKnown.keySet -- refused.keySet) shouldBe empty
+    }
+
+    // And not passing by reaching none of them: the corpus has declarations over the naturals alone
+    // that the reader reads, so a classification that sent every one elsewhere would leave both
+    // lists above empty and agreeing.
+    (count(Outcome.NaturalsProved) + count(Outcome.NaturalsRefused)) should be >= 4
+  }
+
   "The reader" should "refuse what it cannot read and turn round what it can" in {
     LeanSyntax.relation("a < b") should matchPattern {
       case Right(LeanSyntax.Relation(LeanSyntax.Comparison.Less, _, _)) =>
@@ -373,7 +542,9 @@ class LinarithCorpusSpec extends AnyFlatSpec with Matchers {
     val claims = Vector(
       s"| declarations in the file | ${corpus.size} |",
       s"| closed by exactly `linarith` | ${goals.size} |",
-      s"| about the naturals or the integers | ${count(Outcome.ForeignType)} |",
+      s"| about the integers, or the naturals beside another type | ${count(Outcome.ForeignType)} |",
+      s"| over the naturals alone, proved by the tactic surface | ${count(Outcome.NaturalsProved)} |",
+      s"| over the naturals alone, refused by the tactic surface | ${count(Outcome.NaturalsRefused)} |",
       s"| not read here | ${count(Outcome.Unreadable)} |",
       s"| refused as outside the fragment | ${count(Outcome.Outside)} |",
       s"| read, and not linear | ${count(Outcome.NotLinear)} |",
