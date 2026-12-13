@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
-import garden.xeno.symbolum.theories.{Chain, Convergence, Field, Ideal, Library, Linarith, LinearForm, NaturalLinear, Order, Real, RealTheory, Ring, Signature, Value}
+import garden.xeno.symbolum.theories.{Activity, Chain, Convergence, Field, Ideal, Library, Linarith, LinearForm, NaturalLinear, Order, Real, RealTheory, Ring, Signature, Value}
 
 /**
  * One entry point for "prove this goal", and one rule for which refusal survives.
@@ -160,6 +160,10 @@ final class Prove private (
    * a price.
    */
   def apply(goal: Term): Either[TacticError, Prove.Outcome] =
+    Activity.within("Prove", reals.show(goal)) { routed(goal) }
+
+  /** [[apply]], under the unit it is recorded as. */
+  private def routed(goal: Term): Either[TacticError, Prove.Outcome] =
     held(goal) match {
       case Some(theorem) => Right(Prove.Outcome.Settled(theorem))
       case None =>
@@ -225,7 +229,7 @@ final class Prove private (
    * `None` where there is no library, which is the same real configuration [[library]] describes.
    */
   private def chained(goal: Term): Option[Kernel.Thm] =
-    searchFor(goal) match {
+    Activity.within("chaining")(searchFor(goal)) match {
       case Some(Chaining.Outcome.Proved(theorem, _)) => Some(theorem)
       case _ => None
     }
@@ -267,6 +271,10 @@ final class Prove private (
    * the goal has no antecedent to assume, which `Context.of` answers.
    */
   def underHypotheses(goal: Term): Option[Kernel.Thm] =
+    Activity.within("hypotheses")(assumingHypotheses(goal))
+
+  /** [[underHypotheses]], under the unit it is recorded as. */
+  private def assumingHypotheses(goal: Term): Option[Kernel.Thm] =
     for {
       logic <- library.map(_._2)
       context <- Context.of(logic, goal)
@@ -368,7 +376,7 @@ final class Prove private (
       case Prove.Search.Chaining => chaining.isDefined
     }
 
-  private def held(goal: Term): Option[Kernel.Thm] = heldUnder(goal, None)
+  private def held(goal: Term): Option[Kernel.Thm] = Activity.within("library scan")(heldUnder(goal, None))
 
   /**
    * The same scan, over the goal's own hypotheses as well, where a caller assumed them.
@@ -408,16 +416,17 @@ final class Prove private (
    */
   private def decided(goal: Term): Either[TacticError, Prove.Outcome] =
     Prove.addressOf(reals, goal) match {
-      case Prove.Address.Order => TacticError.lift(linarith.prove(goal)).map(Prove.Outcome.Settled.apply)
+      case Prove.Address.Order =>
+        TacticError.lift(Activity.within("LINARITH")(linarith.prove(goal))).map(Prove.Outcome.Settled.apply)
 
       case Prove.Address.Equation =>
         // Both are the right address for an equation between reals: RING decides it by
         // normalising, LINARITH by bounding it on both sides. RING is asked first because it is
         // the one that decides the shape outright, and its refusal is the one kept when both fail.
-        ring.prove(goal) match {
+        Activity.within("RING")(ring.prove(goal)) match {
           case Right(theorem) => Right(Prove.Outcome.Settled(theorem))
           case Left(fromRing) =>
-            linarith.prove(goal) match {
+            Activity.within("LINARITH")(linarith.prove(goal)) match {
               case Right(theorem) => Right(Prove.Outcome.Settled(theorem))
 
               // Neither reads the hypotheses as anything but linear facts, and a conclusion that is a
@@ -426,7 +435,7 @@ final class Prove private (
               // never the one reported, because "not in the ideal" is unread rather than decided and
               // the refusals kept below say more about a goal that fails here.
               case Left(_) =>
-                ideal.prove(goal) match {
+                Activity.within("IDEAL")(ideal.prove(goal)) match {
                   case Right(theorem) => Right(Prove.Outcome.Settled(theorem))
 
                   // All three refused, and there are three things the refusal can be, in
@@ -446,13 +455,14 @@ final class Prove private (
       case Prove.Address.Propositional => propositionally(goal)
 
       case Prove.Address.Evaluation =>
-        evaluated(goal).map(Prove.Outcome.Settled.apply)
+        Activity.within("evaluation")(evaluated(goal)).map(Prove.Outcome.Settled.apply)
 
       case Prove.Address.Series =>
         convergence match {
           case None =>
             Left(FromLogic(NotOfForm("a prover built over a chain; this one has no series in it", goal)))
-          case Some(procedure) => TacticError.lift(procedure.prove(goal)).map(Prove.Outcome.Settled.apply)
+          case Some(procedure) =>
+            TacticError.lift(Activity.within("series")(procedure.prove(goal))).map(Prove.Outcome.Settled.apply)
         }
 
       case Prove.Address.Naturals =>
@@ -473,7 +483,7 @@ final class Prove private (
               case None =>
                 Left(FromLogic(NotOfForm("a prover built over a chain; this one has no naturals in it", goal)))
               case Some(procedure) =>
-                TacticError.lift(procedure.prove(goal)).map(Prove.Outcome.Settled.apply)
+                TacticError.lift(Activity.within("naturals")(procedure.prove(goal))).map(Prove.Outcome.Settled.apply)
             }
         }
 
@@ -483,7 +493,7 @@ final class Prove private (
 
   /** The propositional address: the free calculus first, then the classical procedure where there is one. */
   private def propositionally(goal: Term): Either[TacticError, Prove.Outcome] =
-    intuitionistic.prove(goal) match {
+    Activity.within("intuitionistic")(intuitionistic.prove(goal)) match {
       case Right(theorem) => Right(Prove.Outcome.Settled(theorem))
       // The refusal that survives is the second one where there is a second procedure, which is
       // the opposite of this class's usual rule and is right here for the reason that rule is:
@@ -516,7 +526,7 @@ final class Prove private (
           // given, so the refusal is the only thing that knows it, and a figure copied from the
           // constant would be a second way of saying it and the one that goes stale.
           case Some(classicalFragment) =>
-            TacticError.lift(classicalFragment.prove(goal)).map { theorem =>
+            TacticError.lift(Activity.within("classical")(classicalFragment.prove(goal))).map { theorem =>
               fromIntuitionistic match {
                 case BoundReached(limit, _, allowed, _) if limit == Intuitionistic.SearchName =>
                   Prove.Outcome.CutShort(theorem, limit, allowed)
@@ -541,7 +551,7 @@ final class Prove private (
    */
   private def lastResort(goal: Term): Option[Prove.Outcome] =
     propositionally(goal).toOption
-      .orElse(congruence.prove(goal).toOption.map(Prove.Outcome.Settled.apply))
+      .orElse(Activity.within("congruence")(congruence.prove(goal)).toOption.map(Prove.Outcome.Settled.apply))
 
   /**
    * Ground equational reasoning over the premises of a goal, with the propositional address on what

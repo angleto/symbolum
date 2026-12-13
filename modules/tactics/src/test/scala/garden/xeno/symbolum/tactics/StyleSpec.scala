@@ -231,6 +231,13 @@ class StyleSpec extends AnyFlatSpec with Matchers {
    * `Matcher` the caller never shares.
    */
   private val ReviewedMutableState: Map[String, String] = Map(
+    "Activity.scala" ->
+      ("what each thread is doing and how far each pass over many items has got, read by a daemon " +
+        "that prints a status line when a unit has been open longer than the period: a map from " +
+        "thread to its stack of frames, a set of open batches and each batch's count. Mutable " +
+        "because a second thread reads what the first is in the middle of, which is the whole " +
+        "point; each thread writes only its own entry, an entry is removed when its outermost unit " +
+        "ends, so the map is bounded by the threads busy now, and nothing it holds decides a result"),
     "Cyclotomic.scala" ->
       ("the table of cyclotomic polynomials by order, since `docs/adr/0087`: `Phi(n)` is computed " +
         "by dividing `x^n - 1` by every proper divisor's, recursively, so without it a product at " +

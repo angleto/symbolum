@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
-import garden.xeno.symbolum.theories.{Chain, Field, Library, Linarith, Order, Prose, Reach, Real, RealTheory, Signature}
+import garden.xeno.symbolum.theories.{Activity, Chain, Field, Library, Linarith, Order, Prose, Reach, Real, RealTheory, Signature}
 
 /**
  * Everything this system can say about one claim, gathered in one place.
@@ -74,7 +74,10 @@ final class Cost private (
    * it and the rest is about the proof. A decision without a proof settles it and says so. Only
    * after both fail is it worth asking what is missing, which is the expensive question.
    */
-  def of(claim: Term): Either[TacticError, Report] = prove(claim) match {
+  def of(claim: Term): Either[TacticError, Report] = Activity.within("Cost", reals.show(claim))(reported(claim))
+
+  /** [[of]], under the unit it is recorded as. */
+  private def reported(claim: Term): Either[TacticError, Report] = prove(claim) match {
     case Right(outcome) =>
       val theorem = outcome.theorem
       Right(
@@ -99,14 +102,14 @@ final class Cost private (
       )
 
     case Left(refusal) =>
-      priced(claim) match {
+      Activity.within("FIELD")(priced(claim)) match {
         // The refusal is dropped here and only here. `Prove` refuses a priced claim by naming the
         // price, so keeping it would print "no proof" above the theorem and its conditions, which
         // is the same fact twice and the second time as its own contradiction.
         case Some(report) => Right(report)
 
         case None =>
-          quantified.decide(claim) match {
+          Activity.within("quantified")(quantified.decide(claim)) match {
             case Right(Quantified.Holds) =>
               Right(Report(claim, Outcome.Holds, refusal = Some(refusal)))
 
@@ -142,7 +145,7 @@ final class Cost private (
    * Only exactness buys this. `Abduce.Gap.decisive` says which points qualify and why the exact
    * rational solver is not among them.
    */
-  private def withGap(report: Report): Report = abduce.missing(report.claim).toOption match {
+  private def withGap(report: Report): Report = Activity.within("abduction")(abduce.missing(report.claim)).toOption match {
     case None => report
     case Some(gap) =>
       report.copy(

@@ -522,7 +522,7 @@ object Chain {
    */
   private lazy val built: (Chain, Long) = {
     val started = System.nanoTime()
-    val chain = construct(Classical.standard, Real.constructed).fold(
+    val chain = Activity.within("building the standard chain")(construct(Classical.standard, Real.constructed)).fold(
       error => throw new IllegalStateException(s"the standard chain does not build: ${error.message}"),
       identity
     )
