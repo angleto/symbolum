@@ -646,8 +646,10 @@ nothing else. `nlinarith` and `polyrith` are different tactics; `linarith [h]` w
 |---|---|
 | declarations in the file | 149 |
 | closed by exactly `linarith` | 69 |
-| about the naturals or the integers | 24 |
-| not read here | 11 |
+| about the integers, or the naturals beside another type | 13 |
+| over the naturals alone, proved by the tactic surface | 5 |
+| over the naturals alone, refused by the tactic surface | 0 |
+| not read here | 17 |
 | refused as outside the fragment | 0 |
 | read, and not linear | 2 |
 | proved by LINARITH | 32 |
@@ -673,11 +675,24 @@ built on top of the ring.
 corpus found a defect in a tactic it was not measuring, which is the argument for reading a corpus
 rather than transcribing examples, arriving from a direction nobody planned.
 
-**The distance is almost entirely the theory rather than the procedure, and the largest bucket is
-the honest one.** Twenty-four of the sixty-nine are about `ℕ` or `ℤ`, and they are not attempted,
-because over the integers `x < y` gives `x + 1 <= y` and that is false over the reals: reading such
-a goal here would be reading a different statement, which is the failure `Translate` exists to
-prevent one level down. Two are not linear, and that bucket is attempted and refused rather than
+**The distance is the reader and the integers rather than the procedure.** The declarations about
+`ℤ`, or about `ℕ` beside another type through a coercion, are not attempted, because over the
+integers `x < y` gives `x + 1 <= y` and that is false over the reals: reading such a goal here would
+be reading a different statement, which is the failure `Translate` exists to prevent one level down,
+and the integers have no route of their own. A statement about `ℕ` and `ℚ` at once is about the
+coercion between them, and reading either half alone would drop it.
+
+**The declarations over the naturals alone are read over `num` since 2026-12-13**, and put to the
+whole tactic surface, which addresses them to the arithmetic over the naturals. Until then they sat
+in the bucket above under a sentence saying this theory had no naturals, which had been false since
+`num` became a defined type and had stopped being a reason once goals over `num` had an address.
+One of them is `n ≤ 3 ∧ n > 2 ⇒ n = 3`, which is false over the reals and true here only because a
+strict bound over the naturals is a gap of one: the route that proves it is the one the bucket's own
+argument asked for. Only a declaration that ascribes no other type is read this way, because the
+reader keeps a literal under an ascription and drops the type, so `(2 : ℤ) ^ i` over a natural `i`
+would otherwise come out as a claim over `num`, where `-` truncates.
+
+Two are not linear, and that bucket is attempted and refused rather than
 skipped: LINARITH multiplies its hypotheses in pairs when the linear search fails, so a non-variable
 atom no longer puts a goal outside the procedure by construction, and a suite that went on skipping
 them would have hidden the seven it can now decide.
