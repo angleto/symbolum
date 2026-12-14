@@ -1,7 +1,7 @@
 # 0092. A native image carries the theory, and names the toolchain it now trusts
 
 - **Status:** proposed
-- **Date:** 2026-12-14
+- **Date:** 2026-12-14, revised the same day before acceptance, when the owner made the native image one of three packagings beside the libraries and a JVM service in Docker
 
 ## Context
 
@@ -9,10 +9,17 @@ A program that wants one claim certified pays for the theory before it can ask. 
 chain is built by running the kernel, every time a process starts: about 30 s of CPU for
 `Linarith.standard` in a spike of 2026-11-18, and 179 s of CPU, 110 s of wall clock, for
 `Chain.standard` measured on 2026-12-14 at `8373183d` on Temurin 21, on a machine whose load average
-was under 3.5. A caller that creates a process for one call, a task in a distributed job or an
-activity in a workflow engine, cannot pay that. Running Symbolum as a server that keeps one theory
-for many callers was considered and rejected by the owner on 2026-11-18: the caller uses it as a
-library, inside its own process.
+was under 3.5. A long-lived JVM pays it once and a caller that creates a process for one call
+pays it every time, which makes Symbolum unusable from such a process.
+
+**This is one of three ways Symbolum is packaged, decided by the owner on 2026-12-14, and the
+other two are not affected by it.** The libraries reach a JVM as Maven coordinates, and a long-lived
+JVM process holding them pays the theory once. A Docker image runs Symbolum as a service on a JVM,
+for a caller that wants it over the network, and pays it once per container. The native image is
+installed directly, not shipped in a container, and is for the caller that neither of those
+serves: a process created for one call, or a program in another language that wants the prover
+inside its own process. This record is about the third, and only a certificate the third issues
+rests on what it adds.
 
 GraalVM's `native-image` can run a program's static initialisers while it builds the binary and
 write the objects they created into the binary, as an image heap the runtime maps at start. The
@@ -125,9 +132,11 @@ still leaves seconds per process, which is the cost this record exists to remove
 record into theorems exists today: `Proof` writes one and `modules/checker` reads it without
 producing a `Kernel.Thm`.
 
-**A server holding one theory.** It shares the cost across calls and needs no new toolchain, and it
-makes Symbolum a service to deploy and keep running beside every caller. The owner rejected it on
-2026-11-18.
+**A service holding one theory, as the only answer.** It shares the cost across calls, needs no new
+toolchain and leaves the trusted base where it is, and it is one of the three packagings for that
+reason. It is not an answer for a caller that wants the prover inside its own process, because
+every claim then crosses a network and the service is a component the caller has to size and keep
+running. So it stands beside the native image and does not replace it.
 
 **Checkpointing a JVM process and restoring it.** A restored process image is the same class of
 trust as an image heap, a whole heap written by one program and mapped by another, with the JIT's
@@ -140,8 +149,10 @@ shortens class loading and leaves the theory to be built at start. Not measured.
 **Identifying the toolchain by its package manager's name, or by the hash of an archive.**
 Decision 2 has the measurement: the same tree arrives in two archives with two hashes.
 
-**A container image for the toolchain.** Its digest would pin the toolchain as well and adds a
-container runtime to every build. The owner chose an installed toolchain on 2026-12-14.
+**A container image for the toolchain, or for the binary.** For the toolchain, its digest would pin
+it as well and adds a container runtime to every build; the owner chose an installed toolchain on
+2026-12-14. For the binary, a container adds nothing a direct installation lacks, since the binary
+needs no runtime beside it; the container Symbolum ships is the JVM service's.
 
 ## Prior art
 
@@ -152,8 +163,9 @@ knowledge of Isabelle, not from a measurement taken here.
 
 ## Consequences
 
-Each platform gets one build per kernel change, about 21 minutes and 1.6 GB on Linux in the spike,
-and its binary is a separate artefact with its own identity. A change to the kernel, to the chain
+The native image is built by `dist`, beside the tarball, as a step of packaging. Each platform gets
+one build per kernel change, about 21 minutes and 1.6 GB on Linux in the spike, and its binary is a
+separate artefact with its own identity. A change to the kernel, to the chain
 or to the toolchain invalidates every binary built before it, and decision 3 is what makes a stale
 one refuse to start rather than run. When this record is accepted, `AGENTS.md` names the image's
 additional trusted parts in its section on the trusted base, in the same change. The shared library
