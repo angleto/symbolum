@@ -1,0 +1,125 @@
+package garden.xeno.symbolum.tactics
+
+import org.scalatest.flatspec.AnyFlatSpec
+import org.scalatest.matchers.should.Matchers
+
+/**
+ * A theorem's price names the defined constants it holds for whatever they denote: those its
+ * statement names and its proof never opens the definition of. `docs/adr/0093`.
+ *
+ * The defect this reads is a theorem about a model that is true of every model. It reached a
+ * decision record elsewhere as "a tautology in which the run played no part", and a count of proved
+ * theorems cannot see it, because the theorem is proved.
+ *
+ * Each case below is chosen for the path by which a definition is or is not reached, since the
+ * walk is the whole of the feature: through the definition held as a fact, through another fact of
+ * the same document, through a datatype's facts, and not at all. There is no path that does not
+ * enter a citation: a document holds its definition as a fact (`Kernel.cite`), so even
+ * `rewrite twice` reaches the defining theorem through one, which the third perturbation below
+ * showed and which the first draft of this comment had wrong. What would make the reported case
+ * pass vacuously is a walk that reports nothing, and what would make the other three pass
+ * vacuously is a walk that reports everything; each half is guarded by the other.
+ *
+ * == Seen failing ==
+ *
+ * On 2026-12-14, `Elaborate.price` perturbed three ways and this suite run against each, the file
+ * restored after every run:
+ *
+ *  - the walk replaced by an empty set, so nothing is ever opened: the three "say nothing" cases
+ *    failed, `Vector("twice") was not empty` for TWICE and QUADRUPLE and `Vector("MIRROR") was not
+ *    empty` for MIRROR_MIRROR;
+ *  - the field always empty: the first case failed, `Vector() was not equal to Vector("twice")`
+ *    for SAME;
+ *  - no citation entered: the same three as the first, which is how the paragraph above was
+ *    corrected.
+ */
+class HoldsForAnySpec extends AnyFlatSpec with Matchers {
+  import Elaborate.{Report, Status}
+
+  private lazy val elaborate: Elaborate = Elaborate.standard
+
+  private val Twice: String =
+    """define twice := \x:real. x + x
+      |""".stripMargin
+
+  private def check(text: String): Report = {
+    val report = elaborate.check(text)
+    report.syntax shouldBe empty
+    report
+  }
+
+  private def holdsForAny(report: Report, name: String): Vector[String] = {
+    val entry = report.entries.find(_.name == name).getOrElse(fail(s"no declaration $name in ${report.render}"))
+    withClue(report.render) { entry.status shouldBe Status.Proved }
+    entry.price.getOrElse(fail(s"$name has no price")).holdsForAny
+  }
+
+  "A theorem whose proof never opens a definition its statement names" should "say it holds for any value of it" in {
+    // `ring` reads `twice x` as an atom and closes `t = t`: nothing about doubling was used, so the
+    // theorem is as true of a `twice` that triples. That is what the line is for.
+    val report = check(Twice +
+      """theorem SAME : !x:real. twice x = twice x by ring
+        |""".stripMargin)
+    holdsForAny(report, "SAME") shouldBe Vector("twice")
+    report.render should include("holds for any: twice")
+    report.json should include("\"holdsForAny\":[\"twice\"]")
+  }
+
+  "A theorem that unfolds the definition" should "say nothing" in {
+    val report = check(Twice +
+      """theorem TWICE : !x:real. twice x = 2 * x
+        |proof
+        |  fix x
+        |  rewrite twice
+        |  by ring
+        |qed
+        |""".stripMargin)
+    holdsForAny(report, "TWICE") shouldBe empty
+    report.render should not include "holds for any"
+    report.json should not include "holdsForAny"
+  }
+
+  "A theorem that reaches the definition only through a fact of the same document" should "say nothing" in {
+    // The walk enters this document's facts. Stopping at every citation, as the price's own
+    // `facts` reading does, would report `twice` here: the proof cites TWICE and opens nothing.
+    val report = check(Twice +
+      """theorem TWICE : !x:real. twice x = 2 * x
+        |proof
+        |  fix x
+        |  rewrite twice
+        |  by ring
+        |qed
+        |theorem QUADRUPLE : !x:real. twice x + twice x = 4 * x
+        |proof
+        |  fix x
+        |  rewrite TWICE
+        |  by ring
+        |qed
+        |""".stripMargin)
+    holdsForAny(report, "QUADRUPLE") shouldBe empty
+  }
+
+  "A theorem over a datatype proved from its equations and its induction" should "say nothing" in {
+    val report = check(
+      """datatype tree = LEAF
+        |  | NODE tree num tree
+        |
+        |define MIRROR : tree -> tree
+        |  MIRROR LEAF = LEAF
+        |  MIRROR (NODE l x r) = NODE (MIRROR r) x (MIRROR l)
+        |end
+        |
+        |theorem MIRROR_MIRROR : !t. MIRROR (MIRROR t) = t
+        |proof
+        |  fix t
+        |  induction t
+        |  case LEAF:
+        |    simp
+        |  case NODE l x r ihl ihr:
+        |    simp [ihl, ihr]
+        |  end
+        |qed
+        |""".stripMargin)
+    holdsForAny(report, "MIRROR_MIRROR") shouldBe empty
+  }
+}

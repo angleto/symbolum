@@ -123,3 +123,4 @@ the rejected option attractive, and they will.
 | [0090](0090-a-counterexample-search-counts-the-points-that-test-the-claim-looks-at-two-scales-and-decides-the-naturals-linear-contradictions.md) | A counterexample search counts the points that test the claim, looks at two scales, and decides the naturals' linear contradictions | accepted |
 | [0091](0091-a-claim-about-functions-of-the-naturals-is-read-at-fixed-indices-and-solved.md) | A claim about functions of the naturals is read at fixed indices and solved | accepted |
 | [0092](0092-a-native-image-carries-the-theory-and-names-the-toolchain-it-trusts.md) | A native image carries the theory, and names the toolchain it now trusts | proposed |
+| [0093](0093-a-theorem-says-which-definitions-it-holds-for-whatever-they-are.md) | A theorem says which definitions it holds for whatever they are | proposed |
