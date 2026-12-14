@@ -97,6 +97,13 @@ line 38: theorem ZERO_LEFT: proved
 - `axioms` is every axiom of the foundation the derivation reaches, all the way down, by name.
 - `domain axioms` names the axioms the document declared, or imported, that the derivation reaches.
   It appears only when there is one (see "A domain theory" below).
+- `holds for any` names the constants the document, or an import, defines that the statement names
+  and the proof never opens the definition of. The theorem is then true whatever they denote: of a
+  `twice` that triples as much as of one that doubles. It appears only when there is one, and it is
+  `"holdsForAny"` in `--json`. The checker does not judge it. In a specification, where a theorem
+  stands for the system, it means the theorem says nothing about that part of the model; in a
+  library, that the lemma is more general than it is written. A constant missing from it is one the
+  proof opened, not necessarily one the theorem needs. `docs/adr/0093` has the argument.
 - `library facts` is the lemmas of the library the proof cites. The walk stops at each named fact,
   so the construction of `num` under `NUM_ADD_ZERO` is not listed again.
 - `from this document` names the document's own theorems the proof cites, when there are any.

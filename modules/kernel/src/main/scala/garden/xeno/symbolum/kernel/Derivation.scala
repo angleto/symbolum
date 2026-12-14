@@ -329,7 +329,43 @@ object Derivation {
     case _ => false
   }
 
-  private def constantsIn(term: Term): Set[Term] = term match {
+  /**
+   * The constants whose definition a proof opens: every [[Definition]] it reaches, and both
+   * constants of every [[TypeDefinition]], with a [[Citation]] entered only where `entered` says.
+   *
+   * What it is for is the other side of a statement. A theorem that names a defined constant and
+   * whose proof never reaches that constant's defining theorem is a derivation in the theory where
+   * the constant is declared and not defined, so it holds whatever the constant denotes:
+   * `docs/adr/0093` has the argument and the defect it catches, a theorem about a model that holds
+   * for every model.
+   *
+   * `entered` is the caller's, because which citations can reach the definitions asked about is a
+   * fact about where those definitions came from. A document's definitions are reached only
+   * through that document's facts and its imports', never through the library's, which was proved
+   * before the document existed; entering the library would walk the whole of it to find nothing.
+   * The answer is a set of names and not of terms, since a definition is recorded by name.
+   *
+   * Only [[Kernel.defineConstant]] builds a [[Definition]], one per constant, so a proof that uses
+   * a constant's definition in any form reaches that node: through the defining theorem itself, or
+   * through a fact proved from it.
+   */
+  def definitionsOpened(theorem: Kernel.Thm, entered: String => Boolean): Set[String] =
+    reach(
+      theorem,
+      derivation => derivation match {
+        case Citation(name, fact) => if (entered(name)) List(fact) else Nil
+        case other => premises(other)
+      }
+    ).foldLeft(Set.empty[String]) { (found, node) =>
+      node.derivation match {
+        case Definition(name, _) => found + name
+        case TypeDefinition(_, absName, repName, _, _) => found + absName + repName
+        case _ => found
+      }
+    }
+
+  /** Every constant a term names, each once. Public for the reading [[definitionsOpened]] serves. */
+  def constantsIn(term: Term): Set[Term] = term match {
     case constant: Const => Set(constant)
     case App(fn, argument) => constantsIn(fn) ++ constantsIn(argument)
     case Abs(_, body) => constantsIn(body)

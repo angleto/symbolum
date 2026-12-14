@@ -617,6 +617,19 @@ final class Elaborate private (
     val boundary = held.facts.values.map(_.conclusion).toSet ++ imported.facts.values.map(_.theorem.conclusion)
     val cited = Derivation.cited(theorem)
     val (ofTheDomain, foundational) = Derivation.axiomsOf(theorem).toVector.partition(a => scope.domain.axiomNamed(a).isDefined)
+    // The definitions this document and its imports made: the theory's, less the chain's. Every
+    // citation is entered but the library's, which was proved before any document and cannot reach
+    // one of their definitions (`docs/adr/0093`). Entering only this document's facts and its direct
+    // imports' was the first draft, and it was wrong in the one direction that matters: a fact an
+    // import proved from an import of its own would not be entered, the definition it opened would
+    // not be seen, and the price would say "holds for any" of a theorem that used it.
+    val defined = scope.theory.definitions.keySet -- chainDefinitions
+    val stated = (theorem.conclusion :: theorem.hypotheses).iterator.flatMap(Derivation.constantsIn).collect {
+      case constant: Const if defined.contains(constant.name) => constant.name
+    }.toSet
+    val opened =
+      if (stated.isEmpty) Set.empty[String]
+      else Derivation.definitionsOpened(theorem, name => !libraryNames.contains(name))
     Price(
       axioms = foundational.map(a => axiomNames.getOrElse(a, scope.show(a))).distinct.sorted,
       domain = ofTheDomain.flatMap(scope.domain.axiomNamed).distinct.sorted,
@@ -624,9 +637,16 @@ final class Elaborate private (
       document = held.facts.keys.filter(cited.contains).toVector.sorted,
       inferences = Derivation.size(theorem),
       notes = notes.distinct,
-      imported = imported.facts.collect { case (name, fact) if cited.contains(name) => s"${fact.document}.$name" }.toVector.sorted
+      imported = imported.facts.collect { case (name, fact) if cited.contains(name) => s"${fact.document}.$name" }.toVector.sorted,
+      holdsForAny = (stated -- opened).toVector.sorted
     )
   }
+
+  /** The names of the library's facts, the citations a walk for a document's definitions stops at. */
+  private lazy val libraryNames: Set[String] = (priced.entries ++ library.entries).map(_.name).toSet
+
+  /** The chain's own definitions, which no document made and no price reports as one it could. */
+  private lazy val chainDefinitions: Set[String] = chain.widest.theory.definitions.keySet
 
   /* ------------------------------------------------------------------ one proof */
 
@@ -1869,7 +1889,15 @@ object Elaborate {
     notes: Vector[String],
     imported: Vector[String] = Vector.empty,
     /** The domain axioms the theorem rests on, by name: what of the document's own belief it spends. */
-    domain: Vector[String] = Vector.empty
+    domain: Vector[String] = Vector.empty,
+    /**
+     * The constants this document and its imports define that the statement names and the proof
+     * never opens the definition of, so that the theorem holds whatever they denote:
+     * `docs/adr/0093`. A fact and not a verdict. Where every theorem stands for a model, as in a
+     * specification, a name here says the theorem is true of every model and says nothing of this
+     * one; in a library it says the lemma is more general than it is written.
+     */
+    holdsForAny: Vector[String] = Vector.empty
   ) {
 
     /**
@@ -1882,6 +1910,7 @@ object Elaborate {
         if (axioms.isEmpty) "axioms: none" else s"axioms: ${axioms.mkString(", ")}"
       ) ++
         (if (domain.nonEmpty) Vector(s"domain axioms: ${domain.mkString(", ")}") else Vector.empty) ++
+        (if (holdsForAny.nonEmpty) Vector(s"holds for any: ${holdsForAny.mkString(", ")}") else Vector.empty) ++
         Vector(s"library facts: ${if (facts.isEmpty) "none" else facts.mkString(", ")}") ++
         (if (document.nonEmpty) Vector(s"from $holder: ${document.mkString(", ")}") else Vector.empty) ++
         (if (imported.nonEmpty) Vector(s"imported: ${imported.mkString(", ")}") else Vector.empty) ++
@@ -2100,7 +2129,8 @@ object Elaborate {
         obj("axioms" -> Some(strings(p.axioms)), "facts" -> Some(strings(p.facts)), "document" -> Some(strings(p.document)),
           "inferences" -> Some(p.inferences.toString), "notes" -> Some(strings(p.notes)),
           "imported" -> Some(p.imported).filter(_.nonEmpty).map(strings),
-          "domain" -> Some(p.domain).filter(_.nonEmpty).map(strings))
+          "domain" -> Some(p.domain).filter(_.nonEmpty).map(strings),
+          "holdsForAny" -> Some(p.holdsForAny).filter(_.nonEmpty).map(strings))
       def entry(e: Entry): String =
         obj("name" -> Some(string(e.name)), "line" -> Some(e.line.toString), "kind" -> Some(string(e.kind.toString.toLowerCase)),
           "status" -> Some(string(e.status.toString.toLowerCase)), "statement" -> Some(string(e.statement)),
