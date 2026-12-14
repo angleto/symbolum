@@ -23,9 +23,15 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Tag to publish (e.g. 7.0.1). Defaults to the current branch tip, which will be refused unless it is exactly a tag.'
+        description: 'Tag to publish (e.g. 7.0.13). Defaults to the current branch tip, which will be refused unless it is exactly a tag.'
         required: false
         default: ''
+      central:
+        description: 'upload: leave the deployment on the Central Portal to be inspected and released by hand. release: publish it.'
+        required: true
+        type: choice
+        options: [ 'upload', 'release' ]
+        default: 'upload'
 
 # One run per tag, so a push and a dispatch of the same tag do not publish twice. The group is per
 # tag and not one for the whole workflow, because GitHub keeps one run pending per group and cancels
@@ -36,11 +42,10 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish to GitHub Packages
+    name: Publish to Maven Central and attach the distribution
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
 
     steps:
       - name: Checkout code
@@ -121,10 +126,44 @@ jobs:
       - name: Run tests
         run: sbt test
 
-      - name: Publish to GitHub Packages
+      # Maven Central since 7.0.13; GitHub Packages before, which asked every reader for a token.
+      #
+      # How the deployment ends is decided before anything is built, and refused when it is neither
+      # of the two words, because the default of a mistyped value would otherwise be whatever the
+      # last branch of a condition happened to be. A dispatch says it in the form. A tag push reads
+      # the repository variable `CENTRAL_PUBLISHING` and is `release` without one: a release is
+      # irreversible on Central, and `upload` is how a run is inspected first, which is what the
+      # variable is for while the channel is new.
+      - name: Decide how the Central deployment ends
+        id: central
+        run: |
+          set -euo pipefail
+          MODE="${{ github.event.inputs.central || vars.CENTRAL_PUBLISHING || 'release' }}"
+          case "$MODE" in
+            upload) echo "command=sonaUpload" >> $GITHUB_OUTPUT ;;
+            release) echo "command=sonaRelease" >> $GITHUB_OUTPUT ;;
+            *) echo "::error::'$MODE' is neither upload nor release."; exit 1 ;;
+          esac
+          echo "Central deployment: $MODE"
+
+      # The signing key exists on this runner for this job and nowhere else in the repository. What
+      # it does not protect against: anybody who can push a workflow to this repository can read the
+      # secret, so the key is as safe as write access to the repository is.
+      - name: Import the signing key
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: sbt publish
+          PGP_SECRET: ${{ secrets.PGP_SECRET }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PGP_SECRET" | base64 --decode | gpg --batch --import
+          gpg --list-secret-keys --keyid-format long 139EAE4D57032FCC
+
+      # Signed into `target/sona-staging`, nothing sent yet. Every gate of this job runs before the
+      # deployment leaves the runner, the distribution included, because a version on Central
+      # cannot be withdrawn and a release with no tarball beside it would be half a release.
+      - name: Sign and stage the libraries
+        env:
+          PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
+        run: sbt publishSigned
 
       # The other artifact. A tarball is not a maven artifact and does not belong on a maven
       # registry: it goes on the release, which is where somebody looking for something to install
@@ -132,6 +171,12 @@ jobs:
       # failing on a name that already exists.
       - name: Build the distribution
         run: sbt "dist/Universal/packageZipTarball"
+
+      - name: Send the libraries to Maven Central
+        env:
+          SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+          SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
+        run: sbt ${{ steps.central.outputs.command }}
 
       # The release is created here when the tag has none, with the tag's own release note as its
       # text. Until 2026-12-06 a missing release was a warning and the tarball was built and thrown
@@ -171,14 +216,12 @@ jobs:
             echo "## Published"
             echo ""
             echo "- **Version**: $VERSION"
-            echo "- **Registry**: GitHub Packages"
+            echo "- **Registry**: Maven Central, ${{ steps.central.outputs.command }}"
             echo "- **Repository**: ${{ github.repository }}"
             echo ""
             echo "### The libraries"
             echo ""
             echo '```scala'
-            echo 'resolvers += "GitHub Package Registry" at "https://maven.pkg.github.com/${{ github.repository }}"'
-            echo ""
             echo "// Everything, at one coordinate:"
             echo "libraryDependencies += \"garden.xeno\" %% \"symbolum\" % \"$VERSION\""
             echo ""

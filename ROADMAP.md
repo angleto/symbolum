@@ -76,9 +76,13 @@ worse than none.
 
 ## 5. Distribution
 
-The library is published on GitHub Packages, which asks every reader for a token, even for a public
-package. Publishing to Maven Central (signing key, verified namespace, release process) is what
-makes the coordinates usable by a project that has never seen this repository.
+The libraries go to Maven Central from 7.0.13, signed, under the verified namespace `garden.xeno`, so
+a project that has never seen this repository resolves them with no token. The releases before it
+are on GitHub Packages only, which asks every reader for a token and is no longer published to.
+
+Two packagings are still to come beside the libraries and the tarball, `docs/adr/0092` being the
+decision that places them: Symbolum as a service in a Docker image on a JVM, and a native image
+installed directly, for a process created for one call or a program in another language.
 
 ## 6. The build
 

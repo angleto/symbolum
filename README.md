@@ -170,10 +170,13 @@ whole system or on one link of its chain. The aggregate is all of them at once:
 ```scala
 scalaVersion := "3.3.5"
 
-resolvers += "GitHub Package Registry" at "https://maven.pkg.github.com/angleto/symbolum"
-
-libraryDependencies += "garden.xeno" %% "symbolum" % "7.0.1"
+libraryDependencies += "garden.xeno" %% "symbolum" % "VERSION"
 ```
+
+They are on Maven Central, so a build resolves them with no resolver and no credentials. `VERSION`
+is a release tag, 7.0.13 or later: the releases before it were published only to GitHub Packages,
+which asks every reader for a token, and that registry is no longer published to. The
+[releases](https://github.com/angleto/symbolum/releases) list the tags.
 
 | coordinate | what it is |
 |---|---|
@@ -186,18 +189,6 @@ libraryDependencies += "garden.xeno" %% "symbolum" % "7.0.1"
 | `symbolum-core` | the computer algebra system, which nothing in the proof half believes |
 | `symbolum-tactics` | the lowest module that sees both halves, and where the loop lives |
 | `symbolum-published` | the proof documents the repository publishes, their theorems as a library, the checker command and the notebook |
-
-GitHub Packages authenticates every read, whether or not the package is public, so resolving any of
-these needs a token of your own with `read:packages`:
-
-```scala
-credentials += Credentials(
-  "GitHub Package Registry",
-  "maven.pkg.github.com",
-  "<your github username>",
-  sys.env("GITHUB_TOKEN")
-)
-```
 
 `modules/examples`, `modules/mark` and `modules/scan` are on no registry, and that is a decision
 rather than an omission: none of the three is a library. The first exists to be read and run; the
@@ -217,13 +208,13 @@ by an incremental build, so a certifying run belongs in a checkout that has not 
 
 ## The distribution
 
-What a person installs, as against what a build tool resolves. `symbolum-7.0.1.tgz` is attached to
-the release and carries every module's jar, the runtime classpath, and one launcher for each entry
+What a person installs, as against what a build tool resolves. `symbolum-VERSION.tgz` is attached
+to the release of each tag and carries every module's jar, the runtime classpath, and one launcher for each entry
 point:
 
 ```sh
-tar xzf symbolum-7.0.1.tgz
-cd symbolum-7.0.1
+tar xzf symbolum-VERSION.tgz
+cd symbolum-VERSION
 
 bin/symbolum-ask '!x:real. x + 0 = x'    # the claim, its price, and what it rests on
 bin/symbolum-check proof.sym            # a proof written without Scala, checked
@@ -251,10 +242,10 @@ of this file and [AGENTS.md](AGENTS.md) use.
 
 ## A REPL without either
 
-Once the libraries are on the registry, `scala-cli` gives the same session with nothing installed:
+`scala-cli` gives the same session from Maven Central with nothing installed:
 
 ```sh
-scala-cli repl --dep garden.xeno::symbolum-tactics:7.0.1
+scala-cli repl --dep garden.xeno::symbolum-tactics:VERSION
 ```
 
 It needs a network and `scala-cli`. `bin/symbolum-repl` needs neither, and costs the tarball the
@@ -272,13 +263,13 @@ was the only module the build allowed to ship, which is a different thing from h
 
 ### Installation
 
-This half alone, without the prover. [Getting it](#getting-it) above has the resolver and the
-credentials, which are needed for this coordinate too:
+This half alone, without the prover, from Maven Central like the other coordinates in
+[Getting it](#getting-it) above:
 
 ```scala
 scalaVersion := "3.3.5"
 
-libraryDependencies += "garden.xeno" %% "symbolum-core" % "7.0.1"
+libraryDependencies += "garden.xeno" %% "symbolum-core" % "VERSION"
 ```
 
 ### Basic Usage

@@ -668,7 +668,7 @@ lazy val coverageSettings = Seq(
  * What ships, and as what.
  *
  * Two kinds of artifact, because a library and an environment are not reached the same way. The
- * library modules take these settings and go to the registry under their own coordinates, so a
+ * library modules take these settings and go to Maven Central under their own coordinates, so a
  * development elsewhere writes `libraryDependencies += "garden.xeno" %% "symbolum-theories" % ...`
  * and has the prover; `symbolum` is the aggregate for a consumer who wants all of them at
  * one coordinate. What a person runs is none of those. `dist` builds a tarball carrying the jars, the
@@ -695,16 +695,18 @@ lazy val coverageSettings = Seq(
 lazy val publishSettings = Seq(
   publishMavenStyle := true,
 
-  publishTo := Some(
-    "GitHub Package Registry" at "https://maven.pkg.github.com/angleto/symbolum"
-  ),
+  // Maven Central, since 7.0.13. Until then the registry was GitHub Packages, which authenticates
+  // every read, public package or not, so every consumer needed a token of their own to resolve a
+  // public library. `localStaging` is the directory sbt 2 gathers a release into; `sonaUpload` and
+  // `sonaRelease` send that bundle to the Central Portal with the credentials sbt reads from
+  // `SONATYPE_USERNAME` and `SONATYPE_PASSWORD`. A SNAPSHOT is refused by both commands, which is
+  // right here: nothing but a tag is ever published.
+  publishTo := localStaging.value,
 
-  credentials += Credentials(
-    "GitHub Package Registry",
-    "maven.pkg.github.com",
-    "angleto",
-    sys.env.getOrElse("GITHUB_TOKEN", "")
-  ),
+  // The key every published file is signed with: an RSA key whose primary signs, because Central
+  // verifies against a primary key and not a subkey. Its public half is on keyserver.ubuntu.com and
+  // keys.openpgp.org; the private half reaches the publishing workflow as a secret and nowhere else.
+  usePgpKeyHex("139EAE4D57032FCC"),
 
   licenses := Seq("AGPL-3.0-or-later" -> uri("https://www.gnu.org/licenses/agpl-3.0.html")),
   homepage := Some(uri("https://symbolum.xeno.garden")),
