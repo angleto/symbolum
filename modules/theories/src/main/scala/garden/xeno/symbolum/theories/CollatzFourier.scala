@@ -20,11 +20,12 @@ import garden.xeno.symbolum.logic.*
  * The source derives (C) from the parity sequence of `n` depending only on `n mod 2^t`. What is
  * proved here is the form that statement takes over the integers, and the induction is on a shift:
  * `iterate (r + 2^t q) t = iterate r t + c q` for a `c` depending on `r` and `t` alone (`SHIFT`). One
- * step more is one step of the map first (`COMMUTED`), and on `r = 2 j` it halves `2 (j + 2^t q)`
- * to `j + 2^t q`, on `r = 2 j + 1` it takes `2 (j + 2^t q) + 1` to `(3 j + 2) + 2^t (3 q)`, and the
- * hypothesis at `j` or at `3 j + 2` finishes it; nothing about a residue of a residue is needed. At
- * `r = n mod 2^t` and `q = n div 2^t` the shift is `iterate n t`, and dividing by `2^t` gives the
- * slope and the offset of the class (`COLLATZ_AFFINE_ON_CLASSES`).
+ * step more is one step of the map first (`COLLATZ_ITERATE_FIRST`, published because `Terras` reads
+ * it too), and on `r = 2 j` it halves `2 (j + 2^t q)` to `j + 2^t q`, on `r = 2 j + 1` it takes
+ * `2 (j + 2^t q) + 1` to `(3 j + 2) + 2^t (3 q)`, and the hypothesis at `j` or at `3 j + 2`
+ * finishes it; nothing about a residue of a residue is needed. At `r = n mod 2^t` and
+ * `q = n div 2^t` the shift is `iterate n t`, and dividing by `2^t` gives the slope and the offset
+ * of the class (`COLLATZ_AFFINE_ON_CLASSES`).
  *
  * == The series ==
  *
@@ -48,9 +49,13 @@ private[theories] object CollatzFourier {
   private val Maps: Type = Type.fun(Numbers, Numbers)
   private val Iterates: Type = Type.fun(Numbers, Type.fun(Numbers, Numbers))
 
+  /** The shortcut map, by the two equations that characterise it; `Terras` assumes these alone. */
+  private[theories] val ShortcutMap: String =
+    "(!k:num. step (2 * k) = k) /\\ (!k:num. step (2 * k + 1) = 3 * k + 2)"
+
   /** The shortcut map and its iterate, by the equations that characterise them. */
-  private val Shortcut: String =
-    "(!k:num. step (2 * k) = k) /\\ (!k:num. step (2 * k + 1) = 3 * k + 2) /\\ " +
+  private[theories] val Shortcut: String =
+    s"$ShortcutMap /\\ " +
       "(!x:num. iterate x 0 = x) /\\ (!x:num. !t:num. iterate x (SUC t) = step (iterate x t))"
 
   private def over(claim: String): String = s"!step:num->num. !iterate:num->num->num. $Shortcut ==> $claim"
@@ -71,6 +76,7 @@ private[theories] object CollatzFourier {
   /** What `Complex` publishes from here, as the text a person checks it by. */
   val Statements: Vector[(String, String)] = Vector(
     "COLLATZ_SHORTCUT_EXISTS" -> s"?step:num->num. ?iterate:num->num->num. $Shortcut",
+    "COLLATZ_ITERATE_FIRST" -> over("!t:num. !x:num. iterate x (SUC t) = iterate (step x) t"),
     "COLLATZ_AFFINE_ON_CLASSES" -> over(s"!t:num. ?a:num->real. ?b:num->real. $Affine"),
     "COLLATZ_DFT_FORM" -> over(s"!t:num. ?a:num->real. ?b:num->real. ($Affine) /\\ ($Spectral)")
   )
@@ -80,7 +86,7 @@ private[theories] object CollatzFourier {
   private val Order: Vector[(String, Proofs => R[Kernel.Thm])] = Vector(
     "TWO_POSITIVE" -> (_.twoPositive),
     "PARITY" -> (_.parity),
-    "COMMUTED" -> (_.commuted),
+    "COLLATZ_ITERATE_FIRST" -> (_.commuted),
     "SHIFT" -> (_.shift),
     "COLLATZ_AFFINE_ON_CLASSES" -> (_.affine),
     "COLLATZ_DFT_FORM" -> (_.dftForm),
@@ -226,7 +232,7 @@ private[theories] object CollatzFourier {
     def shift: R[Kernel.Thm] =
       shortcut { hs =>
         for {
-          commutedHere <- hypotheses("COMMUTED").map(_.head)
+          commutedHere <- hypotheses("COLLATZ_ITERATE_FIRST").map(_.head)
           powSuc <- fact("NUM_POW_SUC")
           powZero <- fact("NUM_POW_ZERO")
           body <- prop("!r:num. ?c:num. !q:num. (iterate:num->num->num) (r + NUM_POW 2 (t:num) * q) t = iterate r t + c * q")

@@ -69,3 +69,71 @@ off `TRIANGULAR_INJECTIVE` and evaluates it, as the term it is, on maps computed
 of `3n + 1`, `n + 1`, Rule 30's map and `n XOR 2n`, and fails of `n / 2`, `2n` and `n * n`, so it
 is neither vacuous nor trivial. That each period of an orbit is a power of two follows from
 `TRIANGULAR_PERIOD` by an induction on `k` that is not written in the kernel.
+
+## 2026-12-15: Terras' theorem as an instance
+
+Mycelium card `cf941bad`, from note 917b3939, section 5.1. **The parity vector of the shortcut
+Collatz map is triangular**, which is Terras' theorem, and `TRIANGULAR_BALANCED` read through it
+says that the `j`-th step is odd for exactly half of the residues modulo `2^(j + 1)`. Four facts in
+`Terras`, over the same two equations of `T` that `CollatzFourier` assumes and read from there:
+
+- `TERRAS_EXISTS`: for every `step`, a `parity : num -> num -> num` with `parity 0 n = n` and
+  `parity (SUC k) n = NUM_MOD n 2 + 2 * parity k (step n)`;
+- `TERRAS_TRIANGULAR`: under the map's two equations and those two, `parity t` is triangular for
+  every `t`;
+- `TERRAS_BITS`: with the iterate's equations as well, bit `j` of `parity t n` is `T^j(n) mod 2`
+  for `j < t`;
+- `TERRAS_BALANCED`: under the shortcut's four equations alone,
+  `Sum (\n. COND (NUM_MOD (iterate n j) 2 = 1) (0 - 1) 1) (2^(j + 1)) = 0`.
+
+**Which map, and why not the parity vector itself.** The truncated vector
+`Q_t(n) = sum[j < t] 2^j (T^j(n) mod 2)` takes `2^t` values, so it is not injective modulo
+`2^(t + 1)` and is not triangular; and a single `Q` with `Q(n) mod 2^t = Q_t(n)` for every `t`
+does not exist over `num`, because every orbit from `n > 0` takes infinitely many odd steps, so
+`Q(n)` would be a 2-adic integer. `parity t n` is `Q_t(n) + 2^t T^t(n)`: the vector with the
+orbit's position written above it, triangular at every level, the vector below bit `t`. That
+closed form is not a theorem here; `TerrasSpec` checks it against the published equations for
+`t <= 10` and `n < 600`.
+
+**What is reused rather than proved again.** `COMMUTED`, the step `iterate x (SUC t) =
+iterate (step x) t` that `CollatzFourier` proved for its shift, is published as
+`COLLATZ_ITERATE_FIRST` and is what `TERRAS_BITS` reads; the map's two equations are one text,
+`CollatzFourier.ShortcutMap`, which `Shortcut` extends. The odd step is `TRIANGULAR_AFFINE` at
+`3 n + 2` with `TRIANGULAR_INJECTIVE`, the induction closes through `TRIANGULAR_OF_INJECTIVE`, and
+the balance is `TRIANGULAR_BALANCED` at `parity (j + 1)`. Nothing in `Collatz.scala` says that the
+first parities depend on the residue: the rewriting system there is about words, and
+`COLLATZ_AFFINE_ON_CLASSES` is about the value over the reals, from the shift and not from the
+parities, measured by reading both files' statements on 2026-12-15.
+
+**What the statements were attacked with before they were proved.** In Python, in `scratch/` and so
+not kept: the two clauses of triangularity for `k <= 6` over `m, n < 2^(k + 2)`, holding for
+`parity t` at `t <= 5`, and failing at the second clause for `t` from 1 to 4 under three controls,
+the same recursion over the unshortened map `3 n + 1`, the vector without the orbit above it
+(`parity 0 n = 0`), and the recursion without the low bit; bit `j` against `T^j(n) mod 2` and the
+closed form, for `t < 8`, `n < 600`; the balance at `j <= 9`, and over `2^j` residues instead, where
+the sums for `j` from 1 to 9 are -2, -2, -6, -6, -14, -18, -34, -34, -30, none of them zero.
+`TerrasSpec` repeats the readings on the published terms. One control was dropped there: bit `j`
+of `parity t n` is `T^j(n) mod 2` at `j = t` as well, so widening `TERRAS_BITS` to `j <= t` is not
+a false statement and would not show the bound used.
+
+**What the kernel measured, 2026-12-15.** Inferences: `TERRAS_EXISTS` 3737, `TERRAS_TRIANGULAR`
+75452, `TERRAS_BITS` 13634, `TERRAS_BALANCED` 95401, `COLLATZ_ITERATE_FIRST` 605. The three over
+the vector rest on choice, eta and infinity; `TERRAS_EXISTS` on choice and infinity only, and
+`COLLATZ_ITERATE_FIRST` on no axiom at all. `tools/verify/perturb-terras-triangular.sh`, control
+green (6 of 6), then each perturbation red at the step that needed what it took away:
+
+1. `parity 0 n = 0`, with `TERRAS_EXISTS` built from the zero map so that it still proves: the
+   base case of `TERRAS_TRIANGULAR` stops at "expected the fact the rewriting was to reach", the
+   identity's triangularity rewritten into the zero map's, which is not the goal.
+2. The unshortened odd step `step (2 k + 1) = 6 k + 4`: `TRIANGULAR_AFFINE` at `6 n + 4` stops at
+   "expected a proof of the implication's antecedent, found NUM_MOD 3 2 = 1", the premise it needs
+   being `NUM_MOD 6 2 = 1`, which is false.
+3. `TERRAS_BALANCED` over `2^j` residues: the landing on the statement stops at "expected the fact
+   the rewriting was to reach", `TRIANGULAR_BALANCED` having given the sum over `2^(j + 1)`.
+
+The log is `scratch/verify/out/terras-triangular.log` of the run, not kept.
+
+**What is still not here**: the equivalence written as one statement, `m` and `n` agree modulo
+`2^t` exactly when their first `t` parities agree, which is these two theorems together and a lemma
+reading agreement modulo `2^t` bit by bit that the library does not have; the stopping-time density
+Terras derives from it; and anything about a single orbit.
