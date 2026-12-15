@@ -497,7 +497,10 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    propose.weakenings.size shouldBe 1121
+    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`: the map's hypothesis on each of four facts, three of `Triangular.Statements` and
+    // one of `RuleThirty.Statements`, predicted before the run. Plus four.
+    propose.weakenings.size shouldBe 1125
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }
 

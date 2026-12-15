@@ -1322,11 +1322,18 @@ read by `RuleThirty`. A map is triangular when it keeps agreement modulo every `
 disagreement that first appears at bit `k`. Such a map is injective on residues and conversely
 (`TRIANGULAR_INJECTIVE`, `TRIANGULAR_OF_INJECTIVE`), the class is closed under composition and
 iteration, every bit is balanced over the residues one bit wider (`TRIANGULAR_BALANCED`), and an
-orbit back modulo `2^k` after `p` steps is back modulo `2^(k + 1)` after `2p` (`TRIANGULAR_PERIOD`),
-so every period of an orbit modulo a power of two is a power of two, by an induction the kernel does
-not hold. `TRIANGULAR_AFFINE` makes `n -> a n + b` an instance for odd `a`, and
-`RULE_THIRTY_MAP_TRIANGULAR` makes Rule 30's map one; the map's residues, injectivity and balance
-are now read off it. **What is not here**: Collatz's own map, which halves and so is not
+orbit back modulo `2^k` after `p` steps is back modulo `2^(k + 1)` after `2p` (`TRIANGULAR_PERIOD`).
+Since 2026-12-15 the induction that note 917b3939 section 3.5(e) did by hand is the kernel's: return
+times modulo `2^k` are closed under difference (`TRIANGULAR_RETURN_DIFFERENCE`), the first return of
+every start modulo `2^k` is after `2^e` steps with `e <= k` (`TRIANGULAR_LEAST_RETURN`), and the
+orbit modulo `2^k` is periodic from its start with least period `2^e` (`TRIANGULAR_LEAST_PERIOD`).
+`TRIANGULAR_AFFINE` makes `n -> a n + b` an instance for odd `a`, and `RULE_THIRTY_MAP_TRIANGULAR`
+makes Rule 30's map one; the map's residues, injectivity and balance are now read off it, and so is
+section 3.6's corollary, that bit `j` of `F^t(n)` is periodic in `t` with a power of two at most
+`2^(j + 1)` for period, from every start `n` (`RULE_THIRTY_MAP_BIT_PERIOD`). That the **least**
+period of a bit is a power of two is not stated: it needs the least period of a sequence to divide
+every period and a divisor of `2^e` to be a power of two, and `docs/adr/0066` says how far the
+library is from both. **What is not here**: Collatz's own map, which halves and so is not
 triangular, and its parity vector, which is triangular by Terras' theorem and is not an instance
 yet.
 

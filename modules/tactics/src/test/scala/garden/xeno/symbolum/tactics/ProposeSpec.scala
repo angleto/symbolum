@@ -530,7 +530,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    proposals.size shouldBe 1121
+    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, predicted before the run: one antecedent on each of `TRIANGULAR_RETURN_DIFFERENCE`,
+    // `TRIANGULAR_LEAST_RETURN`, `TRIANGULAR_LEAST_PERIOD` and `RULE_THIRTY_MAP_BIT_PERIOD`, the
+    // map's hypothesis. Plus four.
+    proposals.size shouldBe 1125
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
     proposals.count(_.change.isEmpty) shouldBe 0
@@ -1646,7 +1650,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run that printed both: twenty-two claims comparing naturals that `unreadable`
     // below held because no address read them are now addressed and not settled, and the two
     // buckets moved by exactly that many in opposite directions. Plus twenty-two.
-    open shouldBe 924
+    // 926 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, read off the run and not predicted: two of the four new weakenings, claims about an
+    // arbitrary `f` or `iterate` once the map's hypothesis is dropped, that no procedure settles.
+    // Plus two.
+    open shouldBe 926
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2125,7 +2133,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: the other of the two. Minus one.
     // 254 when a goal over the naturals got an address of its own, 2026-12-11, `docs/adr/0089`:
     // the twenty-two `open` above took, read off the run that printed both. Minus twenty-two.
-    unreadable shouldBe 254
+    // 256 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`: the two of the four new weakenings that `open` above did not take, predicted from
+    // the run that printed `open` at 926 and before the run that reads this one. Plus two.
+    unreadable shouldBe 256
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2525,7 +2536,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 429 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), read off the
     // run: all twenty-eight new proposals, twenty weakenings and eight substitutions, keep `SUC`
     // or `Sum` over `num`. Plus twenty-eight.
-    aboutNumbers.size shouldBe 429
+    // 433 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, predicted before the run: the four new weakenings, each keeping `NUM_MOD` and
+    // `NUM_POW`. Plus four.
+    aboutNumbers.size shouldBe 433
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
@@ -2657,7 +2671,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: one proposal about the naturals refuted at a tie. Plus one.
     // Unchanged on 2026-12-11, when fifteen of the 107 moved from a point found by sampling to a
     // point found by solving; `witnesses` above counts both.
-    after shouldBe 107
+    // 108 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, read off the run and not predicted: one of the four new weakenings, refuted at a
+    // point with `f` or `iterate` sampled once the map's hypothesis is gone. Plus one.
+    after shouldBe 108
   }
 
   /* ------------------------------------------------------ the false positive it produced */
