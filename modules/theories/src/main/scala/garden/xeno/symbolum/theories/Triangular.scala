@@ -62,8 +62,15 @@ private[theories] object Triangular {
   private val G: String => String = x => s"(g:num->num) ($x)"
   private val It = "(iterate:num->num->num)"
 
-  /** The iterate of `f`, by the two equations that characterise it. */
-  private val Iteration: String = s"(!n:num. $It n 0 = n) /\\ (!n:num. !t:num. $It n (SUC t) = (f:num->num) ($It n t))"
+  /**
+   * The iterate of the map whose value at `x` is `apply(x)`, by the two equations that characterise
+   * it, written with the function variable `iterate`. `apply` must not mention `n` or `t`.
+   */
+  private[theories] def iteration(apply: String => String): String =
+    s"(!n:num. $It n 0 = n) /\\ (!n:num. !t:num. $It n (SUC t) = ${apply(s"$It n t")})"
+
+  /** The iterate of `f`. */
+  private val Iteration: String = iteration(F)
 
   /** Bit `j` of `y`. */
   private def bit(j: String, y: String): String = s"NUM_MOD (NUM_DIV ($y) (NUM_POW 2 ($j))) 2 = 1"
@@ -531,14 +538,5 @@ private[theories] object Triangular {
           .flatMap(rules.disch(odd._1, _)).flatMap(gen(_, av, bv))
       } yield out
     }
-
-    /** One conclusion from both orders of `a` and `b`: `close(lo, hi, le)` proves it under `lo <= hi`. */
-    private def eitherOrder(a: String, b: String)(close: (String, String, Kernel.Thm) => R[Kernel.Thm]): R[Kernel.Thm] =
-      for {
-        total <- at(fact("NUM_LE_TOTAL"), s"$a <= $b \\/ $b <= $a")
-        one <- assume(s"$a <= $b").flatMap(close(a, b, _))
-        other <- assume(s"$b <= $a").flatMap(close(b, a, _))
-        out <- rules.disjElim(total, one, other)
-      } yield out
   }
 }

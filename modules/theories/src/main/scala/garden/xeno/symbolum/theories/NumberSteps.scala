@@ -5,7 +5,7 @@ import garden.xeno.symbolum.logic.*
 
 /**
  * Steps over the naturals and over propositions that the derivations beside `Complex` share:
- * `RuleThirty`, `RuleFamily`, `Gilbreath` and `Triangular`. Each is a line or two over `ComplexKit` and decides nothing a
+ * `RuleThirty`, `RuleFamily`, `Gilbreath`, `GilbreathPascal` and `Triangular`. Each is a line or two over `ComplexKit` and decides nothing a
  * reader has to trust; what comes out is a theorem the kernel built or a refusal.
  *
  * `numLin` settles a comparison of naturals by carrying it to the reals, where `Linarith` reads it,
@@ -340,6 +340,26 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
   }
 
   def numLinText(facts: Seq[Kernel.Thm], goal: String): R[Kernel.Thm] = prop(goal).flatMap(numLin(facts, _))
+
+  /**
+   * One conclusion from both orders of `a` and `b`: `close(lo, hi, le)` proves it under `lo <= hi`.
+   * `Gilbreath` and `Triangular` each held a private copy of this until `GilbreathPascal` became
+   * the third reader, 2026-12-15.
+   */
+  def eitherOrder(a: String, b: String)(close: (String, String, Kernel.Thm) => R[Kernel.Thm]): R[Kernel.Thm] =
+    for {
+      total <- at(fact("NUM_LE_TOTAL"), s"$a <= $b \\/ $b <= $a")
+      one <- assume(s"$a <= $b").flatMap(close(a, b, _))
+      other <- assume(s"$b <= $a").flatMap(close(b, a, _))
+      out <- rules.disjElim(total, one, other)
+    } yield out
+
+  /** What `lo <= hi` gives about the two subtractions: `NUM_SUB lo hi = 0` and `NUM_SUB hi lo + lo = hi`. */
+  def ordered(le: Kernel.Thm, lo: String, hi: String): R[Vector[Kernel.Thm]] =
+    for {
+      zero <- at(fact("NUM_SUB_EQ_ZERO"), s"$lo <= $hi ==> NUM_SUB $lo $hi = 0").flatMap(mp(_, le))
+      add <- at(fact("NUM_SUB_ADD"), s"$lo <= $hi ==> NUM_SUB $hi $lo + $lo = $hi").flatMap(mp(_, le))
+    } yield Vector(le, zero, add)
 
   /* ------------------------------------------------------------ the step in signs */
 

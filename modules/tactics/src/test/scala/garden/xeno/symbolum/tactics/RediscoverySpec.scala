@@ -497,7 +497,9 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    propose.weakenings.size shouldBe 1121
+    // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: the table's equation on
+    // each of the three facts of `GilbreathPascal.Statements`, counted before the run. Plus three.
+    propose.weakenings.size shouldBe 1124
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }
 

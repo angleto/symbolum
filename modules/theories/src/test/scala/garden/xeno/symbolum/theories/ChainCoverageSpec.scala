@@ -196,6 +196,11 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     // `Complex.facts` under the names `Gilbreath.Statements` gives. It declares nothing.
     "Gilbreath" -> NotADevelopment,
 
+    // Not a development, for the same reason: Gilbreath's table modulo 2 and its bridge to the
+    // Pascal map, whose facts are the map `GilbreathPascal.prove` returns and are published in
+    // `Complex.facts` under the names `GilbreathPascal.Statements` gives. It declares nothing.
+    "GilbreathPascal" -> NotADevelopment,
+
     // Not a development, for the same reason: triangular maps on the naturals, whose facts are the
     // map `Triangular.prove` returns and are published in `Complex.facts` under the names
     // `Triangular.Statements` gives. It declares nothing, and `RuleThirty` reads it.
@@ -211,7 +216,7 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     "ComplexKit" -> NotADevelopment,
 
     // Not a development and no derivation either, for `ComplexKit`'s reason: the steps over the
-    // naturals that `RuleThirty`, `RuleFamily`, `Gilbreath` and `Triangular` share. The facts it
+    // naturals that `RuleThirty`, `RuleFamily`, `Gilbreath`, `GilbreathPascal` and `Triangular` share. The facts it
     // proves for itself, an equation between propositions opened into two implications, `n < m` from
     // `~(m <= n)`, six about remainders modulo a power of two and the bits they hold and eight about
     // halving, are proved again in each instance and published by none.

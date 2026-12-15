@@ -530,7 +530,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    proposals.size shouldBe 1121
+    // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`, predicted before the
+    // run: the table's equation, the one antecedent of each of the three facts of
+    // `GilbreathPascal.Statements`. Plus three.
+    proposals.size shouldBe 1124
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
     proposals.count(_.change.isEmpty) shouldBe 0
@@ -1646,7 +1649,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run that printed both: twenty-two claims comparing naturals that `unreadable`
     // below held because no address read them are now addressed and not settled, and the two
     // buckets moved by exactly that many in opposite directions. Plus twenty-two.
-    open shouldBe 924
+    // 925 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`, read off the run that
+    // printed `open 925, unreadable 256` and not decomposed: one of the three new weakenings of
+    // `GilbreathPascal.Statements`, the other two going to `unreadable` below. Predicted as all
+    // three, 927, from the six of `538f5094`, which the run refused. Plus one.
+    open shouldBe 925
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2125,7 +2132,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: the other of the two. Minus one.
     // 254 when a goal over the naturals got an address of its own, 2026-12-11, `docs/adr/0089`:
     // the twenty-two `open` above took, read off the run that printed both. Minus twenty-two.
-    unreadable shouldBe 254
+    // 256 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`: the two of its three new
+    // weakenings that `open` above did not take, read off the same run, which printed both. One
+    // there and two here account for all three. Plus two.
+    unreadable shouldBe 256
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2525,7 +2535,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 429 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), read off the
     // run: all twenty-eight new proposals, twenty weakenings and eight substitutions, keep `SUC`
     // or `Sum` over `num`. Plus twenty-eight.
-    aboutNumbers.size shouldBe 429
+    // 432 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`, predicted before the run:
+    // the three new weakenings, each keeping `NUM_MOD` and the table's entries. Plus three.
+    aboutNumbers.size shouldBe 432
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
@@ -2657,7 +2669,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: one proposal about the naturals refuted at a tie. Plus one.
     // Unchanged on 2026-12-11, when fifteen of the 107 moved from a point found by sampling to a
     // point found by solving; `witnesses` above counts both.
-    after shouldBe 107
+    // 108 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`, read off the run and not
+    // decomposed: one of its three weakenings, a claim about an arbitrary table `d` once the
+    // table's equation is dropped, is refuted at a point by this sampler. Predicted as unchanged,
+    // which the run refused. Plus one.
+    after shouldBe 108
   }
 
   /* ------------------------------------------------------ the false positive it produced */
