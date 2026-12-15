@@ -6,19 +6,18 @@ import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
 
 /**
- * What the constructed reals say about `inv 0`, which the sixteen never did.
+ * What the constructed reals say about `inv 0`, which the sixteen never did, and where it is
+ * published.
  *
  * While the sixteen were asserted, `inv 0` was a real nothing constrained: `MUL_INVERSE` holds
  * only away from zero and no other statement mentions `inv`. Since `docs/adr/0053` `inv` is
  * defined as `CUT_INV`, which is zero at zero by its definition, and `Cut` proves
- * `CUT_INV_ZERO`. So the theory the reals live in proves `inv 0 = 0` from the definitions alone,
- * whether or not anything publishes it under a name of the reals.
+ * `CUT_INV_ZERO`. Since `docs/adr/0095` the reals publish it as `REAL_INV_ZERO`, a fact beside the
+ * sixteen and not one of them, so what a report reads as the interface does not move.
  *
- * Written by the verification of the card that constructed the reals, because the ADR phrases
- * this as "a theorem of the construction and not yet of the reals", and several comments and
- * documents still argue from `inv 0` being unconstrained. This file is the measurement of which
- * reading holds: the derivation below uses nothing but the two alias definitions and the fact of
- * `Cut`, and rests on the foundation's three.
+ * Written first by the verification of the card that constructed the reals, when the fact was
+ * derived here because nothing published it; the derivation now lives in `Real.construct`, and
+ * what this file measures is what the published fact rests on and where the library files it.
  */
 class InverseAtZeroSpec extends AnyFlatSpec with Matchers {
 
@@ -27,8 +26,7 @@ class InverseAtZeroSpec extends AnyFlatSpec with Matchers {
 
   private val reals = Real.standard
 
-  /** `inv 0 = 0` in the reals' own vocabulary, derived by unfolding the two aliases. */
-  private def inverseAtZero: Kernel.Thm = InverseAtZero.theorem
+  private def inverseAtZero: Kernel.Thm = force(reals.fact(Real.InverseAtZero))
 
   "The constructed reals" should "prove inv 0 = 0 with nothing assumed" in {
     inverseAtZero.hypotheses shouldBe empty
@@ -46,6 +44,17 @@ class InverseAtZeroSpec extends AnyFlatSpec with Matchers {
   it should "be a theorem the sixteen do not publish, which is what the ADR records" in {
     val sixteen = Real.Laws.map { case (name, _) => force(reals.law(name)).conclusion }
     sixteen should not contain inverseAtZero.conclusion
+  }
+
+  "The library" should "file REAL_INV_ZERO beside the sixteen and keep the interface the sixteen" in {
+    val library = Library.of(Chain.standard)
+    val filed = library.entries.filter(_.name == Real.InverseAtZero)
+    filed.map(_.development) shouldBe Vector(Library.RealsConstructed)
+    filed.map(_.theorem.conclusion) shouldBe Vector(inverseAtZero.conclusion)
+    // The interface is the sixteen and nothing else, so an empty one, which would also not
+    // contain the fact, fails here first.
+    library.interface shouldBe Real.sixteen
+    library.interface should not contain inverseAtZero.conclusion
   }
 
   "RING on a zero denominator" should "be recorded with the standing it answers, now that the value is fixed" in {

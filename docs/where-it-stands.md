@@ -1148,7 +1148,7 @@ its last index, so no quotient `b! / i!` is formed. What it rests on is asserted
 `TranscendentalSpec`, and `tools/verify/perturb-exp-one-irrational.sh` takes the margin away and
 watches the last step refuse. **`0 < q` is idle, and `TranscendentalSpec` derives the case it
 leaves out**: at `q = 0` the ratio is `p * inv 0`, the constructed reals prove `inv 0 = 0` from
-their definitions though nothing publishes it under a name of the reals, and `exp 1 = 0`
+their definitions and publish it as `REAL_INV_ZERO` (`docs/adr/0095`), and `exp 1 = 0`
 contradicts `EXP_ONE_ABOVE_TWO`. The hypothesis is kept for the form `SQRT_TWO_IRRATIONAL` has.
 Until 2026-10-02 this paragraph called the question open, reading "nothing published about
 `inv 0`" as "nothing known about it", which `InverseAtZeroSpec` had already refuted.

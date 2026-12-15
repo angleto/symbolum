@@ -232,6 +232,14 @@ object Library {
   val RealsDerived: String = "Real, derived"
 
   /**
+   * The label of what the construction of the reals proves beyond the sixteen, `REAL_INV_ZERO`
+   * today. Apart from [[RealsDerived]] so that [[Library.interface]] stays the sixteen: a fact a
+   * complete ordered field does not prove is not part of what a report reads as the interface.
+   * `docs/adr/0095` is the decision.
+   */
+  val RealsConstructed: String = "Real, constructed"
+
+  /**
    * What marks a statement in the listing that cannot be read back through the signature it was
    * printed with.
    *
@@ -280,6 +288,7 @@ object Library {
         collect("Classical, defined", chain.classical.definitions) ++
         collect(RealsDerived, chain.reals.laws) ++
         collect("Real, defined", chain.reals.definitions) ++
+        collect(RealsConstructed, chain.reals.facts) ++
         collect("Positivity", chain.ring.positivity.facts) ++
         collect("Order", chain.order.facts) ++
         collect("Natural", chain.naturals.facts) ++

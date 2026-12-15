@@ -21,14 +21,16 @@ import garden.xeno.symbolum.logic.*
  * Defined: the seven primitives, each an alias of `Cut`'s (`real_add` is `CUT_ADD`), and the five
  * abbreviations over them, subtraction, division, the non-strict order and the two numeral bits.
  * Proved: the field laws, the order and completeness, each from a fact of `Cut` read through the
- * aliases, and five of them by a short argument written here.
+ * aliases, and five of them by a short argument written here. Beside them, in `facts`, what the
+ * construction proves and a complete ordered field does not: `REAL_INV_ZERO`, `docs/adr/0095`.
  */
 final class RealTheory private[theories] (
   val logic: Logic,
   val theory: Theory,
   val notation: Notation,
   val laws: Map[String, Kernel.Thm],
-  val definitions: Map[String, Kernel.Thm]
+  val definitions: Map[String, Kernel.Thm],
+  val facts: Map[String, Kernel.Thm]
 ) extends Signature {
 
   /** The equation defining `name`, as proved when the constant was introduced. */
@@ -38,6 +40,15 @@ final class RealTheory private[theories] (
   /** The law of a complete ordered field named, as a theorem with no hypotheses. */
   def law(name: String): Either[LogicError, Kernel.Thm] =
     laws.get(name).toRight(MissingDefinition(name))
+
+  /**
+   * A fact of these reals that is not one of the sixteen, as a theorem with no hypotheses.
+   *
+   * Apart from [[law]] because the sixteen are the interface a report reads, and a fact here is a
+   * property of this construction rather than of every complete ordered field.
+   */
+  def fact(name: String): Either[LogicError, Kernel.Thm] =
+    facts.get(name).toRight(MissingDefinition(name))
 
   /**
    * The same theory with types and constants of a domain declared over it.
@@ -77,7 +88,7 @@ final class RealTheory private[theories] (
         case (acc, (name, ty)) =>
           acc.flatMap(current => LogicError.lift(current.declareConstant(name, ty)))
       }
-    } yield new RealTheory(logic, withConstants, notation, laws, definitions)
+    } yield new RealTheory(logic, withConstants, notation, laws, definitions, facts)
 }
 
 object Real {
@@ -240,6 +251,25 @@ object Real {
       .withNumerals(Zero, One, Bit0, Bit1)
 
   /**
+   * `inv 0 = 0`, under the reals' name. `docs/adr/0095` is the decision.
+   *
+   * A fact and not a seventeenth law, which is the whole of that decision: a complete ordered field
+   * says nothing about the inverse of zero, so a theory of the reals that satisfies the sixteen
+   * need not satisfy this, and a proof resting on it is a proof about these reals rather than about
+   * any. The reports keep reading the sixteen as the interface, and a proof that spends this one
+   * shows it as resting on the construction beyond them.
+   */
+  val InverseAtZero: String = "REAL_INV_ZERO"
+
+  /**
+   * The facts of the construction published under the reals' names, each a fact of `Cut` read
+   * through the aliases exactly as [[Readings]] reads the eleven laws it holds.
+   */
+  private val Facts: Vector[(String, String, String)] = Vector(
+    (InverseAtZero, "inv (0:real) = 0", Cut.InverseZero)
+  )
+
+  /**
    * What the reals are built from, one link each, the reals last.
    *
    * The naturals, the arithmetic of `num` that names no real, the pairs, the integers, the
@@ -398,7 +428,16 @@ object Real {
             proved <- unfolding.carry(name, statement, source)
           } yield done.updated(name, proved)
       }
-    } yield new RealTheory(logic, theory, syntax, Published.cite(laws), definitions)
+      facts <- Facts.foldLeft(Right(Map.empty[String, Kernel.Thm]): Either[LogicError, Map[String, Kernel.Thm]]) {
+        case (acc, (name, text, fact)) =>
+          for {
+            done <- acc
+            statement <- Parser.proposition(theory, syntax, text)
+            source <- cuts.fact(fact)
+            proved <- unfolding.carry(name, statement, source)
+          } yield done.updated(name, proved)
+      }
+    } yield new RealTheory(logic, theory, syntax, Published.cite(laws), definitions, Published.cite(facts))
   }
 
   /**

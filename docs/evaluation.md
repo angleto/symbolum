@@ -568,10 +568,11 @@ axiom there and merely uncounted; HOL Light proves it, because HOL Light constru
 this system now.
 
 **What keeps the three in the row above is no longer the theory but the procedures.** The theorem is
-proved in `Cut` and not published under a name of the reals, so RING refuses them, and since
-2026-09-27 refuses them without deciding (`NotEqualAsRead`: the forms differ over `inv x`, an atom
-that is not free), while `Field` proves all three assuming that a variable is not zero, which track
-F asserts. Publishing it to the procedures is the open decision that would close this entry.
+published as `REAL_INV_ZERO` since `docs/adr/0095`, beside the sixteen and not one of them, and RING
+still refuses the three, since 2026-09-27 without deciding (`NotEqualAsRead`: the forms differ over
+`inv x`, an atom that is not free), while `Field` proves all three assuming that a variable is not
+zero, which track F asserts. RING does not spend the fact on purpose: its proofs rest on the sixteen
+alone, and that record says why it stays so.
 
 The other rows say where the distance is, and it is not mostly in the prover. The eleven not read
 are written with `•`, `↑`, a lambda, or a type ascription that could be a coercion: that is the

@@ -63,8 +63,6 @@ names a missing procedure. The gap it exposes is the work, and it is not routed 
 - **A width lower bound for resolution refutations of the pigeonhole principle**, proved in the
   kernel: a piece of the Cook-Reckhow programme in proof complexity, and not a claim about P and
   NP.
-- **The interface of the reals:** whether `inv 0 = 0` is published under a name of the reals'
-  own, since today it exists only as a fact about cuts. A decision about the interface.
 
 ## 4. The trusted base, read by a person
 

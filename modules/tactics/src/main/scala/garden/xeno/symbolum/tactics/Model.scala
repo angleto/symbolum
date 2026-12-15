@@ -217,8 +217,8 @@ object Model {
    * theorem of the chain resting on its three axioms and on none of the sixteen
    * (`theories.InverseAtZeroSpec`). The model answers what the chain proves, so a point that
    * falsifies a claim here falsifies it in the chain's own reals, and no theorem can be refuted at
-   * zero. Whether that fact is also published under a name of the reals is a separate question
-   * about the interface, and nothing here depends on how it is answered.
+   * zero. The reals publish it as `REAL_INV_ZERO`, beside the sixteen (`docs/adr/0095`), and
+   * nothing here depends on where it is published.
    *
    * The two alternatives, and why each is wrong rather than weaker:
    *
