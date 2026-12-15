@@ -30,8 +30,17 @@ final class RealTheory private[theories] (
   val notation: Notation,
   val laws: Map[String, Kernel.Thm],
   val definitions: Map[String, Kernel.Thm],
-  val facts: Map[String, Kernel.Thm]
+  proved: Map[String, Kernel.Thm]
 ) extends Signature {
+
+  /**
+   * What the construction proves beyond the sixteen, each cited under its name.
+   *
+   * Cited here rather than at the call that constructs the class, so that no construction can
+   * hand it in bare; `Published.cite` leaves a fact already cited under its name as it is, so
+   * [[extended]] passing these back costs no second node.
+   */
+  val facts: Map[String, Kernel.Thm] = Published.cite(proved)
 
   /** The equation defining `name`, as proved when the constant was introduced. */
   def definition(name: String): Either[LogicError, Kernel.Thm] =
@@ -437,7 +446,7 @@ object Real {
             proved <- unfolding.carry(name, statement, source)
           } yield done.updated(name, proved)
       }
-    } yield new RealTheory(logic, theory, syntax, Published.cite(laws), definitions, Published.cite(facts))
+    } yield new RealTheory(logic, theory, syntax, Published.cite(laws), definitions, facts)
   }
 
   /**
