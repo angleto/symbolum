@@ -833,16 +833,18 @@ class NotationBoundarySpec extends AnyFlatSpec with Matchers {
    * another module is invisible to it, and it cannot tell a refusal's `message` from any other
    * member of that name. Two shapes are excused, and both are named rather than inferred: a
    * construction that throws because a chain does not build, which is a defect raised before there
-   * is a theory to render with, and a remedy's own `message`, which `Remedy` already wrote with the
-   * theory it was handed. A line is judged on what is left once the excused occurrences are taken
-   * out of it, so an excused remedy does not carry a raw refusal on the same line past the scan.
+   * is a theory to render with and is written `Once(build)(error => ...)` (or, where it is not a
+   * standard build, `throw new IllegalStateException(...)`) with the message on that line, and a
+   * remedy's own `message`, which `Remedy` already wrote with the theory it was handed. A line is
+   * judged on what is left once the excused occurrences are taken out of it, so an excused remedy
+   * does not carry a raw refusal on the same line past the scan.
    *
    * Seen red on the tree that landed it, with `Argument.scala`'s repaired line put back to
    * `refusal.message` and nothing else changed: one line reported, that one.
    */
   private val RawMessage = """\.message\b""".r
 
-  private val ExcusedLine = """IllegalStateException\(""".r
+  private val ExcusedLine = """IllegalStateException\(|\bOnce\(""".r
 
   private val ExcusedOccurrence = """Remedy\.(?:of|spelling)\([^()]*\)\.message\b|\bremedy\.message\b""".r
 
@@ -857,6 +859,7 @@ class NotationBoundarySpec extends AnyFlatSpec with Matchers {
       """Right(s"not proved: ${error.message}\nnext: ${Remedy.of(reals, error).message}")"""
     ) shouldBe true
     printsRawMessage("""Right(s"next: ${Remedy.of(reals, error).message}")""") shouldBe false
+    printsRawMessage("""Once(construct(chain))(error => s"does not build: ${error.message}")""") shouldBe false
 
     val roots = Vector("tactics", "published", "examples", "dist").map(module => Paths.get(s"modules/$module/src/main"))
     roots.foreach(root => withClue(s"$root: ")(Files.isDirectory(root) shouldBe true))

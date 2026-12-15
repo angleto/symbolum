@@ -199,11 +199,10 @@ object Product {
   )
 
   /** The standard development, over the standard classical logic. */
-  lazy val standard: Product =
-    construct(Classical.standard).fold(
-      error => throw new IllegalStateException(s"the product type does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Product = standardBuild.get
+
+  private lazy val standardBuild: Once[Product] =
+    Once(construct(Classical.standard))(error => s"the product type does not build: ${error.message}")
 
   /** The development over a classical logic of one's own. */
   def construct(classical: Classical): Either[LogicError, Product] =

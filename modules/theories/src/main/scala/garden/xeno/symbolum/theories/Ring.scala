@@ -107,11 +107,10 @@ final class Ring private (
 object Ring {
 
   /** Built once over the standard theory of the reals. */
-  lazy val standard: Ring =
-    construct(Arithmetic.standard).fold(
-      error => throw new IllegalStateException(s"the ring tactic does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Ring = standardBuild.get
+
+  private lazy val standardBuild: Once[Ring] =
+    Once(construct(Arithmetic.standard))(error => s"the ring tactic does not build: ${error.message}")
 
   /**
    * The tactic over a theory whose arithmetic has already been proved.

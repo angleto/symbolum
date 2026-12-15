@@ -495,8 +495,10 @@ object Fractran {
   }
 
   /** The development over the standard chain. */
-  lazy val standard: Fractran =
-    construct(Chain.standard).fold(error => throw new IllegalStateException(error.message), identity)
+  lazy val standard: Fractran = standardBuild.get
+
+  private lazy val standardBuild: Once[Fractran] =
+    Once(construct(Chain.standard))(error => error.message)
 
   /** The derivations `construct` runs, over the `Steps` every hand derivation here shares. */
   private object Proofs {

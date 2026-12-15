@@ -1841,11 +1841,10 @@ object Linarith {
   val Cubes: Int = 24
 
   /** Built once over the standard theory. */
-  lazy val standard: Linarith =
-    construct(Order.standard).fold(
-      error => throw new IllegalStateException(s"linear arithmetic does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Linarith = standardBuild.get
+
+  private lazy val standardBuild: Once[Linarith] =
+    Once(construct(Order.standard))(error => s"linear arithmetic does not build: ${error.message}")
 
   /**
    * Over an order that has already been built.

@@ -179,11 +179,10 @@ object Arithmetic {
     MultiplicationLemmas.map { case (name, _) => name } :+ OneOnTheLeft :+ ZeroTimes
 
   /** Built once over the standard theory of the reals. */
-  lazy val standard: Arithmetic =
-    construct(Real.standard).fold(
-      error => throw new IllegalStateException(s"the arithmetic does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Arithmetic = standardBuild.get
+
+  private lazy val standardBuild: Once[Arithmetic] =
+    Once(construct(Real.standard))(error => s"the arithmetic does not build: ${error.message}")
 
   /** Prove everything, then assemble the two rule sets. */
   def construct(

@@ -1,7 +1,7 @@
 package garden.xeno.symbolum.published
 
 import garden.xeno.symbolum.kernel.*
-import garden.xeno.symbolum.logic.LogicError
+import garden.xeno.symbolum.logic.{LogicError, Once}
 import garden.xeno.symbolum.tactics.{Elaborate, Workspace}
 import garden.xeno.symbolum.theories.{Generated, Library}
 
@@ -94,8 +94,10 @@ object Published {
       }
 
   /** The published documents over the standard chain. */
-  lazy val standard: Published =
-    of(Elaborate.standard).fold(refusals => throw new IllegalStateException(refusals.mkString("\n")), identity)
+  lazy val standard: Published = standardBuild.get
+
+  private lazy val standardBuild: Once[Published] =
+    Once(of(Elaborate.standard))(refusals => refusals.mkString("\n"))
 
   /**
    * The published documents checked by `elaborate` and read from `source`, or every reason they

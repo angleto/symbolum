@@ -597,8 +597,10 @@ object Convergence {
   }
 
   /** Over the standard chain. */
-  lazy val standard: Convergence =
-    construct(Chain.standard).fold(error => throw new IllegalStateException(error.message), identity)
+  lazy val standard: Convergence = standardBuild.get
+
+  private lazy val standardBuild: Once[Convergence] =
+    Once(construct(Chain.standard))(error => error.message)
 
   /** Over a chain, reading in its widest signature, which is where every constant it names is. */
   def construct(chain: Chain): Either[LogicError, Convergence] =

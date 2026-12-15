@@ -328,12 +328,10 @@ object Bounded {
   val Instances: Int = 32
 
   /** The standard development, over the chain that has the naturals and the reals in one signature. */
-  lazy val standard: Bounded =
-    construct(Chain.standard.peano).fold(
-      error =>
-        throw new IllegalStateException(s"the bounded-universal driver does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Bounded = standardBuild.get
+
+  private lazy val standardBuild: Once[Bounded] =
+    Once(construct(Chain.standard.peano))(error => s"the bounded-universal driver does not build: ${error.message}")
 
   /** The driver over a development of one's own, at the standard limit. */
   def construct(peano: Peano): Either[LogicError, Bounded] = construct(peano, Instances)

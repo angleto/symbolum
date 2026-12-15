@@ -214,11 +214,11 @@ object Word {
    * `docs/adr/0008` is about, so a rule built from one is refused against the other. Loud, and not
    * silent.
    */
-  lazy val standard: Word =
-    construct(Chain.standard.peano, Chain.standard.product, Chain.standard.peano.theory).fold(
-      error => throw new IllegalStateException(s"the words do not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Word = standardBuild.get
+
+  private lazy val standardBuild: Once[Word] =
+    Once(construct(Chain.standard.peano, Chain.standard.product, Chain.standard.peano.theory))(error =>
+      s"the words do not build: ${error.message}")
 
   /**
    * The development over a `Peano` and a `Product` the caller already built.

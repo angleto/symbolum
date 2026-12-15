@@ -210,8 +210,10 @@ object ExpanderPigeonhole {
   }
 
   /** The development over the standard chain. */
-  lazy val standard: ExpanderPigeonhole =
-    construct(Chain.standard).fold(error => throw new IllegalStateException(error.message), identity)
+  lazy val standard: ExpanderPigeonhole = standardBuild.get
+
+  private lazy val standardBuild: Once[ExpanderPigeonhole] =
+    Once(construct(Chain.standard))(error => error.message)
 
   /* ------------------------------------------------------------------------- the proof */
 

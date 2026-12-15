@@ -56,6 +56,9 @@ import scala.util.control.NoStackTrace
  */
 object Export {
 
+  // Not kept in a `logic.Once` like the standard builds, although a throw here is not memoized
+  // either: what a failed read repeats is one classpath lookup, cheap, and it fails only when the
+  // jar is broken, where no later read could succeed or cost anything worth saving.
   /** The fixed part of every head, read from the resource next to this class. */
   lazy val Prelude: String = {
     val stream = Option(getClass.getResourceAsStream("Prelude.lean"))

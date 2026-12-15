@@ -193,22 +193,33 @@ final class Elaborate private (
    * The connectives' clauses `simp` rewrites with, derived once. A clause that does not derive is a
    * defect of `Simp`, and the elaborator refuses to exist with it.
    */
-  private lazy val clauses: Vector[Kernel.Thm] =
+  private lazy val clauses: Vector[Kernel.Thm] = clausesBuild.get
+
+  private lazy val clausesBuild: Once[Vector[Kernel.Thm]] =
+    Once(deriveClauses())(error => s"the simp clauses do not derive: ${error.message}")
+
+  private def deriveClauses(): Either[LogicError, Vector[Kernel.Thm]] =
     Simp.clauses(chain.widest.logic, chain.classical, chain.widest.theory, chain.widest.notation)
-      .fold(error => throw new IllegalStateException(s"the simp clauses do not derive: ${error.message}"), identity)
 
   /** The clauses and the base as rules, which every `simp` starts from. */
-  private lazy val simpBase: Vector[Kernel.Thm] =
-    (clauses ++ base).flatMap(theorem => Simp.rules(chain.widest.logic, theorem)
-      .fold(error => throw new IllegalStateException(s"the simp set holds a fact that is not a rule: ${error.message}"), identity))
+  private lazy val simpBase: Vector[Kernel.Thm] = simpBaseBuild.get
+
+  private lazy val simpBaseBuild: Once[Vector[Kernel.Thm]] =
+    Once(simpRules())(error => s"the simp set holds a fact that is not a rule: ${error.message}")
+
+  private def simpRules(): Either[LogicError, Vector[Kernel.Thm]] =
+    sequenceLogic((clauses ++ base).map(theorem => Simp.rules(chain.widest.logic, theorem))).map(_.flatten)
 
   private def sequenceLogic[A](results: Vector[Either[LogicError, A]]): Either[LogicError, Vector[A]] =
     results.foldLeft[Either[LogicError, Vector[A]]](Right(Vector.empty))((acc, one) => acc.flatMap(done => one.map(done :+ _)))
 
   /** The library's part of the simp set, `Simp.Base`, by name. */
-  private lazy val base: Vector[Kernel.Thm] =
-    Simp.Base.map(name => library.named(name).headOption.map(_.theorem)
-      .getOrElse(throw new IllegalStateException(s"the simp set names $name, and the library has no lemma of that name")))
+  private lazy val base: Vector[Kernel.Thm] = baseBuild.get
+
+  private lazy val baseBuild: Once[Vector[Kernel.Thm]] =
+    Once(Simp.Base.foldLeft[Either[String, Vector[Kernel.Thm]]](Right(Vector.empty))((acc, name) =>
+      acc.flatMap(done => library.named(name).headOption.map(fact => done :+ fact.theorem).toRight(name))))(name =>
+      s"the simp set names $name, and the library has no lemma of that name")
 
   /** Every declaration, in order, each in the scope and with the facts the ones before it left. */
   private def declarations(document: Document.Parsed, start: Scope, held: Held, imported: Imported): Vector[Entry] =

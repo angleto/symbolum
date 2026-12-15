@@ -220,11 +220,10 @@ object Divisibility {
    * `docs/adr/0008` is about, so a rule built from one is refused against the other. Loud, and not
    * silent.
    */
-  lazy val standard: Divisibility =
-    construct(Ring.standard).fold(
-      error => throw new IllegalStateException(s"divisibility does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Divisibility = standardBuild.get
+
+  private lazy val standardBuild: Once[Divisibility] =
+    Once(construct(Ring.standard))(error => s"divisibility does not build: ${error.message}")
 
   /**
    * Define the relation over a development that already has its ring, and derive the facts.
