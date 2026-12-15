@@ -124,4 +124,5 @@ the rejected option attractive, and they will.
 | [0091](0091-a-claim-about-functions-of-the-naturals-is-read-at-fixed-indices-and-solved.md) | A claim about functions of the naturals is read at fixed indices and solved | accepted |
 | [0092](0092-a-native-image-carries-the-theory-and-names-the-toolchain-it-trusts.md) | A native image carries the theory, and names the toolchain it now trusts | proposed |
 | [0093](0093-a-theorem-says-which-definitions-it-holds-for-whatever-they-are.md) | A theorem says which definitions it holds for whatever they are | proposed |
+| [0094](0094-a-jvm-service-answers-over-grpc-and-says-what-it-is.md) | A JVM service answers over gRPC, builds the theory once, and says what it is | proposed |
 | [0095](0095-inv-zero-is-a-fact-of-the-reals-and-not-a-law.md) | `inv 0 = 0` is a fact of the reals, and not a seventeenth law | accepted |
