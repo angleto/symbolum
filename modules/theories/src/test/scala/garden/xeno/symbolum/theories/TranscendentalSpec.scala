@@ -505,7 +505,7 @@ class TranscendentalSpec extends AnyFlatSpec with Matchers {
    * everything above, so the sentence is detached at one over one with nothing assumed.
    *
    * **That `0 < q` is idle.** At `q = 0` the ratio is `p * inv 0`, and the constructed reals prove
-   * `inv 0 = 0` from their definitions, though nothing publishes it under a name of the reals; so
+   * `inv 0 = 0` from their definitions and publish it as `REAL_INV_ZERO`; so
    * the sentence there says `exp 1` is not `0`, which `EXP_ONE_ABOVE_TWO` settles. The last test
    * derives that case with nothing assumed. The hypothesis is kept for the form
    * `SQRT_TWO_IRRATIONAL` has, and a test making it necessary is impossible rather than missing.
@@ -568,7 +568,7 @@ class TranscendentalSpec extends AnyFlatSpec with Matchers {
   /**
    * `!p. ~(exp 1 = real_of_num p / real_of_num 0)`, with nothing assumed: the case the hypothesis
    * `0 < q` leaves out, which holds anyway. The division is unfolded to `p * inv 0`, `inv 0` is `0`
-   * by `InverseAtZero`, and `exp 1 = p * 0` contradicts `2 < exp 1`.
+   * by `REAL_INV_ZERO`, and `exp 1 = p * 0` contradicts `2 < exp 1`.
    */
   it should "need no 0 < q, since at a denominator of zero the ratio is zero and exp 1 is above two" in {
     val logic = transcendental.logic
@@ -580,7 +580,7 @@ class TranscendentalSpec extends AnyFlatSpec with Matchers {
     def rewritten(equations: Vector[Kernel.Thm], theorem: Kernel.Thm): Kernel.Thm =
       force(Rewrite.Rule.all(logic, equations).flatMap(Rewrite.inTheorem(_, theorem)).flatMap(Within.reduced))
     val unfolded = rewritten(Vector(force(chain.reals.definition(Real.Division))), assumed)
-    val atZero = rewritten(Vector(force(chain.peano.fact(Peano.EmbedsZero)), InverseAtZero.theorem), unfolded)
+    val atZero = rewritten(Vector(force(chain.peano.fact(Peano.EmbedsZero)), force(chain.reals.fact(Real.InverseAtZero))), unfolded)
     transcendental.show(atZero.conclusion) shouldBe "exp 1 = real_of_num p * 0"
 
     val linarith = force(Linarith.construct(chain.order))

@@ -944,8 +944,9 @@ object Prove {
         (
           Library.of(
             Vector(
-              "Real, derived" -> order.reals.laws,
+              Library.RealsDerived -> order.reals.laws,
               "Real, defined" -> order.reals.definitions,
+              Library.RealsConstructed -> order.reals.facts,
               "Positivity" -> order.ring.positivity.facts,
               "Order" -> order.facts
             )

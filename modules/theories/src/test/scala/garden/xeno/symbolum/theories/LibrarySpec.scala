@@ -92,7 +92,11 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
       chain.complex.facts.size +
       // Finite distributions and Blackwell's easy direction, 2026-10-22, in the change that added
       // the link, and added before the run rather than after it caught the sum.
-      chain.decision.facts.size
+      chain.decision.facts.size +
+      // What the construction of the reals proves and a complete ordered field does not,
+      // 2026-12-15, `docs/adr/0095`: filed apart from the sixteen and added here in the change that
+      // added the filing.
+      chain.reals.facts.size
 
     library.entries.size shouldBe expected
 
@@ -952,8 +956,12 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // `RECALL_UNIMODAL`, `RECALL_SOFTMAX` and `RECALL_SOFTMAX_UNIMODAL`, and no definition. All but
     // `RECALL_SOFTMAX`, whose one is `c`, bind two or more leading quantifiers, two of them of one
     // type, so `AGENTS.md`'s figures move by five, four and four, predicted before the run.
-    library.entries.size shouldBe 1233
-    library.names.distinct.size shouldBe 1230
+    // 1234 and 1231 with `REAL_INV_ZERO`, 2026-12-15, `docs/adr/0095`: one fact under one new
+    // name, filed as "Real, constructed", and no definition. It binds no quantifier, so
+    // `AGENTS.md`'s figures move by one, none and none. The first CI run of the change went red on
+    // this pin, which the change had not moved.
+    library.entries.size shouldBe 1234
+    library.names.distinct.size shouldBe 1231
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

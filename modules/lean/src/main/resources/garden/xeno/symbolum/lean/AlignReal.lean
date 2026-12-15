@@ -10,8 +10,10 @@ up to a unique ordered-ring isomorphism, which Mathlib constructs. Two theorems 
 then read as theorems about `ℝ`. Each `Symbolum.<lemma>` below is a lemma of the library, and the
 driver exports exactly the ones this file names.
 
-One choice is made rather than copied: Symbolum says nothing about `inv 0`, and Mathlib's field
-needs `0⁻¹ = 0`, so the inverse of the instance is Symbolum's away from zero and zero at zero.
+One choice is made rather than copied: the sixteen laws this file reads say nothing about `inv 0`,
+and Mathlib's field needs `0⁻¹ = 0`, so the inverse of the instance is Symbolum's away from zero
+and zero at zero. Symbolum's construction makes the same choice and proves it, `REAL_INV_ZERO`,
+which this file does not export because the instance needs only the sixteen.
 -/
 
 noncomputable instance : Nonempty SymT.real := SymI.real

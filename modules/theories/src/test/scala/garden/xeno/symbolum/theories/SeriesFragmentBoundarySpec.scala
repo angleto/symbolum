@@ -140,8 +140,8 @@ class SeriesFragmentBoundarySpec extends AnyFlatSpec with Matchers {
 
   "A value equal to the true one only through inv 0 = 0" should "be proved or refused without a decision" in {
     // The series converges to `2`, and `2 + inv 0` is `2` since the reals were constructed:
-    // `inv 0 = 0` is a theorem of `Cut`, so the claim is TRUE. What no procedure here holds is
-    // that theorem, so the two values differ as forms over the atom `inv 0` while being equal, and
+    // `inv 0 = 0` is a theorem, `REAL_INV_ZERO`, so the claim is TRUE. What no procedure here holds
+    // is that theorem, so the two values differ as forms over the atom `inv 0` while being equal, and
     // the one thing a caller may not be told is that the claim was decided against. A proof is
     // welcome and `answer` checks it is exactly the goal.
     //
@@ -245,29 +245,11 @@ class SeriesFragmentBoundarySpec extends AnyFlatSpec with Matchers {
   }
 
   "inv 0 = 0" should "be a theorem of the reals as the chain builds them, so the case above is not open" in {
-    // `docs/adr/0053`: `inv` is `CUT_INV` and `real_zero` is `CUT_OF_RAT RAT_ZERO` by definition, and
-    // `CUT_INV_ZERO` is proved. Unfolding the two aliases, as `Real.construct` does for the sixteen,
-    // carries that fact to the reals' own names.
+    // `docs/adr/0053` makes it a theorem of the construction and `docs/adr/0095` publishes it as
+    // `REAL_INV_ZERO`; `InverseAtZeroSpec` measures what it rests on.
     val reals = Real.standard
-    val cuts = Real.constructed.cuts
-    val derived = for {
-      inverse <- reals.definition(Real.Inverse)
-      zero <- reals.definition(Real.Zero)
-      rules <- Rewrite.Rule.all(cuts.logic, Vector(inverse, zero))
-      conversion = Rewrite.normaliser(rules, Vector.empty, Ordering.by[Term, String](_.toString))
-      statement <- reals.proposition("inv (0:real) = 0")
-      unfolded <- conversion(statement)
-      fact <- cuts.fact(Cut.InverseZero)
-      back <- Conv.sym(unfolded)
-      theorem <- LogicError.lift(Kernel.eqMp(back, fact))
-    } yield (statement, theorem)
-    derived match {
-      case Left(error) => fail(error.message)
-      case Right((statement, theorem)) =>
-        theorem.conclusion shouldBe statement
-        theorem.hypotheses shouldBe empty
-        Derivation.axiomsOf(theorem).diff(reals.theory.axioms.toSet) shouldBe empty
-        info(s"derived: ${reals.show(theorem.conclusion)}")
-    }
+    val theorem = reals.fact(Real.InverseAtZero).fold(error => fail(error.message), identity)
+    theorem.conclusion shouldBe reals.proposition("inv (0:real) = 0").fold(error => fail(error.message), identity)
+    theorem.hypotheses shouldBe empty
   }
 }

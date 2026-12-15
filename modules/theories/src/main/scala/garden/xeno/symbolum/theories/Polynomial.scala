@@ -629,8 +629,9 @@ final class Polynomial private (
    *
    * Zero is not a coefficient to invert, so `inv 0` stays an atom. That is not a gap: nothing this
    * normal form holds says what `inv 0` is, and giving it one here would be inventing it. The chain
-   * proves `inv 0 = 0` since the reals were constructed, through `CUT_INV_ZERO`, a fact published
-   * under no name of the reals, and until one is, a refusal over the atom is not a decision.
+   * proves `inv 0 = 0` since the reals were constructed and publishes it as `REAL_INV_ZERO`, beside
+   * the sixteen and not one of them; this normal form rests on the sixteen alone, so it does not
+   * spend that fact, and a refusal over the atom is not a decision. `docs/adr/0095` is why.
    */
   private def denominatorOf(term: Term): Option[(BigInt, BigInt)] = term match {
     case Inv(argument) => coefficient.valueOf(argument).filter { case (top, _) => top != 0 }

@@ -451,7 +451,7 @@ final class Convergence private (
    * reciprocal and every divisor shown not to be nought.
    *
    * The second half is what makes differing normal forms two different numbers. `inv 0` is zero in
-   * the chain only through `CUT_INV_ZERO`, a fact no procedure here holds, so `2 + inv 0` against
+   * the chain through `REAL_INV_ZERO`, a fact no procedure here holds, so `2 + inv 0` against
    * `2` differ as forms while being equal; a comparison reading them as two numbers answered
    * `NotEqualTo` with standing `Decided`, which the verification of card
    * `d3fd8018` found on 2026-09-26 and `SeriesFragmentBoundarySpec` holds. A divisor counts as apart

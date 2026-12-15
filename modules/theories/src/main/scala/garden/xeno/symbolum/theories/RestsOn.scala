@@ -99,6 +99,7 @@ object Reach {
         "Natural, assumed" -> chain.naturals.axioms,
         Library.RealsDerived -> chain.reals.laws,
         "Real, defined" -> chain.reals.definitions,
+        Library.RealsConstructed -> chain.reals.facts,
         "Positivity" -> chain.ring.positivity.facts,
         "Order" -> chain.order.facts,
         "Natural" -> chain.naturals.facts,

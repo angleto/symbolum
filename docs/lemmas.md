@@ -1205,6 +1205,10 @@ they have least appetite for working out how it is produced.
   REACH_POTENTIAL          !f:'a -> 'a -> bool. !g:'a -> 'a -> bool. !h:'a -> num. !x:'a. (!y:'a. !z:'a. g y z ==> h y = SUC (h z)) /\ (!y:'a. !z:'a. f y z /\ ~(g y z) ==> h y <= h z) ==> (!y:prod('a, num). REACH f g x y ==> h x <= SND y + h (FST y))
   REACH_START              !f:'a -> 'a -> bool. !g:'a -> 'a -> bool. !x:'a. REACH f g x (PAIR x 0)
 
+## Real, constructed
+
+  REAL_INV_ZERO            inv 0 = 0
+
 ## Real, defined
 
   BIT0                     BIT0 = (\x:real. x + x)
