@@ -194,8 +194,10 @@ object EuclidAlgorithm {
   }
 
   /** The development over the standard chain. */
-  lazy val standard: EuclidAlgorithm =
-    construct(Chain.standard).fold(error => throw new IllegalStateException(error.message), identity)
+  lazy val standard: EuclidAlgorithm = standardBuild.get
+
+  private lazy val standardBuild: Once[EuclidAlgorithm] =
+    Once(construct(Chain.standard))(error => error.message)
 
   /**
    * The obligation `WellFounded` asks of the step: two functions agreeing on every pair whose second

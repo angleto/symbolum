@@ -120,8 +120,10 @@ object Syntax {
   }
 
   /** The development over the standard chain. */
-  lazy val standard: Syntax =
-    construct(Chain.standard).fold(error => throw new IllegalStateException(error.message), identity)
+  lazy val standard: Syntax = standardBuild.get
+
+  private lazy val standardBuild: Once[Syntax] =
+    Once(construct(Chain.standard))(error => error.message)
 
   /** `PSUBST`, by the recursion theorem, with one clause per constructor over `i` and `s`. */
   private def substitution(ground: Datatype.Ground, datatype: Datatype): Either[LogicError, (Theory, List[Kernel.Thm])] = {

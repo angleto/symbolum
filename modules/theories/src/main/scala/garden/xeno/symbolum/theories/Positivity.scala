@@ -148,12 +148,10 @@ object Positivity {
   private val relation: Type = Type.fun(real, Type.fun(real, Type.Bool))
 
   /** Built once over the standard arithmetic. */
-  lazy val standard: Positivity =
-    construct(Arithmetic.standard).fold(
-      error =>
-        throw new IllegalStateException(s"the positivity facts do not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Positivity = standardBuild.get
+
+  private lazy val standardBuild: Once[Positivity] =
+    Once(construct(Arithmetic.standard))(error => s"the positivity facts do not build: ${error.message}")
 
   /**
    * The three facts, over a theory whose arithmetic has already been proved.

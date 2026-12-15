@@ -860,12 +860,10 @@ object Polynomial {
   )
 
   /** Built once over the standard arithmetic. */
-  lazy val standard: Polynomial =
-    construct(Coefficient.standard).fold(
-      error =>
-        throw new IllegalStateException(s"the collecting normal form does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Polynomial = standardBuild.get
+
+  private lazy val standardBuild: Once[Polynomial] =
+    Once(construct(Coefficient.standard))(error => s"the collecting normal form does not build: ${error.message}")
 
   /**
    * Prove what this needs, then keep it as rules ready to instantiate.

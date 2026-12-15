@@ -203,11 +203,10 @@ object Natural {
   )
 
   /** The standard development, over the standard classical logic. */
-  lazy val standard: Natural =
-    construct(Classical.standard).fold(
-      error => throw new IllegalStateException(s"the naturals do not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Natural = standardBuild.get
+
+  private lazy val standardBuild: Once[Natural] =
+    Once(construct(Classical.standard))(error => s"the naturals do not build: ${error.message}")
 
   /** The development over a classical logic of one's own. */
   def construct(classical: Classical): Either[LogicError, Natural] =

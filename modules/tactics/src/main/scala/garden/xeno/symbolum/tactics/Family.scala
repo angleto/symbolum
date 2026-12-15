@@ -404,10 +404,10 @@ object Family {
     ).flatMap(_.toOption)
 
   /** Over the standard chain. */
-  lazy val standard: Family = construct(Chain.standard).fold(
-    error => throw new IllegalStateException(s"the family search does not build: ${error.message}"),
-    identity
-  )
+  lazy val standard: Family = standardBuild.get
+
+  private lazy val standardBuild: Once[Family] =
+    Once(construct(Chain.standard))(error => s"the family search does not build: ${error.message}")
 
   /** Over a chain of one's own. */
   def construct(chain: Chain): Either[LogicError, Family] =

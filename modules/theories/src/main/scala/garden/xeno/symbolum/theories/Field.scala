@@ -489,11 +489,10 @@ object Field {
   }
 
   /** Built once over the standard theory of the reals. */
-  lazy val standard: Field =
-    construct(Arithmetic.standard).fold(
-      error => throw new IllegalStateException(s"the field tactic does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Field = standardBuild.get
+
+  private lazy val standardBuild: Once[Field] =
+    Once(construct(Arithmetic.standard))(error => s"the field tactic does not build: ${error.message}")
 
   /** The tactic over a theory whose arithmetic has already been proved. */
   def construct(arithmetic: Arithmetic): Either[LogicError, Field] = {

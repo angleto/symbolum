@@ -382,11 +382,10 @@ object Magnitude {
    * the point: the sixteen of the field plus the logic's two here against the sixteen alone there,
    * and the difference is one line of this file.
    */
-  lazy val standard: Magnitude =
-    chain(Classical.standard).fold(
-      error => throw new IllegalStateException(s"the magnitude facts do not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Magnitude = standardBuild.get
+
+  private lazy val standardBuild: Once[Magnitude] =
+    Once(chain(Classical.standard))(error => s"the magnitude facts do not build: ${error.message}")
 
   /**
    * The whole chain over a classical logic of one's own, in the order that works.

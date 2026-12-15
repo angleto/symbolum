@@ -1,7 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
-import garden.xeno.symbolum.logic.{Logic, Rewrite}
+import garden.xeno.symbolum.logic.{Logic, LogicError, Once, Rewrite}
 import garden.xeno.symbolum.theories.{Field, Library, Ring, Signature}
 
 /**
@@ -286,7 +286,12 @@ object Novelty {
    * The library is what makes [[Standing.Known]] reachable. Without one the scale still works and
    * says less, which is the honest arrangement rather than a degraded one.
    */
-  lazy val standard: Novelty = {
+  lazy val standard: Novelty = standardBuild.get
+
+  private lazy val standardBuild: Once[Novelty] =
+    Once(buildStandard())(error => s"the standard novelty does not build: ${error.message}")
+
+  private def buildStandard(): Either[LogicError, Novelty] = {
     val chain = garden.xeno.symbolum.theories.Chain.standard
 
     // The prover a chain deserves, the one `Ask` asks: the widest signature and the whole chain's
@@ -294,15 +299,12 @@ object Novelty {
     // which the test about a corollary caught. Until card `cab4b920` this was
     // `Prove.construct(chain.order, chain.series)`, whose library is what an `Order` reaches, so a
     // claim restating a lemma above `Order` came back unsettled here and proved through `Ask`.
-    val prove = Prove
-      .construct(chain)
-      .fold(error => throw new IllegalStateException(s"the standard novelty does not build: ${error.message}"), identity)
-
-    new Novelty(
-      Cost(prove, Field.standard, Abduce.standard, Quantified.standard),
-      Ring.standard,
-      Some((Library.of(chain), chain.logic))
-    )
+    Prove.construct(chain).map(prove =>
+      new Novelty(
+        Cost(prove, Field.standard, Abduce.standard, Quantified.standard),
+        Ring.standard,
+        Some((Library.of(chain), chain.logic))
+      ))
   }
 
   /** Over a development of one's own, with or without a library of what is already known. */

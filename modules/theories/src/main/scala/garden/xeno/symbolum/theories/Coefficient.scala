@@ -813,12 +813,11 @@ object Coefficient {
   )
 
   /** Built once over the standard arithmetic. */
-  lazy val standard: Coefficient =
-    construct(Arithmetic.standard, Positivity.standard).fold(
-      error =>
-        throw new IllegalStateException(s"the coefficient arithmetic does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Coefficient = standardBuild.get
+
+  private lazy val standardBuild: Once[Coefficient] =
+    Once(construct(Arithmetic.standard, Positivity.standard))(error =>
+      s"the coefficient arithmetic does not build: ${error.message}")
 
   /** Prove what this needs, then keep the rewrites ready to instantiate. */
   def construct(

@@ -1,6 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.Term
+import garden.xeno.symbolum.logic.Once
 import garden.xeno.symbolum.theories.{Chain, Signature}
 
 /**
@@ -50,11 +51,10 @@ object Ask {
   /** Everything the standard chain assembles, which is the widest thing there is to ask. */
   private lazy val chain: Chain = Chain.standard
 
-  private lazy val cost: Cost =
-    Cost
-      .construct(chain)
-      .fold(error => throw new IllegalStateException(s"the standard cost does not build: ${error.message}"),
-        identity)
+  private lazy val cost: Cost = costBuild.get
+
+  private lazy val costBuild: Once[Cost] =
+    Once(Cost.construct(chain))(error => s"the standard cost does not build: ${error.message}")
 
   /**
    * The page for one claim, or the reason it could not be put.

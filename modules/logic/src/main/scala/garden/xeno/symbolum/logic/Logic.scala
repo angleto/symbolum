@@ -229,11 +229,10 @@ object Logic {
    * could handle, so it is raised rather than returned; [[construct]] is public so that a test can
    * assert it succeeds without provoking an initialisation error to find out.
    */
-  lazy val standard: Logic =
-    construct().fold(
-      error => throw new IllegalStateException(s"the standard theory does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Logic = standardBuild.get
+
+  private lazy val standardBuild: Once[Logic] =
+    Once(construct())(error => s"the standard theory does not build: ${error.message}")
 
   /** Build the standard theory from the primitive one, definition by definition. */
   def construct(): Either[LogicError, Logic] = {

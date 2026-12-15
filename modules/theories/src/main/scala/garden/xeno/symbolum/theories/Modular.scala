@@ -1110,11 +1110,10 @@ object Modular {
    * `docs/adr/0008` is about, so a rule built from one is refused against the other. Loud, and not
    * silent.
    */
-  lazy val standard: Modular =
-    construct(Chain.standard.peano).fold(
-      error => throw new IllegalStateException(s"the modular arithmetic does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Modular = standardBuild.get
+
+  private lazy val standardBuild: Once[Modular] =
+    Once(construct(Chain.standard.peano))(error => s"the modular arithmetic does not build: ${error.message}")
 
   /**
    * The whole development, over a `Peano` and nothing else.

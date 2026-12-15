@@ -352,11 +352,10 @@ object Order {
   private val binary: Type = Type.fun(real, Type.fun(real, real))
 
   /** Built once over the standard ring. */
-  lazy val standard: Order =
-    construct(Ring.standard).fold(
-      error => throw new IllegalStateException(s"the order facts do not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Order = standardBuild.get
+
+  private lazy val standardBuild: Once[Order] =
+    Once(construct(Ring.standard))(error => s"the order facts do not build: ${error.message}")
 
   /**
    * Every fact in one pass, each derivation taking the ones before it as arguments.

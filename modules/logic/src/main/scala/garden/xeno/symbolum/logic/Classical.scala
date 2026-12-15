@@ -463,11 +463,10 @@ object Classical {
   )
 
   /** The standard logic with the classical axioms over it. */
-  lazy val standard: Classical =
-    construct(Logic.standard).fold(
-      error => throw new IllegalStateException(s"the classical theory does not build: ${error.message}"),
-      identity
-    )
+  lazy val standard: Classical = standardBuild.get
+
+  private lazy val standardBuild: Once[Classical] =
+    Once(construct(Logic.standard))(error => s"the classical theory does not build: ${error.message}")
 
   /** The given logic with the choice operator and the two axioms over it. */
   def construct(logic: Logic): Either[LogicError, Classical] =

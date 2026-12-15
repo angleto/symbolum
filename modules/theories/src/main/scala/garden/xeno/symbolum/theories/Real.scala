@@ -274,11 +274,10 @@ object Real {
    * is raised; [[construction]] is public so a test can assert it succeeds without provoking an
    * initialisation error to find out.
    */
-  lazy val constructed: Construction =
-    construction(Classical.standard, Natural.standard).fold(
-      error => throw new IllegalStateException(s"the reals do not build: ${error.message}"),
-      identity
-    )
+  lazy val constructed: Construction = constructedBuild.get
+
+  private lazy val constructedBuild: Once[Construction] =
+    Once(construction(Classical.standard, Natural.standard))(error => s"the reals do not build: ${error.message}")
 
   /**
    * The theory of the reals, as the construction leaves it.

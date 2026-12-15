@@ -520,20 +520,18 @@ object Chain {
    * the chain. A pair rather than a variable set as a side effect, which is what the gates in
    * `tactics` keep out of every main source.
    */
-  private lazy val built: (Chain, Long) = {
-    val started = System.nanoTime()
-    val chain = Activity.within("building the standard chain")(construct(Classical.standard, Real.constructed)).fold(
-      error => throw new IllegalStateException(s"the standard chain does not build: ${error.message}"),
-      identity
-    )
-    (chain, (System.nanoTime() - started) / 1000000)
-  }
+  private lazy val built: Once[(Chain, Long)] =
+    Once {
+      val started = System.nanoTime()
+      Activity.within("building the standard chain")(construct(Classical.standard, Real.constructed))
+        .map(chain => (chain, (System.nanoTime() - started) / 1000000))
+    }(error => s"the standard chain does not build: ${error.message}")
 
   /** The standard chain, built once. */
-  lazy val standard: Chain = built._1
+  lazy val standard: Chain = built.get._1
 
   /** How long [[standard]] took to build, in milliseconds, read when it was built. */
-  def standardMilliseconds: Long = built._2
+  def standardMilliseconds: Long = built.get._2
 
   /** The chain over a classical logic of one's own, the construction of the reals included. */
   def construct(classical: Classical): Either[LogicError, Chain] =
