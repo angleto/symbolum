@@ -497,7 +497,10 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    propose.weakenings.size shouldBe 1121
+    // 1125 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: one
+    // antecedent on each of `TERRAS_TRIANGULAR`, `TERRAS_BITS`, `TERRAS_BALANCED` and
+    // `COLLATZ_ITERATE_FIRST`, none on `TERRAS_EXISTS`. Plus four.
+    propose.weakenings.size shouldBe 1125
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }
 

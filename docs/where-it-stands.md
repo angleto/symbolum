@@ -1326,9 +1326,16 @@ orbit back modulo `2^k` after `p` steps is back modulo `2^(k + 1)` after `2p` (`
 so every period of an orbit modulo a power of two is a power of two, by an induction the kernel does
 not hold. `TRIANGULAR_AFFINE` makes `n -> a n + b` an instance for odd `a`, and
 `RULE_THIRTY_MAP_TRIANGULAR` makes Rule 30's map one; the map's residues, injectivity and balance
-are now read off it. **What is not here**: Collatz's own map, which halves and so is not
-triangular, and its parity vector, which is triangular by Terras' theorem and is not an instance
-yet.
+are now read off it. Since 2026-12-15 the Collatz parity vector is one, from card `cf941bad`, in
+`Terras.scala`: over the shortcut map's two equations, `parity 0 n = n` and
+`parity (t + 1) n = (n mod 2) + 2 parity t (T n)` give the vector of the first `t` parities with the
+orbit's position above it, and every `parity t` is triangular (`TERRAS_TRIANGULAR`), which is
+Terras' theorem; bit `j < t` of it is the parity of `T^j(n)` (`TERRAS_BITS`, through
+`COLLATZ_ITERATE_FIRST`); `TERRAS_EXISTS` builds it for every map; and `TRIANGULAR_BALANCED` read
+through it says `T^j(n)` is odd for exactly half of `n < 2^(j + 1)` (`TERRAS_BALANCED`). **What is
+not here**: Collatz's own map, which halves and so is not triangular; the vector alone, which is
+not triangular and has no untruncated form over `num`; the equivalence of agreeing modulo `2^t` and
+sharing the first `t` parities as one statement; and Terras' density of stopping times.
 
 **The rules `l XOR h(c, r)` are one family since 2026-10-24, with Rule 30 and the Pascal map
 `n XOR 2n` as instances.** `docs/adr/0067` is the decision and `RuleFamily.scala` the derivation,

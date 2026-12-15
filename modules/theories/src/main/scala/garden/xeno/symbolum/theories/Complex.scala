@@ -64,7 +64,9 @@ import garden.xeno.symbolum.logic.*
  * that keeps agreement modulo every `2^k` and flips bit `k` with bit `k` is injective on residues,
  * closed under composition and iteration, balanced on every bit, and has orbit periods modulo
  * `2^(k + 1)` equal to or twice those modulo `2^k`; `n -> a n + b` is one for every odd `a`. Rule 30
- * reads it, so it is proved first.
+ * reads it, so it is proved first. [[Terras]] reads it too: the parity vector of the shortcut
+ * Collatz map, with the orbit's position written above it, is triangular, which is Terras' theorem,
+ * and its balance is `TRIANGULAR_BALANCED` read through the parities.
  *
  * == The family of rules `l XOR h(c, r)` ==
  *
@@ -295,7 +297,7 @@ object Complex {
       Injective -> "!a:real. !b:real. !c:real. !d:real. (COMPLEX a b = COMPLEX c d) = (a = c /\\ b = d)",
       Extensional -> "!z:complex. !w:complex. (z = w) = (Re z = Re w /\\ Im z = Im w)"
     ) ++ Components ++ Identities ++ Derived ++ Fundamental.Statements ++ FiniteFourier.Statements ++
-      CollatzFourier.Statements ++ Triangular.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements
+      CollatzFourier.Statements ++ Triangular.Statements ++ Terras.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements
 
   /** `complex`. */
   val Complexes: Type = TyApp(TypeName, Nil)
@@ -391,10 +393,11 @@ object Complex {
       fourier <- FiniteFourier.prove(kit, semiring, base ++ fundamental)
       collatz <- CollatzFourier.prove(kit, semiring, recursion, base ++ fundamental ++ fourier)
       triangular <- Triangular.prove(kit, semiring, base)
+      terras <- Terras.prove(kit, semiring, recursion, base ++ collatz ++ triangular)
       family <- RuleFamily.prove(kit, semiring, recursion, base ++ triangular)
       ruleThirty <- RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family)
       gilbreath <- Gilbreath.prove(kit, semiring, recursion, base)
-      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ family ++ ruleThirty ++ gilbreath
+      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath
 
       _ <- Statements.foldLeft[Either[LogicError, Unit]](Right(())) { case (acc, (name, text)) =>
         for {

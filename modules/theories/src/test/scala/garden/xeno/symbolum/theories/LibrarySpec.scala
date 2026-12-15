@@ -960,8 +960,16 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // name, filed as "Real, constructed", and no definition. It binds no quantifier, so
     // `AGENTS.md`'s figures move by one, none and none. The first CI run of the change went red on
     // this pin, which the change had not moved.
-    library.entries.size shouldBe 1234
-    library.names.distinct.size shouldBe 1231
+    // 1239 and 1236 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run:
+    // four facts under four new names from `Terras.Statements`, `TERRAS_EXISTS`,
+    // `TERRAS_TRIANGULAR`, `TERRAS_BITS` and `TERRAS_BALANCED`, and `COLLATZ_ITERATE_FIRST`, the
+    // step `CollatzFourier` had proved as `COMMUTED` and now publishes; no definition.
+    // `AGENTS.md`'s figures move by five, four and one: all but `TERRAS_EXISTS`, which binds `step`
+    // alone, bind two or more leading quantifiers, and only `TERRAS_BITS` binds two of one type,
+    // `iterate` and `parity`.
+    // Merged after `REAL_INV_ZERO`: its one plus these five, so 1234 + 5 and 1231 + 5.
+    library.entries.size shouldBe 1239
+    library.names.distinct.size shouldBe 1236
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

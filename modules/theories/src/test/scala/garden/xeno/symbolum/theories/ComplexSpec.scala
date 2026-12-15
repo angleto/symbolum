@@ -331,9 +331,9 @@ class ComplexSpec extends AnyFlatSpec with Matchers {
   }
 
   /**
-   * The two Collatz theorems are implications from the four equations of the shortcut map, and an
+   * The three Collatz theorems are implications from the four equations of the shortcut map, and an
    * implication from something nothing satisfies says nothing. `COLLATZ_SHORTCUT_EXISTS` is the
-   * witness; what is checked here is that what it exhibits is exactly what both theorems assume.
+   * witness; what is checked here is that what it exhibits is exactly what all three assume.
    */
   "The Collatz iterate" should "assume exactly the equations a published map and iterate satisfy" in {
     val step = Term.variable("step", Type.fun(Numbers, Numbers))
@@ -345,7 +345,7 @@ class ComplexSpec extends AnyFlatSpec with Matchers {
       body <- Term.destEq(root.conclusion).map(_._2).toRight(NotOfForm("an equation", root.conclusion))
     } yield body)
     val exhibited = opened(opened(fact("COLLATZ_SHORTCUT_EXISTS").conclusion, step), iterate)
-    Seq("COLLATZ_AFFINE_ON_CLASSES", "COLLATZ_DFT_FORM").foreach { name =>
+    Seq("COLLATZ_ITERATE_FIRST", "COLLATZ_AFFINE_ON_CLASSES", "COLLATZ_DFT_FORM").foreach { name =>
       withClue(s"$name: ") {
         val assumed = force(rules.specAll(fact(name), List(step, iterate)))
         complex.logic.destImp(assumed.conclusion).map(_._1) shouldBe Some(exhibited)

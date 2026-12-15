@@ -66,10 +66,10 @@ private[theories] object Triangular {
   private val Iteration: String = s"(!n:num. $It n 0 = n) /\\ (!n:num. !t:num. $It n (SUC t) = (f:num->num) ($It n t))"
 
   /** Bit `j` of `y`. */
-  private def bit(j: String, y: String): String = s"NUM_MOD (NUM_DIV ($y) (NUM_POW 2 ($j))) 2 = 1"
+  private[theories] def bit(j: String, y: String): String = s"NUM_MOD (NUM_DIV ($y) (NUM_POW 2 ($j))) 2 = 1"
 
   /** `+1` for a bit that is off and `-1` for one that is on. */
-  private def sign(b: String): String = s"COND ($b) (0 - 1) (1:real)"
+  private[theories] def sign(b: String): String = s"COND ($b) (0 - 1) (1:real)"
 
   /** What `Complex` publishes from here, as the text a person checks it by. */
   val Statements: Vector[(String, String)] = Vector(

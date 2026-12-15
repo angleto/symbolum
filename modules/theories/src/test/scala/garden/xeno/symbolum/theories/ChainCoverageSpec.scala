@@ -201,6 +201,11 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     // `Triangular.Statements` gives. It declares nothing, and `RuleThirty` reads it.
     "Triangular" -> NotADevelopment,
 
+    // Not a development, for the same reason: Terras' theorem, the Collatz parity vector as a
+    // triangular map, whose facts are the map `Terras.prove` returns and are published in
+    // `Complex.facts` under the names `Terras.Statements` gives. It declares nothing.
+    "Terras" -> NotADevelopment,
+
     // Not a development, for the same reason: the family of rules `l XOR h(c, r)`, whose facts are
     // the map `RuleFamily.prove` returns and are published in `Complex.facts` under the names
     // `RuleFamily.Statements` gives. It declares nothing, and `RuleThirty` reads it.
