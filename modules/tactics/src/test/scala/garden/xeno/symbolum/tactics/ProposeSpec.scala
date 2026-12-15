@@ -1649,7 +1649,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run that printed both: twenty-two claims comparing naturals that `unreadable`
     // below held because no address read them are now addressed and not settled, and the two
     // buckets moved by exactly that many in opposite directions. Plus twenty-two.
-    open shouldBe 924
+    // 927 with Terras' theorem, 2026-12-15, card `cf941bad`: three of the four new weakenings, read
+    // off the run that printed both. Predicted as all four, 928, which the run refused: the fourth
+    // went to `unreadable` below. Plus three.
+    open shouldBe 927
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2128,7 +2131,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: the other of the two. Minus one.
     // 254 when a goal over the naturals got an address of its own, 2026-12-11, `docs/adr/0089`:
     // the twenty-two `open` above took, read off the run that printed both. Minus twenty-two.
-    unreadable shouldBe 254
+    // 255 with Terras' theorem, 2026-12-15, card `cf941bad`: the one of the four new weakenings
+    // that `open` above did not take, read off the run that printed both and not predicted. Three
+    // there and one here account for all four. Plus one.
+    unreadable shouldBe 255
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2528,7 +2534,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 429 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), read off the
     // run: all twenty-eight new proposals, twenty weakenings and eight substitutions, keep `SUC`
     // or `Sum` over `num`. Plus twenty-eight.
-    aboutNumbers.size shouldBe 429
+    // 433 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: all four new
+    // weakenings keep `NUM_MOD`, `SUC` or the iterate over `num`. Plus four.
+    aboutNumbers.size shouldBe 433
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
@@ -2660,7 +2668,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: one proposal about the naturals refuted at a tie. Plus one.
     // Unchanged on 2026-12-11, when fifteen of the 107 moved from a point found by sampling to a
     // point found by solving; `witnesses` above counts both.
-    after shouldBe 107
+    // 109 with Terras' theorem, 2026-12-15, card `cf941bad`, read off the info line of the run that
+    // stopped at `aboutNumbers` above, not predicted and not decomposed: two of the four new
+    // weakenings, each a statement with its equations dropped, are refuted at a point by this
+    // sampler. Plus two.
+    after shouldBe 109
   }
 
   /* ------------------------------------------------------ the false positive it produced */
