@@ -243,7 +243,13 @@ final class Elaborate private (
         case Some(document) =>
           Some((s"$name is declared in $document, which this document imports", "give it a name of its own"))
         case None =>
-          library.named(name).headOption.map { entry =>
+          // The pricing library and not the searchable one: it holds the searchable one's names
+          // (`RestsOnSpec`) and the chain's three axioms besides, and a price names those axioms.
+          // Reading `Library.of`, this let a document call its own theorem `INFINITY`, and a proof
+          // citing it was priced `axioms: ... INFINITY ...` beside `from this document: INFINITY`,
+          // one name for two facts. The same theorem also made `holdsForAny` false, through a walk
+          // that stopped by name; that walk now compares name and sequent (`HoldsForAnySpec`).
+          priced.named(name).headOption.map { entry =>
             (s"$name is a lemma of the library (${entry.development})",
               "give it a name of its own: a proof citing the name would otherwise reach this declaration and not the lemma")
           }
@@ -629,7 +635,7 @@ final class Elaborate private (
     }.toSet
     val opened =
       if (stated.isEmpty) Set.empty[String]
-      else Derivation.definitionsOpened(theorem, name => !libraryNames.contains(name))
+      else Derivation.definitionsOpened(theorem, citation => !libraryCitations.contains(citation))
     Price(
       axioms = foundational.map(a => axiomNames.getOrElse(a, scope.show(a))).distinct.sorted,
       domain = ofTheDomain.flatMap(scope.domain.axiomNamed).distinct.sorted,
@@ -642,8 +648,15 @@ final class Elaborate private (
     )
   }
 
-  /** The names of the library's facts, the citations a walk for a document's definitions stops at. */
-  private lazy val libraryNames: Set[String] = (priced.entries ++ library.entries).map(_.name).toSet
+  /**
+   * The library's citations, the ones a walk for a document's definitions stops at, compared as a
+   * citation is: by name and by sequent (`Kernel.Thm` is equal by sequent). Not by the name alone,
+   * since a notebook session's fact may carry a library lemma's name and say something else
+   * (`Derivation.definitionsOpened`). A citation equal to one of these states a sequent the library
+   * proves without any definition a document made, so stopping there loses nothing the walk is for.
+   */
+  private lazy val libraryCitations: Set[Derivation.Citation] =
+    priced.entries.iterator.map(_.theorem.derivation).collect { case citation: Derivation.Citation => citation }.toSet
 
   /** The chain's own definitions, which no document made and no price reports as one it could. */
   private lazy val chainDefinitions: Set[String] = chain.widest.theory.definitions.keySet

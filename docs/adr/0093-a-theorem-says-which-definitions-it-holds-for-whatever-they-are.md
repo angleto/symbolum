@@ -37,13 +37,25 @@ caller knows which it is.
 and outside the trusted base. A check that ran only when somebody asked for it would stop existing on
 the day nobody asked.
 
-**The walk enters every citation but the library's.** A document holds its definitions as facts
-(`Kernel.cite`), so every path from a proof to one of its definitions goes through a citation; the
-library was proved before any document and cannot reach a definition a document made, so its
-citations are where the walk stops, and the library is not walked at all. The first draft entered
-only the document's own facts and its direct imports', which is wrong in the direction that matters:
-a fact an import proved from an import of its own would not be entered, and the price would say
-"holds for any" of a theorem that used the definition.
+**The walk enters every citation but the library's, and it tells the library's apart by what they
+state and not by the name alone.** A document holds its definitions as facts (`Kernel.cite`), so every path from
+a proof to one of its definitions goes through a citation; the library was proved before any document
+and cannot reach a definition a document made, so its citations are where the walk stops, and the
+library is not walked at all. A citation is the library's when it carries a library fact's name and
+states that fact's sequent, which is how `Derivation.Citation` compares; a citation stopped at on
+that test states something the library proves without any document's definition, so the argument
+below holds with the library's proof put in its place.
+
+Both halves of that sentence replaced a first reading that was wrong in the direction that matters,
+where the price says "holds for any" of a theorem that used the definition. The first draft entered
+only the document's own facts and its direct imports', so a fact an import proved from an import of
+its own was not entered. The version committed as `16ebeb47` stopped at every citation whose **name**
+the pricing library held, and a verification on 2026-12-15 found two ways a citation of something
+else carries such a name: a document theorem called `SELECT`, `ETA` or `INFINITY`, which the name
+check let through because it read the searchable library and the chain's axioms are not in it; and a
+notebook session's fact, whose name nothing checks against the library. The first is now refused
+like any library name, since the pricing library is the one both read; the second is why the walk
+compares what a citation states, since no check on names reaches it.
 
 ## Why a name in the list is true
 
@@ -120,7 +132,8 @@ fact is a defect in one document and information in another.
 
 ## Consequences
 
-`Price` gains a field and each surface a line. The walk enters the citations of a document and its
-imports and stops at the library, so its cost is the document's own proofs. The specification that
+`Price` gains a field and each surface a line. The walk enters the citations of a document, its
+imports and, in a notebook, the session's facts, and stops at the library's citations, so its cost is
+the proofs written above the library. The specification that
 met the defect can make a non-empty `holdsForAny` an error in its own checker; nothing here does it
 for them.

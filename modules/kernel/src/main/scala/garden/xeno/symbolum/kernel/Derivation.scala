@@ -345,15 +345,22 @@ object Derivation {
    * before the document existed; entering the library would walk the whole of it to find nothing.
    * The answer is a set of names and not of terms, since a definition is recorded by name.
    *
+   * `entered` is asked about the citation and not about its name, and the difference is a defect
+   * this had. A name says which fact a reader meant and not what was proved: a notebook session may
+   * name a fact of its own like a library lemma, and the walk that stopped at every citation bearing
+   * a library name stopped at that one too, so a theorem proved through it was reported as holding
+   * for any value of a definition it had opened. A caller that means "the library's citations"
+   * compares the citation, name and sequent, with the library's.
+   *
    * Only [[Kernel.defineConstant]] builds a [[Definition]], one per constant, so a proof that uses
    * a constant's definition in any form reaches that node: through the defining theorem itself, or
    * through a fact proved from it.
    */
-  def definitionsOpened(theorem: Kernel.Thm, entered: String => Boolean): Set[String] =
+  def definitionsOpened(theorem: Kernel.Thm, entered: Citation => Boolean): Set[String] =
     reach(
       theorem,
       derivation => derivation match {
-        case Citation(name, fact) => if (entered(name)) List(fact) else Nil
+        case citation @ Citation(_, fact) => if (entered(citation)) List(fact) else Nil
         case other => premises(other)
       }
     ).foldLeft(Set.empty[String]) { (found, node) =>

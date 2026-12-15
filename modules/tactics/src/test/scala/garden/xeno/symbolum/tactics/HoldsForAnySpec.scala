@@ -122,4 +122,64 @@ class HoldsForAnySpec extends AnyFlatSpec with Matchers {
         |""".stripMargin)
     holdsForAny(report, "MIRROR_MIRROR") shouldBe empty
   }
+
+  // The two cases below are the counterexample a verification found on 2026-12-15, at `00b23726`.
+  // The walk stopped at every citation bearing a name of the pricing library, and the document's
+  // name check read the searchable library, which lacks the chain's three axioms: a theorem named
+  // `INFINITY` that opened `twice`, cited by `QUADRUPLE`, had `QUADRUPLE` priced `holds for any:
+  // twice`, which is false of a `twice` that triples. The same with `ETA` and `SELECT`.
+  //
+  // Seen failing on 2026-12-15, both cases run against `00b23726` with nothing else changed: the
+  // first at the status assertion, `Proved was not equal to Refused`, and the second at its last
+  // line, `Vector("twice") was not empty`, after the line before it had held. With only the name
+  // check repaired, the first passed and the second still failed at that line: a session names its
+  // facts without the document's check, so repairing the namespace does not repair the walk.
+
+  "A document theorem named like one of the chain's axioms" should "be refused, as a library lemma's name is" in {
+    for (axiom <- Vector(garden.xeno.symbolum.logic.Classical.Choice, garden.xeno.symbolum.logic.Classical.Eta,
+        garden.xeno.symbolum.theories.Natural.Infinity)) {
+      val report = check(Twice +
+        s"""theorem $axiom : !x:real. twice x = 2 * x
+           |proof
+           |  fix x
+           |  rewrite twice
+           |  by ring
+           |qed
+           |""".stripMargin)
+      val entry = report.entries.find(_.name == axiom).getOrElse(fail(s"no declaration $axiom in ${report.render}"))
+      withClue(report.render) {
+        entry.status shouldBe Status.Refused
+        entry.problems.map(_.reason).mkString should include("is a lemma of the library")
+      }
+    }
+  }
+
+  "A theorem proved through a session fact that carries a library name" should "not be taken to stop at the library" in {
+    // A session names its facts freely and resolves its own before the library's, so this is the
+    // case the document's name check cannot reach and only a walk by identity can: the fact is
+    // the session's, it opened `twice`, and its name is the axiom's.
+    val steps = Vector(
+      "define twice := \\x:real. x + x",
+      s"derive ${garden.xeno.symbolum.theories.Natural.Infinity} : both twice twice",
+      """theorem DOUBLE : !x:real. twice x = x + x
+        |proof
+        |  fix x
+        |  rewrite INFINITY
+        |qed""".stripMargin
+    )
+    val session = steps.foldLeft(Session.standard) { (session, step) =>
+      val next = session.run(step)
+      withClue(s"$step: ${next.entries.last.render(next.state)}\n") {
+        next.entries.last.outcome shouldBe a[Session.Outcome.Proved]
+      }
+      next
+    }
+    val price = session.entries.last.outcome match {
+      case Session.Outcome.Proved(_, _, _, Some(price)) => price
+      case other => fail(s"DOUBLE has no price: $other")
+    }
+    // Not vacuous: the proof went through the session's fact and not through the axiom.
+    price.document shouldBe Vector("INFINITY")
+    price.holdsForAny shouldBe empty
+  }
 }
