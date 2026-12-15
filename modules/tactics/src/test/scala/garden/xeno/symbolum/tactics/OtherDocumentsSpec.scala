@@ -303,9 +303,14 @@ class OtherDocumentsSpec extends AnyFlatSpec with Matchers {
           .filter(_.toString.endsWith(".md"))
           // `scratch/` is where this project's own rule says a probe goes, and it is gitignored, so
           // a document there is not a document of this repository: including it would let somebody
-          // else's throwaway file turn this guard red. The other four are not source at all.
-          .filterNot(path => Vector("/.git/", "/target/", "/third-party/", "/node_modules/", "/scratch/")
-            .exists(path.toString.contains))
+          // else's throwaway file turn this guard red. The other four are not source at all. The
+          // directories are matched in the path relative to the root and not in the absolute one:
+          // a checkout opened under another checkout's `scratch/`, which is where worktrees are
+          // opened here, has `/scratch/` in every absolute path, and on 2026-12-15 that excluded
+          // every document and read README.md and docs/proving.md as holding no Scala block.
+          .filterNot(path =>
+            root.relativize(path).iterator().asScala.map(_.toString)
+              .exists(Set(".git", "target", "third-party", "node_modules", "scratch")))
           .filter(path => Files.readString(path).linesIterator.exists(_.trim == "```scala"))
           .map(path => root.relativize(path).toString)
           .toVector
