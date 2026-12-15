@@ -76,14 +76,12 @@ session named would be a different tool with the same name.
   it reached by misreading "the satisfiability question was not settled" as "the premises hold up".
   A suite that got slower is how that was found.
 - **One module:** `tools/sbt kernel/test`, `tools/sbt theories/test`, and so on
-- **One suite:** `tools/sbt "core/testOnly garden.xeno.symbolum.CanonicalFormSpec"`. **Read its
-  log as well as its exit code**: a suite that ends its fork with exit code 0, `sys.exit(0)` from
-  the code under test, reports nothing, and sbt reads that as `[success]` and exit 0 over
-  ScalaTest's own `Suites: completed 0`; a fork that dies with any other code fails the run.
-  `test` and `testFull` also require one ScalaTest report per discovered suite and refuse;
-  `testOnly` and `testQuick` do not. Under sbt 2.0.9 a test failing with a message longer than
-  about 64 KB read green the same way, and since 2.1.2 sbt refuses it under every command.
-  `project/ForkedVerdict.scala` has both measurements, Mycelium card `f0016ec8` the record.
+- **One suite:** `tools/sbt "core/testOnly garden.xeno.symbolum.CanonicalFormSpec"`. Its exit code
+  is the verdict under every command since sbt 2.1.3: a suite that ends its fork with exit code 0
+  fails the run on sbt's own `Forked test process exited with code 0 before the test run
+  completed`, which up to 2.1.2 read as `[success]` and exit 0 and which this build refused under
+  `test` alone, and a test failing with a message longer than about 64 KB fails it since 2.1.1.
+  `tools/verify/perturb-forked-verdict.sh` is the measurement, to rerun when sbt moves.
 - **The check that `-Xfatal-warnings` arrives:** `tools/sbt fatalWarnings`, and it is **not a
   command anybody has to remember**: `Test / test` on the root depends on it, so every
   `tools/sbt test` and every CI run of it pays for the check, at no step of its own. It reads the

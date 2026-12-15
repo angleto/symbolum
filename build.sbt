@@ -196,10 +196,6 @@ lazy val commonSettings = Seq(
 
   Test / testOptions += Tests.Argument(TestFrameworks.ScalaTest, "-oD"),
 
-  // Where ScalaTest writes the reports `Test / testFull` reads its verdict from, emptied before each
-  // run. `project/ForkedVerdict.scala` has why, and what it stopped doing under sbt 2.1.2.
-  Test / testOptions ++= ForkedVerdict.options(target.value),
-
   /*
    * The corpus measurements run on every `sbt test` and are skipped when measuring coverage.
    *
@@ -239,19 +235,11 @@ lazy val commonSettings = Seq(
    */
   Test / test := Def.uncached((Test / testFull).value),
 
-  /*
-   * The whole suite's verdict also requires one ScalaTest report per discovered suite, after sbt's
-   * own: a suite that ends its fork with exit code 0 reports nothing, and sbt 2.1.2 reads that as a
-   * pass, measured on 2026-12-06. Here, on `testFull`, because `test` is this task and the coverage gate calls this
-   * task by name. `project/ForkedVerdict.scala` has the measurement, why it is not a
-   * `Tests.Cleanup`, and that `testOnly` and `testQuick` are not covered.
-   */
-  Test / testFull := Def.uncached {
-    val result = (Test / testFull).value
-    ForkedVerdict.verdict(
-      ForkedVerdict.directory(target.value), (Test / definedTests).value.map(_.name), streams.value.log)
-    result
-  },
+  // No verdict of this build's own over sbt's. From 2026-11-24 to 2026-12-15 `testFull` also
+  // required one ScalaTest report per discovered suite, because a suite ending its fork with exit
+  // code 0 read as a pass up to sbt 2.1.2; sbt 2.1.3 refuses it under `test`, `testOnly` and
+  // `testQuick`, and `tools/verify/perturb-forked-verdict.sh` is the measurement to rerun at the
+  // next bump.
 
   /*
    * Each module's tests run in a JVM of their own, one module at a time, and the JVM ends with them.
