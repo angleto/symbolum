@@ -968,8 +968,16 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // alone, bind two or more leading quantifiers, and only `TERRAS_BITS` binds two of one type,
     // `iterate` and `parity`.
     // Merged after `REAL_INV_ZERO`: its one plus these five, so 1234 + 5 and 1231 + 5.
-    library.entries.size shouldBe 1239
-    library.names.distinct.size shouldBe 1236
+    // 1237 and 1234 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15,
+    // Mycelium task `e961a362`: four facts under four new names, `TRIANGULAR_RETURN_DIFFERENCE`,
+    // `TRIANGULAR_LEAST_RETURN` and `TRIANGULAR_LEAST_PERIOD` from `Triangular.Statements` and
+    // `RULE_THIRTY_MAP_BIT_PERIOD` from `RuleThirty.Statements`, and no definition. Each binds two
+    // leading quantifiers of different types, a map and its iterate, so `AGENTS.md`'s figures move
+    // by four, four and none, predicted before the run.
+    // Merged after Terras' theorem: its 1239 and 1236 plus these four, so 1239 + 4 and 1236 + 4,
+    // summed at the merge and not yet read off a run.
+    library.entries.size shouldBe 1243
+    library.names.distinct.size shouldBe 1240
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

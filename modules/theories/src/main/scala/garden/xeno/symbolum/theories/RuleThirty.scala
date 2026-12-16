@@ -32,7 +32,10 @@ import garden.xeno.symbolum.logic.*
  * existence (`RULE_THIRTY_MAP_EXISTS`, with the iterate added by the recursion theorem) and that it is
  * triangular in the sense of [[Triangular]] (`RULE_THIRTY_MAP_TRIANGULAR`, `docs/adr/0066`). What
  * holds of its iterates over residues, that they keep them, separate them and balance every bit, is
- * read off the theorems about triangular maps. What is proved here about the map is what is Rule
+ * read off the theorems about triangular maps, and so is `RULE_THIRTY_MAP_BIT_PERIOD`: bit `j` of
+ * `F^t(n)`, as a sequence in `t`, has a power of two at most `2^(j + 1)` for period, from every
+ * start. That its least period is a power of two is not stated, `docs/adr/0066` (2026-12-15) says
+ * what it needs. What is proved here about the map is what is Rule
  * 30's own: `G_ZERO` and `G_LENGTH`, that a row grows two bits a step, and the bridge to the rows.
  *
  * == The Walsh transform ==
@@ -96,6 +99,10 @@ private[theories] object RuleThirty {
 
   private def overMap(claim: String): String = s"!g:bool->bool->num->num. !iterate:num->num->num. $MapEquations ==> $claim"
 
+  /** Bit `j` of the orbit of `n` has `2^e` for a period, for some `e <= j + 1`. */
+  private def bitPeriod(j: String, n: String): String =
+    s"?e:num. e <= SUC $j /\\ (!t:num. (${bit(j, s"$It $n (t + NUM_POW 2 e)")}) = (${bit(j, s"$It $n t")}))"
+
   private def over(claim: String): String = s"!run:(num->bool)->num->num->bool. $Rule ==> $claim"
 
   private val Width = "2 * t + 1"
@@ -137,6 +144,7 @@ private[theories] object RuleThirty {
     "RULE_THIRTY_MAP_ROW_LENGTH" -> overMap(s"!t:num. NUM_POW 2 (2 * t) <= $It 1 t /\\ $It 1 t < NUM_POW 2 (2 * t + 1)"),
     "RULE_THIRTY_MAP_BALANCED" -> overMap(
       s"!t:num. !j:num. Sum (\\n:num. ${sign(bit("j", s"$It n t"))}) (NUM_POW 2 (SUC j)) = 0"),
+    "RULE_THIRTY_MAP_BIT_PERIOD" -> overMap(s"!j:num. !n:num. ${bitPeriod("j", "n")}"),
     "RULE_THIRTY_MAP_WALSH_FORM" -> overMap(
       s"!t:num. !j:num. !n:num. ${sign(bit("j", s"$It n t"))} = Sum (\\s:num. " +
         s"Sum (\\y:num. ${sign(bit("j", s"$It y t"))} * ${chi("s", "y", "SUC j")}) (NUM_POW 2 (SUC j)) / real_of_num (NUM_POW 2 (SUC j)) * " +
@@ -183,6 +191,7 @@ private[theories] object RuleThirty {
     "G_LENGTH" -> (_.gLength),
     "RULE_THIRTY_MAP_ROW_LENGTH" -> (_.mapRowLength),
     "RULE_THIRTY_MAP_BALANCED" -> (_.mapBalanced),
+    "RULE_THIRTY_MAP_BIT_PERIOD" -> (_.mapBitPeriod),
     "RULE_THIRTY_MAP_WALSH_FORM" -> (_.mapWalshForm),
     "BELOW_POWER" -> (_.steps.belowPowerTheorem),
     "RULE_THIRTY_MAP_EXISTS" -> (_.mapExists),
@@ -1236,6 +1245,46 @@ private[theories] object RuleThirty {
           out <- at(k("TRIANGULAR_BALANCED"), s"${Triangular.triangular(x => s"$It ($x) $T")} ==> " +
             s"!j:num. Sum (\\n:num. ${sign(bit("j", s"$It n $T"))}) (NUM_POW 2 (SUC j)) = 0")
             .flatMap(mp(_, atT)).flatMap(gen(_, tv))
+        } yield out
+      }
+
+    /**
+     * Bit `j` of the orbit of `n` is periodic with a power of two for period, read off
+     * `TRIANGULAR_LEAST_PERIOD` at `j + 1` bits: bit `j` of a number is bit `j` of its residue modulo
+     * `2^(j + 1)` (`BIT_OF_MOD`), and that residue of the orbit repeats every `2^e` steps.
+     */
+    def mapBitPeriod: R[Kernel.Thm] =
+      mapRule { hs =>
+        val (jv, nv, tv) = (Term.variable("jb", Numbers), Term.variable("nb", Numbers), Term.variable("t", Numbers))
+        val J = "(jb:num)"; val N = "(nb:num)"; val T = "(t:num)"; val K = s"SUC $J"; val M = s"NUM_POW 2 ($K)"
+        val map = (x: String) => s"$G F F ($x)"
+        val Iteration = s"(!n:num. $It n 0 = n) /\\ (!n:num. !t:num. $It n (SUC t) = $G F F ($It n t))"
+        for {
+          once <- underMap("RULE_THIRTY_MAP_TRIANGULAR")
+          clauses <- split(once)
+          premises <- conjs(clauses(0), clauses(1), hs(2), hs(3))
+          least <- at(k("TRIANGULAR_LEAST_PERIOD"),
+            s"${Triangular.triangular(map)} /\\ $Iteration ==> !k:num. !n:num. ${Triangular.leastPeriod("k", "n")}").flatMap(mp(_, premises))
+          ex <- at(least, Triangular.leastPeriod(K, N))
+          predicate <- predicateOf(bitPeriod(J, N))
+          below <- numLinText(Seq.empty, s"$J < $K")
+          proved <- choose(ex, "e") { (_, inst) =>
+            val P = "NUM_POW 2 (e:num)"
+            val (later, now) = (s"$It $N ($T + $P)", s"$It $N $T")
+            def ofMod(x: String) = at(k("BIT_OF_MOD"), s"$J < $K ==> ((${bit(J, s"NUM_MOD ($x) ($M)")}) = (${bit(J, x)}))").flatMap(mp(_, below))
+            for {
+              ps <- split(inst)
+              agreeing <- at(ps(1), Triangular.agree(later, now, K))
+              m1 <- ofMod(later)
+              m2 <- ofMod(now)
+              same <- rw(agreeing, m1).flatMap(Conv.sym).flatMap(trans(_, m2))
+              periodic <- gen(same, tv)
+              all <- conj(ps(0), periodic)
+              witness <- nm("e:num")
+              out <- introduce(predicate, witness, all)
+            } yield out
+          }
+          out <- gen(proved, jv, nv)
         } yield out
       }
 

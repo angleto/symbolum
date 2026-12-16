@@ -55,7 +55,7 @@ class RuleThirtySpec extends AnyFlatSpec with Matchers {
     val iterate = Term.variable("iterate", Type.fun(Numbers, Type.fun(Numbers, Numbers)))
     val exhibited = opened(opened(fact("RULE_THIRTY_MAP_EXISTS").conclusion, g), iterate)
     Seq("RULE_THIRTY_MAP_RESIDUES", "RULE_THIRTY_MAP_INJECTIVE", "RULE_THIRTY_MAP_ROW_LENGTH", "RULE_THIRTY_MAP_BALANCED",
-      "RULE_THIRTY_MAP_WALSH_FORM").foreach { name =>
+      "RULE_THIRTY_MAP_WALSH_FORM", "RULE_THIRTY_MAP_BIT_PERIOD").foreach { name =>
       withClue(s"$name: ") {
         val assumed = force(rules.specAll(fact(name), List(g, iterate)))
         complex.logic.destImp(assumed.conclusion).map(_._1) shouldBe Some(exhibited)

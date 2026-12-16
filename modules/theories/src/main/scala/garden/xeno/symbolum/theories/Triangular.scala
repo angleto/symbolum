@@ -29,8 +29,16 @@ import garden.xeno.symbolum.logic.*
  * `2^(j + 1)`, bit `j` of the value is on as often as off. `TRIANGULAR_PERIOD`: if an orbit returns
  * modulo `2^k` after `p` steps, it returns modulo `2^(k + 1)` after `2 p`, so the period of an
  * orbit modulo `2^(k + 1)` is the period modulo `2^k` or twice it, and every such period is a power
- * of two. `TRIANGULAR_AFFINE`: `n -> a n + b` is triangular for every odd `a`, which is `3 n + 1` and
- * the odometer `n + 1` among others.
+ * of two. `TRIANGULAR_RETURN_DIFFERENCE`: back after `p` and after `p + q` is back after `q`.
+ * `TRIANGULAR_LEAST_RETURN`: the first return of `n` modulo `2^k` is after `2^e` steps for some
+ * `e <= k`, so every orbit modulo `2^k` comes back, and first after a power of two.
+ * `TRIANGULAR_LEAST_PERIOD`: the sequence `t -> f^t(n)` modulo `2^k` is periodic from its start,
+ * `2^e` is a period, and no positive `q < 2^e` is one, so its least period is `2^e`, `e <= k`. The
+ * least period is written as that pair of clauses under an existential rather than as a constant,
+ * because the library has no "least such" operator over a predicate and the pair says the same
+ * thing with nothing declared; `docs/adr/0066` (2026-12-15) has why the weaker
+ * "`f^(2^k)(n) = n` modulo `2^k`" was not the one published. `TRIANGULAR_AFFINE`: `n -> a n + b` is
+ * triangular for every odd `a`, which is `3 n + 1` and the odometer `n + 1` among others.
  *
  * == What they do not say ==
  *
@@ -71,19 +79,39 @@ private[theories] object Triangular {
   /** `+1` for a bit that is off and `-1` for one that is on. */
   private[theories] def sign(b: String): String = s"COND ($b) (0 - 1) (1:real)"
 
+  /** `claim` about every triangular `f` and the iterate its two equations give. */
+  private def overIterate(claim: String): String =
+    s"!f:num->num. !iterate:num->num->num. ${triangular(F)} /\\ $Iteration ==> $claim"
+
+  /** Return times modulo `2^k` are closed under difference: back after `p` and after `p + q` is back after `q`. */
+  private[theories] val ReturnDifference: String =
+    s"!p:num. !q:num. !k:num. !n:num. ${agree(s"$It n p", "n", "k")} /\\ ${agree(s"$It n (p + q)", "n", "k")} ==> ${agree(s"$It n q", "n", "k")}"
+
+  /** The first return of `n` modulo `2^k` is after `2^e` steps, for some `e <= k`. */
+  private[theories] def leastReturn(k: String, n: String): String =
+    s"?e:num. e <= $k /\\ ${agree(s"$It $n (NUM_POW 2 e)", n, k)} /\\ (!q:num. 0 < q /\\ q < NUM_POW 2 e ==> ~(${agree(s"$It $n q", n, k)}))"
+
+  /**
+   * The sequence `t -> f^t(n)` modulo `2^k` is periodic and its least period is `2^e`, for some
+   * `e <= k`: `2^e` is a period from the start, and no positive `q` below it is.
+   */
+  private[theories] def leastPeriod(k: String, n: String): String =
+    s"?e:num. e <= $k /\\ (!t:num. ${agree(s"$It $n (t + NUM_POW 2 e)", s"$It $n t", k)}) /\\ " +
+      s"(!q:num. 0 < q /\\ q < NUM_POW 2 e ==> ~(!t:num. ${agree(s"$It $n (t + q)", s"$It $n t", k)}))"
+
   /** What `Complex` publishes from here, as the text a person checks it by. */
   val Statements: Vector[(String, String)] = Vector(
     "TRIANGULAR_INJECTIVE" ->
       s"!f:num->num. ${triangular(F)} ==> !k:num. !m:num. !n:num. ${agree(F("m"), F("n"), "k")} ==> ${agree("m", "n", "k")}",
     "TRIANGULAR_OF_INJECTIVE" -> s"!f:num->num. ${keepsAndSeparates(F)} ==> ${triangular(F)}",
     "TRIANGULAR_COMPOSE" -> s"!f:num->num. !g:num->num. ${triangular(F)} /\\ ${triangular(G)} ==> ${triangular(x => F(s"(${G(x)})"))}",
-    "TRIANGULAR_ITERATE" ->
-      s"!f:num->num. !iterate:num->num->num. ${triangular(F)} /\\ $Iteration ==> !t:num. ${triangular(x => s"$It $x (t:num)")}",
+    "TRIANGULAR_ITERATE" -> overIterate(s"!t:num. ${triangular(x => s"$It $x (t:num)")}"),
     "TRIANGULAR_BALANCED" ->
       s"!f:num->num. ${triangular(F)} ==> !j:num. Sum (\\n:num. ${sign(bit("j", F("n")))}) (NUM_POW 2 (SUC j)) = 0",
-    "TRIANGULAR_PERIOD" ->
-      (s"!f:num->num. !iterate:num->num->num. ${triangular(F)} /\\ $Iteration ==> " +
-        s"!p:num. !k:num. !n:num. ${agree(s"$It n p", "n", "k")} ==> ${agree(s"$It n (p + p)", "n", "SUC k")}"),
+    "TRIANGULAR_PERIOD" -> overIterate(s"!p:num. !k:num. !n:num. ${agree(s"$It n p", "n", "k")} ==> ${agree(s"$It n (p + p)", "n", "SUC k")}"),
+    "TRIANGULAR_RETURN_DIFFERENCE" -> overIterate(ReturnDifference),
+    "TRIANGULAR_LEAST_RETURN" -> overIterate(s"!k:num. !n:num. ${leastReturn("k", "n")}"),
+    "TRIANGULAR_LEAST_PERIOD" -> overIterate(s"!k:num. !n:num. ${leastPeriod("k", "n")}"),
     "TRIANGULAR_AFFINE" -> s"!a:num. !b:num. NUM_MOD a 2 = 1 ==> ${triangular(x => s"(a:num) * $x + (b:num)")}"
   )
 
@@ -95,6 +123,9 @@ private[theories] object Triangular {
     "ITERATE_ADD" -> (_.iterateAdd),
     "TRIANGULAR_BALANCED" -> (_.balanced),
     "TRIANGULAR_PERIOD" -> (_.period),
+    "TRIANGULAR_RETURN_DIFFERENCE" -> (_.returnDifference),
+    "TRIANGULAR_LEAST_RETURN" -> (_.leastReturnProof),
+    "TRIANGULAR_LEAST_PERIOD" -> (_.leastPeriodProof),
     "MOD_CONG" -> (_.modCong),
     "TRIANGULAR_AFFINE" -> (_.affine)
   )
@@ -410,6 +441,233 @@ private[theories] object Triangular {
         general <- rules.disch(back._1, proved).flatMap(gen(_, pv, kv, nv))
         out <- rules.disch(hT, general).flatMap(gen(_, fv, itv))
       } yield out
+
+    /** A published fact about every triangular map and its iterate, at `f` and `iterate` with `h` their hypothesis. */
+    private def atIterate(name: String, claim: String, h: Kernel.Thm): R[Kernel.Thm] =
+      at(known(name), s"${triangular(F)} /\\ $Iteration ==> $claim").flatMap(mp(_, h))
+
+    /** The two clauses of the iterate at `steps`, by `TRIANGULAR_ITERATE`. */
+    private def iterateAt(h: Kernel.Thm, steps: String): R[Vector[Kernel.Thm]] =
+      for {
+        every <- atIterate("TRIANGULAR_ITERATE", s"!t:num. ${triangular(x => s"$It $x (t:num)")}", h)
+        atSteps <- at(every, triangular(x => s"$It $x ($steps)"))
+        clauses <- split(atSteps)
+      } yield clauses
+
+    /** `iterate n (p + q) = iterate (iterate n p) q`, at the iteration's two equations. */
+    private def adds(parts: Vector[Kernel.Thm]): R[Kernel.Thm] =
+      conj(parts(2), parts(3)).flatMap(iteration =>
+        at(known("ITERATE_ADD"), s"$Iteration ==> !q:num. !p:num. !n:num. $It n (p + q) = $It ($It n p) q").flatMap(mp(_, iteration)))
+
+    /** Agreement modulo `2^k` from agreement modulo `2^(k + 1)`. */
+    private def lower(held: Kernel.Thm, x: String, y: String, k: String): R[Kernel.Thm] =
+      splitAt(x, y, k).flatMap(s => LogicError.lift(Kernel.eqMp(s, held))).flatMap(rules.conjElim1)
+
+    /** Falsity from comparisons of naturals that cannot all hold. */
+    private def absurd(facts: Seq[Kernel.Thm]): R[Kernel.Thm] =
+      for {
+        below <- numLinText(facts, "(0:num) < 0")
+        irreflexive <- at(fact("NUM_LT_IRREFL"), "~((0:num) < 0)")
+        out <- rules.notElim(irreflexive, below)
+      } yield out
+
+    /** `2^(e + 1) = 2^e + 2^e`. */
+    private def powDouble(e: String): R[Kernel.Thm] =
+      for {
+        s1 <- at(fact("NUM_POW_SUC"), s"NUM_POW 2 (SUC $e) = NUM_POW 2 $e * 2")
+        s2 <- num(s"NUM_POW 2 $e * 2 = NUM_POW 2 $e + NUM_POW 2 $e")
+        out <- trans(s1, s2)
+      } yield out
+
+    /**
+     * Return times modulo `2^k` are closed under difference. Write `m` for the `p`-th iterate of `n`.
+     * It agrees with `n` modulo `2^k`, so the `q`-th iterate keeps that agreement and `f^q(m)`
+     * agrees with `f^q(n)`; and `f^q(m)` is `f^(p + q)(n)`, which agrees with `n`.
+     */
+    def returnDifference: R[Kernel.Thm] = {
+      val P = "(p:num)"; val Q = "(q:num)"
+      for {
+        held <- assumed(s"${triangular(F)} /\\ $Iteration")
+        (hT, h) = held
+        parts <- split(h)
+        clauses <- iterateAt(h, Q)
+        sum <- adds(parts).flatMap(at(_, s"$It $N ($P + $Q) = $It ($It $N $P) $Q"))
+        backs <- assumed(s"${agree(s"$It $N $P", N, K)} /\\ ${agree(s"$It $N ($P + $Q)", N, K)}")
+        both <- split(backs._2)
+        kept <- keeps(clauses(0), x => s"$It $x $Q", s"($It $N $P)", N, K).flatMap(mp(_, both(0)))
+        far <- rw(sum, both(1))
+        out <- Conv.sym(kept).flatMap(trans(_, far))
+        general <- rules.disch(backs._1, out).flatMap(gen(_, pv, qv, kv, nv))
+        result <- rules.disch(hT, general).flatMap(gen(_, fv, itv))
+      } yield result
+    }
+
+    /**
+     * The first return of `n` modulo `2^k` is after `2^e` steps with `e <= k`, by induction on `k`.
+     * Modulo 1 every orbit is back after one step. If the first return modulo `2^k` is after `2^e`
+     * steps, `TRIANGULAR_PERIOD` puts the orbit back modulo `2^(k + 1)` after `2^(e + 1)`. Either it
+     * is back there after `2^e` already, and then that is the first return, since a return modulo
+     * `2^(k + 1)` is one modulo `2^k`; or it is not, and then a return after `q < 2^(e + 1)` steps is
+     * a return modulo `2^k`, so `q` is not below `2^e`, is not `2^e`, and above it leaves
+     * `q - 2^e`, positive and below `2^e`, which `TRIANGULAR_RETURN_DIFFERENCE` makes a return
+     * modulo `2^k` too early.
+     */
+    def leastReturnProof: R[Kernel.Thm] = {
+      val E = "(e:num)"; val P = s"NUM_POW 2 $E"; val Q = "(q:num)"
+      val step = Term.variable("kk", Numbers); val Kk = "(kk:num)"
+      for {
+        held <- assumed(s"${triangular(F)} /\\ $Iteration")
+        (hT, h) = held
+        parts <- split(h)
+        doubles <- atIterate("TRIANGULAR_PERIOD",
+          s"!p:num. !k:num. !n:num. ${agree(s"$It n p", "n", "k")} ==> ${agree(s"$It n (p + p)", "n", "SUC k")}", h)
+        difference <- atIterate("TRIANGULAR_RETURN_DIFFERENCE", ReturnDifference, h)
+        powZero <- at(fact("NUM_POW_ZERO"), "NUM_POW 2 0 = SUC 0")
+        modOne <- modOneTheorem
+        itN <- term(s"$It $N", Type.fun(Numbers, Numbers))
+        body <- prop(s"!nb:num. ${leastReturn(K, N)}")
+        proved <- induct(kv, body, Some(step))(
+          _ =>
+            for {
+              le <- numLinText(Seq.empty, "(0:num) <= 0")
+              back <- prop(agree(s"$It $N (NUM_POW 2 0)", N, "0")).flatMap(g => rewriting(Seq(powZero, modOne), g)(byBeta))
+              never <- for {
+                range <- assumed(s"0 < $Q /\\ $Q < NUM_POW 2 0")
+                opened <- rw(powZero, range._2)
+                contra <- absurd(Seq(opened))
+                denial <- prop(s"~(${agree(s"$It $N $Q", N, "0")})")
+                out <- rules.falsityElim(denial, contra).flatMap(rules.disch(range._1, _)).flatMap(gen(_, qv))
+              } yield out
+              all <- conjs(le, back, never)
+              predicate <- predicateOf(leastReturn("0", N))
+              zero <- nm("0")
+              out <- introduce(predicate, zero, all).flatMap(gen(_, nv))
+            } yield out,
+          (_, hyp, _) =>
+            for {
+              ih <- at(hyp, leastReturn(Kk, N))
+              predicate <- predicateOf(leastReturn(s"SUC $Kk", N))
+              out <- choose(ih, "e") { (_, inst) =>
+                for {
+                  ps <- split(inst)
+                  (le, back, least) = (ps(0), ps(1), ps(2))
+                  /* no return modulo 2^k before q, by the hypothesis */
+                  early = (q: String, range: Kernel.Thm) =>
+                    at(least, s"0 < $q /\\ $q < $P ==> ~(${agree(s"$It $N ($q)", N, Kk)})").flatMap(mp(_, range))
+                  out <- cases(agree(s"$It $N ($P)", N, s"SUC $Kk"))(
+                    stays =>
+                      for {
+                        wider <- numLinText(Seq(le), s"$E <= SUC $Kk")
+                        never <- for {
+                          range <- assumed(s"0 < $Q /\\ $Q < $P")
+                          wide <- assumed(agree(s"$It $N $Q", N, s"SUC $Kk"))
+                          narrow <- lower(wide._2, s"$It $N $Q", N, Kk)
+                          contra <- early(Q, range._2).flatMap(rules.notElim(_, narrow))
+                          out <- rules.notIntro(wide._1, contra).flatMap(rules.disch(range._1, _)).flatMap(gen(_, qv))
+                        } yield out
+                        all <- conjs(wider, stays, never)
+                        witness <- nm(E)
+                        out <- introduce(predicate, witness, all)
+                      } yield out,
+                    leaves =>
+                      for {
+                        wider <- numLinText(Seq(le), s"SUC $E <= SUC $Kk")
+                        double <- powDouble(E)
+                        twice <- at(doubles, s"${agree(s"$It $N ($P)", N, Kk)} ==> ${agree(s"$It $N ($P + $P)", N, s"SUC $Kk")}")
+                          .flatMap(mp(_, back)).flatMap(t => Conv.sym(double).flatMap(rw(_, t)))
+                        never <- for {
+                          range <- assumed(s"0 < $Q /\\ $Q < NUM_POW 2 (SUC $E)")
+                          bounds <- split(range._2)
+                          belowDouble <- rw(double, bounds(1))
+                          wide <- assumed(agree(s"$It $N $Q", N, s"SUC $Kk"))
+                          narrow <- lower(wide._2, s"$It $N $Q", N, Kk)
+                          contra <- cases(s"$Q < $P")(
+                            below => conj(bounds(0), below).flatMap(early(Q, _)).flatMap(rules.notElim(_, narrow)),
+                            notBelow =>
+                              cases(s"$P < $Q")(
+                                above => {
+                                  val D = s"NUM_SUB $Q ($P)"
+                                  for {
+                                    atMost <- numLinText(Seq(above), s"$P <= $Q")
+                                    add <- at(fact("NUM_SUB_ADD"), s"$P <= $Q ==> $D + $P = $Q").flatMap(mp(_, atMost))
+                                    shifted <- numLinText(Seq(add), s"$Q = $P + $D").flatMap(Conv.apTerm(itN, _))
+                                    later <- rw(shifted, narrow)
+                                    sooner <- conj(back, later).flatMap(both =>
+                                      at(difference, s"${agree(s"$It $N ($P)", N, Kk)} /\\ ${agree(s"$It $N ($P + $D)", N, Kk)} ==> " +
+                                        agree(s"$It $N ($D)", N, Kk)).flatMap(mp(_, both)))
+                                    inside <- numLinText(Seq(add, above, belowDouble), s"0 < $D /\\ $D < $P")
+                                    out <- early(D, inside).flatMap(rules.notElim(_, sooner))
+                                  } yield out
+                                },
+                                notAbove =>
+                                  for {
+                                    same <- numLinText(Seq(notBelow, notAbove), s"$Q = $P").flatMap(Conv.apTerm(itN, _))
+                                    reached <- rw(same, wide._2)
+                                    out <- rules.notElim(leaves, reached)
+                                  } yield out
+                              )
+                          )
+                          out <- rules.notIntro(wide._1, contra).flatMap(rules.disch(range._1, _)).flatMap(gen(_, qv))
+                        } yield out
+                        all <- conjs(wider, twice, never)
+                        witness <- nm(s"SUC $E")
+                        out <- introduce(predicate, witness, all)
+                      } yield out
+                  )
+                } yield out
+              }
+              general <- gen(out, nv)
+            } yield general
+        )
+        out <- rules.disch(hT, proved).flatMap(gen(_, fv, itv))
+      } yield out
+    }
+
+    /**
+     * The orbit modulo `2^k` is periodic with least period the first return. Back after `2^e` steps,
+     * the orbit is back from every later point too, since `f^t` keeps the agreement of `f^(2^e)(n)`
+     * with `n`; and a period `q` of the whole sequence is a return at its start, so none below `2^e`.
+     */
+    def leastPeriodProof: R[Kernel.Thm] = {
+      val E = "(e:num)"; val P = s"NUM_POW 2 $E"; val Q = "(q:num)"; val T = "(t:num)"
+      for {
+        held <- assumed(s"${triangular(F)} /\\ $Iteration")
+        (hT, h) = held
+        parts <- split(h)
+        least <- atIterate("TRIANGULAR_LEAST_RETURN", s"!k:num. !n:num. ${leastReturn("k", "n")}", h)
+        ex <- at(least, leastReturn(K, N))
+        predicate <- predicateOf(leastPeriod(K, N))
+        sums <- adds(parts)
+        itN <- term(s"$It $N", Type.fun(Numbers, Numbers))
+        proved <- choose(ex, "e") { (_, inst) =>
+          for {
+            ps <- split(inst)
+            clauses <- iterateAt(h, T)
+            kept <- keeps(clauses(0), x => s"$It $x $T", s"($It $N ($P))", N, K).flatMap(mp(_, ps(1)))
+            sum <- at(sums, s"$It $N ($P + $T) = $It ($It $N ($P)) $T")
+            swap <- num(s"$T + $P = $P + $T").flatMap(Conv.apTerm(itN, _))
+            later <- trans(swap, sum).flatMap(Conv.sym).flatMap(rw(_, kept))
+            periodic <- gen(later, tv)
+            never <- for {
+              range <- assumed(s"0 < $Q /\\ $Q < $P")
+              every <- assumed(s"!t:num. ${agree(s"$It $N (t + $Q)", s"$It $N t", K)}")
+              atStart <- at(every._2, agree(s"$It $N (0 + $Q)", s"$It $N 0", K))
+              zeroAdd <- num(s"0 + $Q = $Q")
+              start <- at(parts(2), s"$It $N 0 = $N")
+              returned <- rw(zeroAdd, atStart).flatMap(rw(start, _))
+              before <- at(ps(2), s"0 < $Q /\\ $Q < $P ==> ~(${agree(s"$It $N $Q", N, K)})").flatMap(mp(_, range._2))
+              contra <- rules.notElim(before, returned)
+              out <- rules.notIntro(every._1, contra).flatMap(rules.disch(range._1, _)).flatMap(gen(_, qv))
+            } yield out
+            all <- conjs(ps(0), periodic, never)
+            witness <- nm(E)
+            out <- introduce(predicate, witness, all)
+          } yield out
+        }
+        general <- gen(proved, kv, nv)
+        out <- rules.disch(hT, general).flatMap(gen(_, fv, itv))
+      } yield out
+    }
 
     /** Agreeing modulo `2^k` is congruence modulo `2^k`. */
     def modCong: R[Kernel.Thm] = {

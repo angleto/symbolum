@@ -533,7 +533,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 1125 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: one
     // antecedent, the equations assumed, on each of `TERRAS_TRIANGULAR`, `TERRAS_BITS`,
     // `TERRAS_BALANCED` and `COLLATZ_ITERATE_FIRST`, and none on `TERRAS_EXISTS`. Plus four.
-    proposals.size shouldBe 1125
+    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, predicted before the run: one antecedent on each of `TRIANGULAR_RETURN_DIFFERENCE`,
+    // `TRIANGULAR_LEAST_RETURN`, `TRIANGULAR_LEAST_PERIOD` and `RULE_THIRTY_MAP_BIT_PERIOD`, the
+    // map's hypothesis. Plus four.
+    // 1129 merged, 2026-12-16: the two branches' four each, summed at the merge and predicted.
+    proposals.size shouldBe 1129
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
     proposals.count(_.change.isEmpty) shouldBe 0
@@ -1652,7 +1657,13 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 927 with Terras' theorem, 2026-12-15, card `cf941bad`: three of the four new weakenings, read
     // off the run that printed both. Predicted as all four, 928, which the run refused: the fourth
     // went to `unreadable` below. Plus three.
-    open shouldBe 927
+    // 926 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, read off the run and not predicted: two of the four new weakenings, claims about an
+    // arbitrary `f` or `iterate` once the map's hypothesis is dropped, that no procedure settles.
+    // Plus two.
+    // 929 merged, 2026-12-16: Terras' three plus the least period's two, summed at the merge and
+    // predicted; not yet read off a run of the merged tree.
+    open shouldBe 929
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2134,7 +2145,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 255 with Terras' theorem, 2026-12-15, card `cf941bad`: the one of the four new weakenings
     // that `open` above did not take, read off the run that printed both and not predicted. Three
     // there and one here account for all four. Plus one.
-    unreadable shouldBe 255
+    // 256 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`: the two of the four new weakenings that `open` above did not take, predicted from
+    // the run that printed `open` at 926 and before the run that reads this one. Plus two.
+    // 257 merged, 2026-12-16: Terras' one plus the least period's two, summed at the merge and
+    // predicted; not yet read off a run of the merged tree.
+    unreadable shouldBe 257
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2536,7 +2552,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // or `Sum` over `num`. Plus twenty-eight.
     // 433 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: all four new
     // weakenings keep `NUM_MOD`, `SUC` or the iterate over `num`. Plus four.
-    aboutNumbers.size shouldBe 433
+    // 433 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, predicted before the run: the four new weakenings, each keeping `NUM_MOD` and
+    // `NUM_POW`. Plus four.
+    // 437 merged, 2026-12-16: the two branches' four each, summed at the merge and predicted.
+    aboutNumbers.size shouldBe 437
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
@@ -2672,7 +2692,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // stopped at `aboutNumbers` above, not predicted and not decomposed: two of the four new
     // weakenings, each a statement with its equations dropped, are refuted at a point by this
     // sampler. Plus two.
-    after shouldBe 109
+    // 108 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`, read off the run and not predicted: one of the four new weakenings, refuted at a
+    // point with `f` or `iterate` sampled once the map's hypothesis is gone. Plus one.
+    // 110 merged, 2026-12-16: Terras' two plus the least period's one, summed at the merge and
+    // predicted; not yet read off a run of the merged tree.
+    after shouldBe 110
   }
 
   /* ------------------------------------------------------ the false positive it produced */

@@ -63,7 +63,8 @@ import garden.xeno.symbolum.logic.*
  * Published here and derived in [[Triangular]], as `docs/adr/0066` records: a map on the naturals
  * that keeps agreement modulo every `2^k` and flips bit `k` with bit `k` is injective on residues,
  * closed under composition and iteration, balanced on every bit, and has orbit periods modulo
- * `2^(k + 1)` equal to or twice those modulo `2^k`; `n -> a n + b` is one for every odd `a`. Rule 30
+ * `2^(k + 1)` equal to or twice those modulo `2^k`, so that the orbit of every start modulo `2^k` is
+ * periodic with least period `2^e`, `e <= k`; `n -> a n + b` is one for every odd `a`. Rule 30
  * reads it, so it is proved first. [[Terras]] reads it too: the parity vector of the shortcut
  * Collatz map, with the orbit's position written above it, is triangular, which is Terras' theorem,
  * and its balance is `TRIANGULAR_BALANCED` read through the parities.

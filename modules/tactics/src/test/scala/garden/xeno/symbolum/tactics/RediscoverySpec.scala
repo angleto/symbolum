@@ -500,7 +500,11 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1125 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: one
     // antecedent on each of `TERRAS_TRIANGULAR`, `TERRAS_BITS`, `TERRAS_BALANCED` and
     // `COLLATZ_ITERATE_FIRST`, none on `TERRAS_EXISTS`. Plus four.
-    propose.weakenings.size shouldBe 1125
+    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
+    // `e961a362`: the map's hypothesis on each of four facts, three of `Triangular.Statements` and
+    // one of `RuleThirty.Statements`, predicted before the run. Plus four.
+    // 1129 merged, 2026-12-16: the two branches' four each, summed at the merge and predicted.
+    propose.weakenings.size shouldBe 1129
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }
 
