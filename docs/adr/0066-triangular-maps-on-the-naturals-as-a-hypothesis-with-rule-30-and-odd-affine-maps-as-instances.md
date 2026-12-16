@@ -72,7 +72,7 @@ is neither vacuous nor trivial. That each period of an orbit is a power of two f
 
 ## 2026-12-15: Terras' theorem as an instance
 
-Mycelium card `cf941bad`, from note 917b3939, section 5.1. **The parity vector of the shortcut
+**The parity vector of the shortcut
 Collatz map is triangular**, which is Terras' theorem, and `TRIANGULAR_BALANCED` read through it
 says that the `j`-th step is odd for exactly half of the residues modulo `2^(j + 1)`. Four facts in
 `Terras`, over the same two equations of `T` that `CollatzFourier` assumes and read from there:
@@ -140,8 +140,7 @@ Terras derives from it; and anything about a single orbit.
 
 ## 2026-12-15: the least period of an orbit, and Rule 30's bits
 
-Mycelium task `e961a362`, from note 917b3939 sections 3.5(e) and 3.6, where both statements were
-proved by hand only. Four facts more, published the same way and resting on choice, eta and
+Both statements had been proved by hand only. Four facts more, published the same way and resting on choice, eta and
 infinity:
 
 - `TRIANGULAR_RETURN_DIFFERENCE`: back modulo `2^k` after `p` steps and after `p + q` is back
@@ -164,7 +163,7 @@ naming the least period. The library has no least-element operator over a predic
 be a row in `docs/reading-register.md` and a definition to read, for a statement the two clauses
 already make exact: a sequence whose least period is `L` is one with `L` a period and no smaller
 positive period, so "for some `e`, `2^e` is the least period" is what the existential says. The
-weaker statement the card named, `f^(2^k)(n) = n` modulo `2^k`, follows from it (`2^k` is a
+weaker statement first asked for, `f^(2^k)(n) = n` modulo `2^k`, follows from it (`2^k` is a
 multiple of `2^e`) and was not published, because it is weaker: it names a period and not the
 least one, and getting from it to "the least period is a power of two" needs the least period to
 divide every period and a divisor of `2^k` to be a power of two, the two steps the next paragraph
@@ -173,7 +172,7 @@ finds missing.
 the pointwise one, a return to `n` itself, from which the sequence form follows in a few lines.
 
 **What Rule 30's corollary does not say.** That bit `j` has *a* period `2^e`, `e <= j + 1`, which
-is section 3.6 as the note writes it. That its **least** period is a power of two is stronger and
+is the corollary as it was first stated by hand. That its **least** period is a power of two is stronger and
 true (a least period divides every period, and every divisor of `2^e` is a power of two), and
 `TriangularSpec` reads it over `j <= 7` and 32 starts without proving it. It needs two things the
 library does not have in that form: that the periods of a sequence periodic from its start are

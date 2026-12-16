@@ -13,7 +13,7 @@ import garden.xeno.symbolum.logic.*
  * rule with "is 2" read as true, and says nothing about Gilbreath. The second carries it to the table
  * `d` of [[Gilbreath]], over the same equation `Gilbreath.Step` and the same "0 or 2" `Gilbreath.good`
  * that file publishes with, read from there rather than written again. `docs/adr/0065` has the
- * dated decision; Mycelium note 917b3939, section 5.2, is the account.
+ * dated decision.
  *
  * Not a development, and a file of its own rather than more of [[Gilbreath]] only because the
  * statements are a separate question over the same table: `Complex` publishes what it proves beside

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fire the proofs of card f68a7934 at weakened hypotheses: Gilbreath's table modulo 2 as Pascal's
+# Fire the proofs at weakened hypotheses: Gilbreath's table modulo 2 as Pascal's
 # triangle, and its bridge to the Pascal map, `GILBREATH_XOR` to `GILBREATH_PASCAL_MAP` in
 # `GilbreathPascal`.
 #

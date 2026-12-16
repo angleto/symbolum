@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fire the proofs of task e961a362 at weakened hypotheses: the least period of a triangular orbit modulo 2^k, `TRIANGULAR_RETURN_DIFFERENCE` to `TRIANGULAR_LEAST_PERIOD` in `Triangular`, and Rule 30's bit corollary `RULE_THIRTY_MAP_BIT_PERIOD` in `RuleThirty`.
+# Fire the proofs at weakened hypotheses: the least period of a triangular orbit modulo 2^k, `TRIANGULAR_RETURN_DIFFERENCE` to `TRIANGULAR_LEAST_PERIOD` in `Triangular`, and Rule 30's bit corollary `RULE_THIRTY_MAP_BIT_PERIOD` in `RuleThirty`.
 #
 # Each perturbation weakens one hypothesis of one published statement, and edits the proof only as
 # far as it must to assume the weaker statement, so what goes red is the first step that needed

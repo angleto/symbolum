@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fire the proofs of task ec98bc4d at weakened hypotheses: which zones of 0s and 2s of Gilbreath's
+# Fire the proofs at weakened hypotheses: which zones of 0s and 2s of Gilbreath's
 # table die out, `GILBREATH_XOR_*` and `GILBREATH_ZONE_*` in `GilbreathZones`.
 #
 # Each perturbation drops or weakens one hypothesis of one statement, published or a lemma, and

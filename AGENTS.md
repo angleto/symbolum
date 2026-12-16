@@ -870,8 +870,9 @@ the next.
 
 **Every commit says what it was for, in a trailer.** The last paragraph of the message is
 `Change: feature`, `Change: improvement` or `Change: correction`. A correction adds `Corrects:` with
-the sha of the commit that was wrong, or the Mycelium task id it belonged to, and `Found-by:` with
-the stage that surfaced it: `self`, `review`, `verify`, `gate`, `ci`, `use` or `person`. A
+the sha of the commit that was wrong (never a task id: the repository is public and new text
+cites no tracker, so the record of the task stays on the task), and `Found-by:` with the stage
+that surfaced it: `self`, `review`, `verify`, `gate`, `ci`, `use` or `person`. A
 refactoring chosen because a better structure was seen is an improvement; one forced because the
 first structure did not hold is a correction, and only its author knows which. Merges carry no
 trailer. The reason is measurement: how much of the work is rework, how old a defect was when it

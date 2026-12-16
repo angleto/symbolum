@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fire the proofs of card cf941bad at weakened hypotheses: Terras' theorem as an instance of the
+# Fire the proofs at weakened hypotheses: Terras' theorem as an instance of the
 # triangular maps, `TERRAS_TRIANGULAR` and `TERRAS_BALANCED` in `Terras`.
 #
 # Each perturbation weakens one hypothesis or one bound of a published statement, and edits the

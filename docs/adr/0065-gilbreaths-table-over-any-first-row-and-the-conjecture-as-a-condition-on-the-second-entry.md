@@ -197,8 +197,7 @@ holds.
 
 ## 2026-12-15: the table modulo 2 is Pascal's triangle, and the factor map onto the Pascal map
 
-Card `f68a7934`, from note 917b3939 section 5.2 ("modulo 2 it is the map D") and section 6.3, point
-1. Three facts more, over the same tables, derived in `GilbreathPascal.scala` and published by
+Three facts more, over the same tables, derived in `GilbreathPascal.scala` and published by
 `Complex` beside the others; a file of its own because what it reads is `RuleFamily`'s Pascal map as
 well as this table, and so that it is read in one place. Writing `odd e` for `NUM_MOD e 2 = 1` and
 `bit j y` for `NUM_MOD (NUM_DIV y (NUM_POW 2 j)) 2 = 1`, the text `PASCAL_MAP_BITS` uses:
@@ -259,10 +258,10 @@ the factor map sees only the first column, and the conjecture is not a statement
 
 ## 2026-12-15: which zones of 0s and 2s die out
 
-Mycelium task `ec98bc4d`, from note 917b3939, section 5.2. Seven facts more, published by `Complex`
+Seven facts more, published by `Complex`
 from `GilbreathZones.Statements`, a file of its own beside `Gilbreath.scala` that reads that file's
 equation and its "0 or 2" rather than writing them again. Halved, a zone of 0s and 2s follows the XOR
-of right neighbours, and the note's two claims are about that rule: a zone of period `2^m` is all 0
+of right neighbours, and the two claims are about that rule: a zone of period `2^m` is all 0
 after `2^m` rows, and one of odd period that is not constant never is.
 
 **The decision is two layers rather than one statement on `d`.** The rule is stated over a table
@@ -270,7 +269,7 @@ after `2^m` rows, and one of odd period that is not constant never is.
 claims are proved there; then a bridge carries them to `d`. The alternative, the whole argument on
 `d` with `{0, 2}` hypotheses at every entry, was rejected because the iterate identity is a
 tautology in four atoms over `bool` and a case split over four pairs of numerals at every step over
-`num`, and because the rule over `bool` is the object the next questions are about (the note's
+`num`, and because the rule over `bool` is the object the next questions are about (a period
 `2^a b`, and a zone of finite width), which a statement on `d` would hide behind the table's
 equation. `num` taken modulo 2 was rejected for the same reason as an absolute value was: it would
 put `NUM_MOD` between every statement and the rule.

@@ -10,8 +10,7 @@ import garden.xeno.symbolum.logic.*
  *
  * Over the same tables as [[Gilbreath]], the ones whose row `k + 1` holds the absolute differences
  * of neighbours in row `k`, and published by `Complex` beside them; it is a file of its own so that
- * what it adds is read in one place. `docs/adr/0065` has the dated record, and Mycelium note
- * 917b3939, sections 5.2 and 6.3, is the account it comes from.
+ * what it adds is read in one place. `docs/adr/0065` has the dated record.
  *
  * == What the statements say ==
  *
@@ -37,8 +36,7 @@ import garden.xeno.symbolum.logic.*
  *
  * Nothing about the primes beyond what `GILBREATH_EVEN` already gave: every gap after the first is
  * even, so the primes' table is even from position 1 on in every row after the first, and modulo 2
- * this map sees only the first column. The factor map is the easy half of note 917b3939 section 6.3,
- * point 1; Lucas' theorem, which would read `C(k, m)` modulo 2 off the bits of `k` and `m`, is not
+ * this map sees only the first column. The factor map is the easy half; Lucas' theorem, which would read `C(k, m)` modulo 2 off the bits of `k` and `m`, is not
  * proved here.
  */
 private[theories] object GilbreathPascal {

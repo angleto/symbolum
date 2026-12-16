@@ -960,7 +960,7 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // name, filed as "Real, constructed", and no definition. It binds no quantifier, so
     // `AGENTS.md`'s figures move by one, none and none. The first CI run of the change went red on
     // this pin, which the change had not moved.
-    // 1239 and 1236 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run:
+    // 1239 and 1236 with Terras' theorem, 2026-12-15, predicted before the run:
     // four facts under four new names from `Terras.Statements`, `TERRAS_EXISTS`,
     // `TERRAS_TRIANGULAR`, `TERRAS_BITS` and `TERRAS_BALANCED`, and `COLLATZ_ITERATE_FIRST`, the
     // step `CollatzFourier` had proved as `COMMUTED` and now publishes; no definition.
@@ -968,21 +968,21 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // alone, bind two or more leading quantifiers, and only `TERRAS_BITS` binds two of one type,
     // `iterate` and `parity`.
     // Merged after `REAL_INV_ZERO`: its one plus these five, so 1234 + 5 and 1231 + 5.
-    // 1237 and 1234 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15,
-    // Mycelium task `e961a362`: four facts under four new names, `TRIANGULAR_RETURN_DIFFERENCE`,
+    // 1237 and 1234 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15:
+    // four facts under four new names, `TRIANGULAR_RETURN_DIFFERENCE`,
     // `TRIANGULAR_LEAST_RETURN` and `TRIANGULAR_LEAST_PERIOD` from `Triangular.Statements` and
     // `RULE_THIRTY_MAP_BIT_PERIOD` from `RuleThirty.Statements`, and no definition. Each binds two
     // leading quantifiers of different types, a map and its iterate, so `AGENTS.md`'s figures move
     // by four, four and none, predicted before the run.
     // Merged after Terras' theorem: its 1239 and 1236 plus these four, so 1239 + 4 and 1236 + 4,
     // summed at the merge.
-    // 1236 and 1233 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: three facts
+    // 1236 and 1233 with Gilbreath's table modulo 2, 2026-12-15: three facts
     // under three new names from `GilbreathPascal.Statements`, `GILBREATH_XOR`, `GILBREATH_PASCAL`
     // and `GILBREATH_PASCAL_MAP`, and no definition, predicted before the run. Each binds one
     // leading quantifier, the table, so `AGENTS.md`'s figures move by three, none and none.
     // Merged after the least period: its 1243 and 1240 plus these three, so 1243 + 3 and 1240 + 3,
     // summed at the merge.
-    // 1240 and 1237 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d: seven facts
+    // 1240 and 1237 with the zones of Gilbreath's table, 2026-12-15: seven facts
     // under seven new names from `GilbreathZones.Statements`, `GILBREATH_XOR_EXISTS`, `_ITERATE`,
     // `_PERIODIC` and `_ODD`, `GILBREATH_ZONE_XOR`, `_PERIODIC` and `_ODD`, and no definition. Each
     // binds one leading quantifier, a table, so `AGENTS.md`'s figures move by seven, nought and

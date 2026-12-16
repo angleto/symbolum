@@ -497,15 +497,15 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    // 1125 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: one
+    // 1125 with Terras' theorem, 2026-12-15, predicted before the run: one
     // antecedent on each of `TERRAS_TRIANGULAR`, `TERRAS_BITS`, `TERRAS_BALANCED` and
     // `COLLATZ_ITERATE_FIRST`, none on `TERRAS_EXISTS`. Plus four.
-    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
-    // `e961a362`: the map's hypothesis on each of four facts, three of `Triangular.Statements` and
+    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15
+    //: the map's hypothesis on each of four facts, three of `Triangular.Statements` and
     // one of `RuleThirty.Statements`, predicted before the run. Plus four.
-    // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: the table's equation on
+    // 1124 with Gilbreath's table modulo 2, 2026-12-15: the table's equation on
     // each of the three facts of `GilbreathPascal.Statements`, counted before the run. Plus three.
-    // 1127 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, counted before the
+    // 1127 with the zones of Gilbreath's table, 2026-12-15, counted before the
     // run: one antecedent, the rule's or the table's equation, on each of six facts of
     // `GilbreathZones.Statements`, none on `GILBREATH_XOR_EXISTS`. Plus six.
     // 1138 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at

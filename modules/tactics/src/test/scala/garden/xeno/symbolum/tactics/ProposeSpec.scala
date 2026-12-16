@@ -530,17 +530,17 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    // 1125 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: one
+    // 1125 with Terras' theorem, 2026-12-15, predicted before the run: one
     // antecedent, the equations assumed, on each of `TERRAS_TRIANGULAR`, `TERRAS_BITS`,
     // `TERRAS_BALANCED` and `COLLATZ_ITERATE_FIRST`, and none on `TERRAS_EXISTS`. Plus four.
-    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
-    // `e961a362`, predicted before the run: one antecedent on each of `TRIANGULAR_RETURN_DIFFERENCE`,
+    // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15
+    //, predicted before the run: one antecedent on each of `TRIANGULAR_RETURN_DIFFERENCE`,
     // `TRIANGULAR_LEAST_RETURN`, `TRIANGULAR_LEAST_PERIOD` and `RULE_THIRTY_MAP_BIT_PERIOD`, the
     // map's hypothesis. Plus four.
-    // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`, predicted before the
+    // 1124 with Gilbreath's table modulo 2, 2026-12-15, predicted before the
     // run: the table's equation, the one antecedent of each of the three facts of
     // `GilbreathPascal.Statements`. Plus three.
-    // 1127 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // 1127 with the zones of Gilbreath's table, 2026-12-15, predicted before the
     // run: the rule's or the table's equation on each of six facts of `GilbreathZones.Statements`,
     // none on `GILBREATH_XOR_EXISTS`. Plus six.
     // 1138 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at
@@ -1661,18 +1661,18 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run that printed both: twenty-two claims comparing naturals that `unreadable`
     // below held because no address read them are now addressed and not settled, and the two
     // buckets moved by exactly that many in opposite directions. Plus twenty-two.
-    // 927 with Terras' theorem, 2026-12-15, card `cf941bad`: three of the four new weakenings, read
+    // 927 with Terras' theorem, 2026-12-15: three of the four new weakenings, read
     // off the run that printed both. Predicted as all four, 928, which the run refused: the fourth
     // went to `unreadable` below. Plus three.
-    // 926 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
-    // `e961a362`, read off the run and not predicted: two of the four new weakenings, claims about an
+    // 926 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15
+    //, read off the run and not predicted: two of the four new weakenings, claims about an
     // arbitrary `f` or `iterate` once the map's hypothesis is dropped, that no procedure settles.
     // Plus two.
-    // 925 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`, read off the run that
+    // 925 with Gilbreath's table modulo 2, 2026-12-16, read off the run that
     // printed `open 925, unreadable 256` and not decomposed: one of the three new weakenings of
     // `GilbreathPascal.Statements`, the other two going to `unreadable` below. Predicted as all
     // three, 927, from the six of `538f5094`, which the run refused. Plus one.
-    // 930 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // 930 with the zones of Gilbreath's table, 2026-12-15, predicted before the
     // run: the six new weakenings are claims about a table `z` or `d` that no procedure reads.
     // Plus six.
     // 931 merged on integrate-917b, 2026-12-16, read off the run of the merged tree that printed
@@ -2158,13 +2158,13 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: the other of the two. Minus one.
     // 254 when a goal over the naturals got an address of its own, 2026-12-11, `docs/adr/0089`:
     // the twenty-two `open` above took, read off the run that printed both. Minus twenty-two.
-    // 255 with Terras' theorem, 2026-12-15, card `cf941bad`: the one of the four new weakenings
+    // 255 with Terras' theorem, 2026-12-15: the one of the four new weakenings
     // that `open` above did not take, read off the run that printed both and not predicted. Three
     // there and one here account for all four. Plus one.
-    // 256 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
-    // `e961a362`: the two of the four new weakenings that `open` above did not take, predicted from
+    // 256 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15
+    //: the two of the four new weakenings that `open` above did not take, predicted from
     // the run that printed `open` at 926 and before the run that reads this one. Plus two.
-    // 256 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`: the two of its three new
+    // 256 with Gilbreath's table modulo 2, 2026-12-16: the two of its three new
     // weakenings that `open` above did not take, read off the same run, which printed both. One
     // there and two here account for all three. Plus two.
     // 264 merged on integrate-917b, 2026-12-16, read off the same run. Predicted as the branches'
@@ -2570,14 +2570,14 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 429 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), read off the
     // run: all twenty-eight new proposals, twenty weakenings and eight substitutions, keep `SUC`
     // or `Sum` over `num`. Plus twenty-eight.
-    // 433 with Terras' theorem, 2026-12-15, card `cf941bad`, predicted before the run: all four new
+    // 433 with Terras' theorem, 2026-12-15, predicted before the run: all four new
     // weakenings keep `NUM_MOD`, `SUC` or the iterate over `num`. Plus four.
-    // 433 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
-    // `e961a362`, predicted before the run: the four new weakenings, each keeping `NUM_MOD` and
+    // 433 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15
+    //, predicted before the run: the four new weakenings, each keeping `NUM_MOD` and
     // `NUM_POW`. Plus four.
-    // 432 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`, predicted before the run:
+    // 432 with Gilbreath's table modulo 2, 2026-12-15, predicted before the run:
     // the three new weakenings, each keeping `NUM_MOD` and the table's entries. Plus three.
-    // 435 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // 435 with the zones of Gilbreath's table, 2026-12-15, predicted before the
     // run: each of the six new weakenings keeps `+`, `SUC`, `NUM_POW` or `NUM_MOD` of `num`. Plus
     // six.
     // 446 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at the
@@ -2714,14 +2714,14 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run: one proposal about the naturals refuted at a tie. Plus one.
     // Unchanged on 2026-12-11, when fifteen of the 107 moved from a point found by sampling to a
     // point found by solving; `witnesses` above counts both.
-    // 109 with Terras' theorem, 2026-12-15, card `cf941bad`, read off the info line of the run that
+    // 109 with Terras' theorem, 2026-12-15, read off the info line of the run that
     // stopped at `aboutNumbers` above, not predicted and not decomposed: two of the four new
     // weakenings, each a statement with its equations dropped, are refuted at a point by this
     // sampler. Plus two.
-    // 108 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
-    // `e961a362`, read off the run and not predicted: one of the four new weakenings, refuted at a
+    // 108 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15
+    //, read off the run and not predicted: one of the four new weakenings, refuted at a
     // point with `f` or `iterate` sampled once the map's hypothesis is gone. Plus one.
-    // 108 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`, read off the run and not
+    // 108 with Gilbreath's table modulo 2, 2026-12-16, read off the run and not
     // decomposed: one of its three weakenings, a claim about an arbitrary table `d` once the
     // table's equation is dropped, is refuted at a point by this sampler. Predicted as unchanged,
     // which the run refused. Plus one.

@@ -7,8 +7,7 @@ import garden.xeno.symbolum.logic.*
  * Terras' theorem as an instance of [[Triangular]]: the parity vector of the shortcut Collatz map is
  * a triangular map, so the first `t` parities of `n` depend on `n mod 2^t` alone and tell the
  * residues apart, and over the residues modulo `2^(j + 1)` the `j`-th step is odd exactly half the
- * time. `docs/adr/0066` has the decision in its section of 2026-12-15, and Mycelium note 917b3939,
- * section 5.1, is the account a reader without the kernel can follow.
+ * time. `docs/adr/0066` has the decision in its section of 2026-12-15.
  *
  * Not a development: it declares nothing, and `Complex` publishes what it proves beside
  * `Triangular` and `CollatzFourier`, whose shortcut map `T` it reads through the same equations.
