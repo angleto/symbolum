@@ -154,9 +154,12 @@ it.
 | `axiom NAME : CLAIM` | A claim asserted and not proved. It is what the document asks to be believed, and `NAME` is then a fact. |
 | `model`, interpretations and proofs, `end` | A model of the domain: see "A domain theory". |
 
-A name is a fact once declared, so a declaration may not take the name of a lemma of the library
-or of a theorem of an imported document: a later proof citing the name would reach the declaration
-and not the lemma its reader knows. The checker refuses it and says which one it would hide.
+A name is a fact once declared, so a declaration may not take the name of a lemma of the library,
+of an axiom of the foundation, or of a theorem of an imported document: a later proof citing the
+name would reach the declaration and not the lemma its reader knows, and a price naming the axiom
+would name the declaration as well. The checker refuses it and says which one it would hide. An
+axiom of the foundation (`SELECT`, `ETA`, `INFINITY`) is not something a proof cites: a proof
+reaches it through the lemmas proved from it, and the price names it under `axioms`.
 
 ```sym
 define twice := \x:real. x + x

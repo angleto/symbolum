@@ -84,6 +84,17 @@ class RestsOnSpec extends AnyFlatSpec with Matchers {
     // natural axioms, which `Library.of(chain)` leaves out because a reader searching for what
     // they have about `x + y` is not looking for the choice operator.
     (reachable -- held) should not be empty
+
+    // And what it carries beyond is axioms and nothing else. A document is told a name of that
+    // difference is "an axiom of the chain" and that a proof does not cite it (`Elaborate`), which
+    // is true only while the difference is the axioms: a proved fact filed in this library and not
+    // in `Library.of` would be refused a citation as though it were believed rather than proved.
+    // Read off each entry's derivation, so a development's label decides nothing here.
+    val beyond = Reach.library(chain).entries.filter(entry => !held.contains(entry.name))
+    withClue(s"carried only by the reach report and not asserted: " +
+        s"${beyond.filterNot(_.theorem.derivation.isInstanceOf[Derivation.Axiom]).map(_.name).mkString(", ")}\n") {
+      beyond.filterNot(_.theorem.derivation.isInstanceOf[Derivation.Axiom]) shouldBe empty
+    }
   }
 
   it should "name the facts a proof was actually built from" in {
