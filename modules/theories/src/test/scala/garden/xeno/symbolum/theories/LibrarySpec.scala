@@ -982,8 +982,15 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // leading quantifier, the table, so `AGENTS.md`'s figures move by three, none and none.
     // Merged after the least period: its 1243 and 1240 plus these three, so 1243 + 3 and 1240 + 3,
     // summed at the merge and not yet read off a run.
-    library.entries.size shouldBe 1246
-    library.names.distinct.size shouldBe 1243
+    // 1240 and 1237 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d: seven facts
+    // under seven new names from `GilbreathZones.Statements`, `GILBREATH_XOR_EXISTS`, `_ITERATE`,
+    // `_PERIODIC` and `_ODD`, `GILBREATH_ZONE_XOR`, `_PERIODIC` and `_ODD`, and no definition. Each
+    // binds one leading quantifier, a table, so `AGENTS.md`'s figures move by seven, nought and
+    // nought, predicted before the run.
+    // Merged after Gilbreath's table modulo 2: its 1246 and 1243 plus these seven, so 1246 + 7 and
+    // 1243 + 7, summed at the merge and not yet read off a run.
+    library.entries.size shouldBe 1253
+    library.names.distinct.size shouldBe 1250
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

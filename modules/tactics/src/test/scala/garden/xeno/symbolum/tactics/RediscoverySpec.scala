@@ -507,7 +507,12 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: the table's equation on
     // each of the three facts of `GilbreathPascal.Statements`, counted before the run. Plus three.
     // 1132 merged, 2026-12-16: 1129 plus Gilbreath's three, summed at the merge and predicted.
-    propose.weakenings.size shouldBe 1132
+    // 1127 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, counted before the
+    // run: one antecedent, the rule's or the table's equation, on each of six facts of
+    // `GilbreathZones.Statements`, none on `GILBREATH_XOR_EXISTS`. Plus six.
+    // 1138 merged, 2026-12-16: 1132 plus the zones' six, summed at the merge and predicted; not yet read
+    // off a run of the merged tree.
+    propose.weakenings.size shouldBe 1138
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }
 

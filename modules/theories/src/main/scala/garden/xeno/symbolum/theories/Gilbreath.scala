@@ -90,7 +90,7 @@ private[theories] object Gilbreath {
   private[theories] def over(claim: String): String = s"!d:num->num->num. $Step ==> $claim"
 
   /** The entry is 0 or 2. */
-  private def good(e: String): String = s"($e = 0 \\/ $e = 2)"
+  private[theories] def good(e: String): String = s"($e = 0 \\/ $e = 2)"
 
   /** Every entry of row `row` of `table` from position 0 to position `width` is at most `bound`. */
   private def bounded(row: String, width: String, bound: String, table: String = D): String =

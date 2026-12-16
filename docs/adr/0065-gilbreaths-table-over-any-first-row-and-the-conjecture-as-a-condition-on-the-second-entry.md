@@ -256,3 +256,66 @@ first version of the third shortened every sum, Pascal's rule against a row incl
 and `m` and turn `GILBREATH_PASCAL` into a closed form. And nothing about the primes beyond
 `GILBREATH_EVEN`: their table is even from position 1 on in every row after the first, so modulo 2
 the factor map sees only the first column, and the conjecture is not a statement about parity.
+
+## 2026-12-15: which zones of 0s and 2s die out
+
+Mycelium task `ec98bc4d`, from note 917b3939, section 5.2. Seven facts more, published by `Complex`
+from `GilbreathZones.Statements`, a file of its own beside `Gilbreath.scala` that reads that file's
+equation and its "0 or 2" rather than writing them again. Halved, a zone of 0s and 2s follows the XOR
+of right neighbours, and the note's two claims are about that rule: a zone of period `2^m` is all 0
+after `2^m` rows, and one of odd period that is not constant never is.
+
+**The decision is two layers rather than one statement on `d`.** The rule is stated over a table
+`z : num -> num -> bool`, `z (SUC k) i = ~(z k i = z k (i + 1))`, "is 2" read as true, and the two
+claims are proved there; then a bridge carries them to `d`. The alternative, the whole argument on
+`d` with `{0, 2}` hypotheses at every entry, was rejected because the iterate identity is a
+tautology in four atoms over `bool` and a case split over four pairs of numerals at every step over
+`num`, and because the rule over `bool` is the object the next questions are about (the note's
+`2^a b`, and a zone of finite width), which a statement on `d` would hide behind the table's
+equation. `num` taken modulo 2 was rejected for the same reason as an absolute value was: it would
+put `NUM_MOD` between every statement and the rule.
+
+- `GILBREATH_XOR_EXISTS`: a table of the rule exists for every first row;
+- `GILBREATH_XOR_ITERATE`: `z (k + 2^m) i = ~(z k i = z k (i + 2^m))`, the iterate identity, which
+  is `(1 + x)^(2^m) = 1 + x^(2^m)` over GF(2) read on rows; by induction on `m`, the claim at `m`
+  read three times and the middle pair cancelling;
+- `GILBREATH_XOR_PERIODIC`: a row with `z k (i + 2^m) = z k i` for every `i` has row `k + 2^m` all
+  false;
+- `GILBREATH_XOR_ODD`: `NUM_MOD p 2 = 1`, row 0 with period `p`, and some `i` with
+  `~(z 0 (i + 1) = z 0 i)` give every row a true and a false entry;
+- `GILBREATH_ZONE_XOR`, the bridge: over `d`, two neighbours in `{0, 2}` give the entry below in
+  `{0, 2}`, and 2 exactly when they differ;
+- `GILBREATH_ZONE_PERIODIC`: a row `k` of `d` in `{0, 2}` with period `2^m` has row `k + 2^m` all 0;
+- `GILBREATH_ZONE_ODD`: a row `k` of `d` in `{0, 2}` with odd period `p` that is not constant has a
+  2 in every row `k + j`.
+
+**The odd case needs no polynomials.** The task expected `x^p - 1` squarefree over GF(2), and the
+library has no polynomial ring over GF(2) to say it in. It is not needed: the rule keeps a period;
+a constant false row has a row above it whose neighbours agree, a constant true row an alternating
+one; and an alternating row has no odd period, since with `p = 2 q + 1` the period puts `f 0` at
+`2 q + 1` and alternation puts `~f 0`. So a constant row at any depth makes row 0 constant, by
+induction on the depth. Five lemmas on the way, in `GilbreathZones.Lemmas` and checked against
+their text before each use, carry those steps and the heredity of `{0, 2}` down a zone.
+
+Nothing is asserted and nothing is declared. Six of the seven rest on choice, eta and infinity;
+`GILBREATH_XOR_EXISTS` settles no comparison and rests on choice and infinity alone, as
+`GILBREATH_PRIMES_EXIST` does, and `GilbreathZonesSpec` asserts the measured sets.
+
+**What the statements were attacked with before they were proved.** A check in Python, in
+`scratch/` and not kept, over every row of period dividing `2^m` for `m` up to 4, 65 814 rows: none
+alive at row `2^m`, and 32 906 of those whose smallest period is `2^m` alive one row earlier; every
+non-constant row of odd period up to 15, 43 674 rows, with no constant row in 200; of the rows of
+period 6, 10 and 12, only those of smallest period 1 or 2 dead after 200 rows (4, 4 and 16), which
+is the `2^a b` case and not stated here; and of the 625 rows over `0 .. 4` with period 4, 88 not
+all 0 at row 4, so the hypothesis that a zone is 0s and 2s is not idle. These are a photograph.
+`GilbreathZonesSpec` reads the published statements with an evaluator over tables computed in the
+test, against the informal hypotheses written without them, with controls that must come out false:
+period 3 never dies at any `2^m`, the row one too early is alive, a non-constant row of period 4
+fails the oddness and dies, and `(1, 3)` breaks the bridge. `tools/verify/perturb-gilbreath-zones.sh`
+weakens three hypotheses and shows each proof stop.
+
+**What is still not here.** A zone of finite width, which is what a zone of the primes' table is:
+every statement asks the whole row to be 0s and 2s and periodic, and the cone version, a window of
+`n + 2^m` entries giving `n` entries `2^m` rows down, is the next statement and is not made. Nor
+the period `2^a b` with `b > 1` odd, which the attack above shows behaving like `b` after `2^a`
+rows. Both are open, and neither needs more than the rule and the bridge published here.

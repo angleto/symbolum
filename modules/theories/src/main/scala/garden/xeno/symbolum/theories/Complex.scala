@@ -102,6 +102,10 @@ import garden.xeno.symbolum.logic.*
  * Published here and derived in [[GilbreathPascal]], recorded in the same decision: the table
  * modulo 2, which is Pascal's triangle modulo 2 run over the first row, and the bridge from it to
  * the Pascal map of [[RuleFamily]], read along a window of the first row written backwards.
+ *
+ * And from [[GilbreathZones]], the same record's dated section of 2026-12-15: the zones of 0s and 2s,
+ * which follow the XOR of right neighbours when halved, die out after `2^m` rows when their period
+ * is `2^m` and never when it is odd and they are not constant.
  */
 final class Complex private (
   val theory: Theory,
@@ -303,7 +307,7 @@ object Complex {
       Extensional -> "!z:complex. !w:complex. (z = w) = (Re z = Re w /\\ Im z = Im w)"
     ) ++ Components ++ Identities ++ Derived ++ Fundamental.Statements ++ FiniteFourier.Statements ++
       CollatzFourier.Statements ++ Triangular.Statements ++ Terras.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements ++
-      GilbreathPascal.Statements
+      GilbreathPascal.Statements ++ GilbreathZones.Statements
 
   /** `complex`. */
   val Complexes: Type = TyApp(TypeName, Nil)
@@ -404,7 +408,8 @@ object Complex {
       ruleThirty <- RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family)
       gilbreath <- Gilbreath.prove(kit, semiring, recursion, base)
       parity <- GilbreathPascal.prove(kit, semiring, base ++ family)
-      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath ++ parity
+      zones <- GilbreathZones.prove(kit, semiring, recursion, base)
+      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath ++ parity ++ zones
 
       _ <- Statements.foldLeft[Either[LogicError, Unit]](Right(())) { case (acc, (name, text)) =>
         for {

@@ -543,7 +543,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // `GilbreathPascal.Statements`. Plus three.
     // 1132 merged, 2026-12-16: 1129 plus Gilbreath's three, summed at the merge and predicted; not yet read
     // off a run of the merged tree.
-    proposals.size shouldBe 1132
+    // 1127 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // run: the rule's or the table's equation on each of six facts of `GilbreathZones.Statements`,
+    // none on `GILBREATH_XOR_EXISTS`. Plus six.
+    // 1138 merged, 2026-12-16: 1132 plus the zones' six, summed at the merge and predicted; not yet read
+    // off a run of the merged tree.
+    proposals.size shouldBe 1138
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
     proposals.count(_.change.isEmpty) shouldBe 0
@@ -1674,7 +1679,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // three, 927, from the six of `538f5094`, which the run refused. Plus one.
     // 930 merged, 2026-12-16: 929 plus Gilbreath's one, summed at the merge and predicted; not yet read
     // off a run of the merged tree.
-    open shouldBe 930
+    // 930 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // run: the six new weakenings are claims about a table `z` or `d` that no procedure reads.
+    // Plus six.
+    // 936 merged, 2026-12-16: 930 plus the zones' six, summed at the merge and predicted; not yet read
+    // off a run of the merged tree.
+    open shouldBe 936
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2576,7 +2586,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // the three new weakenings, each keeping `NUM_MOD` and the table's entries. Plus three.
     // 440 merged, 2026-12-16: 437 plus Gilbreath's three, summed at the merge and predicted; not yet read
     // off a run of the merged tree.
-    aboutNumbers.size shouldBe 440
+    // 435 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // run: each of the six new weakenings keeps `+`, `SUC`, `NUM_POW` or `NUM_MOD` of `num`. Plus
+    // six.
+    // 446 merged, 2026-12-16: 440 plus the zones' six, summed at the merge and predicted; not yet read
+    // off a run of the merged tree.
+    aboutNumbers.size shouldBe 446
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a

@@ -1396,6 +1396,17 @@ which is the factor map onto `PASCAL_MAP_BITS`. **What is not here**: Lucas' the
 about the primes beyond `GILBREATH_EVEN`, since their table is even from position 1 on and modulo 2
 the map sees only its first column.
 
+**Which zones of 0s and 2s of Gilbreath's table die out, since 2026-12-15.** `GilbreathZones.scala`,
+published by `Complex` and recorded in `docs/adr/0065`. Halved, a zone of 0s and 2s follows the XOR of
+right neighbours: over a table `z` of `bool` with that rule, `2^m` rows down an entry is the XOR of
+the two `2^m` apart above it (`GILBREATH_XOR_ITERATE`), so a row of period `2^m` is all false
+`2^m` rows down (`GILBREATH_XOR_PERIODIC`), and a first row of odd period that is not constant
+leaves a true and a false entry in every row (`GILBREATH_XOR_ODD`), proved on rows and without
+polynomials over GF(2). `GILBREATH_ZONE_XOR` carries the rule to the table `d` on `{0, 2}`, and
+`GILBREATH_ZONE_PERIODIC` and `GILBREATH_ZONE_ODD` are the two claims there, at any depth.
+**What is not here**: a zone of finite width, which is what a zone of the primes' table is, and a
+period `2^a b` with `b > 1` odd.
+
 **Finite distributions and Blackwell's easy direction are `Decision`, a link since 2026-10-22.**
 `docs/adr/0063` is the decision. A distribution on `n` outcomes is a function on `[0, n)` that
 `DISTRIBUTION` says is one, a channel is a distribution of signals per state, and `VALUE` is the

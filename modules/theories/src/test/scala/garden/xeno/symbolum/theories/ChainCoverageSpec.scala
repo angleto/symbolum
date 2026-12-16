@@ -201,6 +201,11 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     // `Complex.facts` under the names `GilbreathPascal.Statements` gives. It declares nothing.
     "GilbreathPascal" -> NotADevelopment,
 
+    // Not a development, for the same reason: which zones of 0s and 2s of Gilbreath's table die
+    // out, whose facts are the map `GilbreathZones.prove` returns and are published in
+    // `Complex.facts` under the names `GilbreathZones.Statements` gives. It declares nothing.
+    "GilbreathZones" -> NotADevelopment,
+
     // Not a development, for the same reason: triangular maps on the naturals, whose facts are the
     // map `Triangular.prove` returns and are published in `Complex.facts` under the names
     // `Triangular.Statements` gives. It declares nothing, and `RuleThirty` reads it.
