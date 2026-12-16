@@ -975,20 +975,20 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // leading quantifiers of different types, a map and its iterate, so `AGENTS.md`'s figures move
     // by four, four and none, predicted before the run.
     // Merged after Terras' theorem: its 1239 and 1236 plus these four, so 1239 + 4 and 1236 + 4,
-    // summed at the merge and not yet read off a run.
+    // summed at the merge.
     // 1236 and 1233 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: three facts
     // under three new names from `GilbreathPascal.Statements`, `GILBREATH_XOR`, `GILBREATH_PASCAL`
     // and `GILBREATH_PASCAL_MAP`, and no definition, predicted before the run. Each binds one
     // leading quantifier, the table, so `AGENTS.md`'s figures move by three, none and none.
     // Merged after the least period: its 1243 and 1240 plus these three, so 1243 + 3 and 1240 + 3,
-    // summed at the merge and not yet read off a run.
+    // summed at the merge.
     // 1240 and 1237 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d: seven facts
     // under seven new names from `GilbreathZones.Statements`, `GILBREATH_XOR_EXISTS`, `_ITERATE`,
     // `_PERIODIC` and `_ODD`, `GILBREATH_ZONE_XOR`, `_PERIODIC` and `_ODD`, and no definition. Each
     // binds one leading quantifier, a table, so `AGENTS.md`'s figures move by seven, nought and
     // nought, predicted before the run.
     // Merged after Gilbreath's table modulo 2: its 1246 and 1243 plus these seven, so 1246 + 7 and
-    // 1243 + 7, summed at the merge and not yet read off a run.
+    // 1243 + 7, summed at the merge and confirmed by the run of the merged tree, 2026-12-16.
     library.entries.size shouldBe 1253
     library.names.distinct.size shouldBe 1250
   }

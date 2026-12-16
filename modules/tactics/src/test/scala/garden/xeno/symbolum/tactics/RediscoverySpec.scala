@@ -503,15 +503,13 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1125 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
     // `e961a362`: the map's hypothesis on each of four facts, three of `Triangular.Statements` and
     // one of `RuleThirty.Statements`, predicted before the run. Plus four.
-    // 1129 merged, 2026-12-16: the two branches' four each, summed at the merge and predicted.
     // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: the table's equation on
     // each of the three facts of `GilbreathPascal.Statements`, counted before the run. Plus three.
-    // 1132 merged, 2026-12-16: 1129 plus Gilbreath's three, summed at the merge and predicted.
     // 1127 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, counted before the
     // run: one antecedent, the rule's or the table's equation, on each of six facts of
     // `GilbreathZones.Statements`, none on `GILBREATH_XOR_EXISTS`. Plus six.
-    // 1138 merged, 2026-12-16: 1132 plus the zones' six, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
+    // 1138 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at
+    // the merge and confirmed by the run of the merged tree.
     propose.weakenings.size shouldBe 1138
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }

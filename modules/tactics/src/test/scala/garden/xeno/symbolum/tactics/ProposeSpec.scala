@@ -537,17 +537,14 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // `e961a362`, predicted before the run: one antecedent on each of `TRIANGULAR_RETURN_DIFFERENCE`,
     // `TRIANGULAR_LEAST_RETURN`, `TRIANGULAR_LEAST_PERIOD` and `RULE_THIRTY_MAP_BIT_PERIOD`, the
     // map's hypothesis. Plus four.
-    // 1129 merged, 2026-12-16: the two branches' four each, summed at the merge and predicted.
     // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`, predicted before the
     // run: the table's equation, the one antecedent of each of the three facts of
     // `GilbreathPascal.Statements`. Plus three.
-    // 1132 merged, 2026-12-16: 1129 plus Gilbreath's three, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
     // 1127 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
     // run: the rule's or the table's equation on each of six facts of `GilbreathZones.Statements`,
     // none on `GILBREATH_XOR_EXISTS`. Plus six.
-    // 1138 merged, 2026-12-16: 1132 plus the zones' six, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
+    // 1138 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at
+    // the merge and confirmed by the run of the merged tree.
     proposals.size shouldBe 1138
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
@@ -1671,20 +1668,18 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // `e961a362`, read off the run and not predicted: two of the four new weakenings, claims about an
     // arbitrary `f` or `iterate` once the map's hypothesis is dropped, that no procedure settles.
     // Plus two.
-    // 929 merged, 2026-12-16: Terras' three plus the least period's two, summed at the merge and
-    // predicted; not yet read off a run of the merged tree.
     // 925 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`, read off the run that
     // printed `open 925, unreadable 256` and not decomposed: one of the three new weakenings of
     // `GilbreathPascal.Statements`, the other two going to `unreadable` below. Predicted as all
     // three, 927, from the six of `538f5094`, which the run refused. Plus one.
-    // 930 merged, 2026-12-16: 929 plus Gilbreath's one, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
     // 930 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
     // run: the six new weakenings are claims about a table `z` or `d` that no procedure reads.
     // Plus six.
-    // 936 merged, 2026-12-16: 930 plus the zones' six, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
-    open shouldBe 936
+    // 931 merged on integrate-917b, 2026-12-16, read off the run of the merged tree that printed
+    // `open 931, unreadable 264`. Predicted as the branches' 3 + 2 + 1 + 6 summed, 936, which the run
+    // refused. Not decomposed: if the other branches' splits held, five of the zones' six went to
+    // `unreadable` below rather than one. Plus seven over 924 at 129f8edd.
+    open shouldBe 931
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2169,14 +2164,13 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 256 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
     // `e961a362`: the two of the four new weakenings that `open` above did not take, predicted from
     // the run that printed `open` at 926 and before the run that reads this one. Plus two.
-    // 257 merged, 2026-12-16: Terras' one plus the least period's two, summed at the merge and
-    // predicted; not yet read off a run of the merged tree.
     // 256 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`: the two of its three new
     // weakenings that `open` above did not take, read off the same run, which printed both. One
     // there and two here account for all three. Plus two.
-    // 259 merged, 2026-12-16: 257 plus Gilbreath's two, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
-    unreadable shouldBe 259
+    // 264 merged on integrate-917b, 2026-12-16, read off the same run. Predicted as the branches'
+    // 1 + 2 + 2 + 0 summed, 259, which the run refused; `open` and this bucket together are 1195
+    // either way. Plus ten over 254 at 129f8edd.
+    unreadable shouldBe 264
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2581,16 +2575,13 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 433 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
     // `e961a362`, predicted before the run: the four new weakenings, each keeping `NUM_MOD` and
     // `NUM_POW`. Plus four.
-    // 437 merged, 2026-12-16: the two branches' four each, summed at the merge and predicted.
     // 432 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`, predicted before the run:
     // the three new weakenings, each keeping `NUM_MOD` and the table's entries. Plus three.
-    // 440 merged, 2026-12-16: 437 plus Gilbreath's three, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
     // 435 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
     // run: each of the six new weakenings keeps `+`, `SUC`, `NUM_POW` or `NUM_MOD` of `num`. Plus
     // six.
-    // 446 merged, 2026-12-16: 440 plus the zones' six, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
+    // 446 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at the
+    // merge and confirmed by the run of the merged tree.
     aboutNumbers.size shouldBe 446
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
@@ -2730,15 +2721,14 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 108 with the least period of a triangular orbit and Rule 30's bits, 2026-12-15, Mycelium task
     // `e961a362`, read off the run and not predicted: one of the four new weakenings, refuted at a
     // point with `f` or `iterate` sampled once the map's hypothesis is gone. Plus one.
-    // 110 merged, 2026-12-16: Terras' two plus the least period's one, summed at the merge and
-    // predicted; not yet read off a run of the merged tree.
     // 108 with Gilbreath's table modulo 2, 2026-12-16, card `f68a7934`, read off the run and not
     // decomposed: one of its three weakenings, a claim about an arbitrary table `d` once the
     // table's equation is dropped, is refuted at a point by this sampler. Predicted as unchanged,
     // which the run refused. Plus one.
-    // 111 merged, 2026-12-16: 110 plus Gilbreath's one, summed at the merge and predicted; not yet read
-    // off a run of the merged tree.
-    after shouldBe 111
+    // 113 merged on integrate-917b, 2026-12-16, read off the info line of the run of the merged
+    // tree and not decomposed. Predicted as the branches' 2 + 1 + 1 + 0 summed, 111, which the run
+    // refused by two. Plus six over 107 at 129f8edd.
+    after shouldBe 113
   }
 
   /* ------------------------------------------------------ the false positive it produced */
