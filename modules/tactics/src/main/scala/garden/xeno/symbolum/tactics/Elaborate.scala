@@ -254,17 +254,42 @@ final class Elaborate private (
         case Some(document) =>
           Some((s"$name is declared in $document, which this document imports", "give it a name of its own"))
         case None =>
-          // The pricing library and not the searchable one: it holds the searchable one's names
-          // (`RestsOnSpec`) and the chain's three axioms besides, and a price names those axioms.
-          // Reading `Library.of`, this let a document call its own theorem `INFINITY`, and a proof
-          // citing it was priced `axioms: ... INFINITY ...` beside `from this document: INFINITY`,
-          // one name for two facts. The same theorem also made `holdsForAny` false, through a walk
-          // that stopped by name; that walk now compares name and sequent (`HoldsForAnySpec`).
-          priced.named(name).headOption.map { entry =>
-            (s"$name is a lemma of the library (${entry.development})",
-              "give it a name of its own: a proof citing the name would otherwise reach this declaration and not the lemma")
+          // Every name of the pricing library and not only the searchable one's: a price names the
+          // chain's three axioms too. Refusing only `Library.of`'s names let a document call its own
+          // theorem `INFINITY`, and a proof citing it was priced `axioms: ... INFINITY ...` beside
+          // `from this document: INFINITY`, one name for two facts. The same theorem also made
+          // `holdsForAny` false, through a walk that stopped by name; that walk now compares name
+          // and sequent (`HoldsForAnySpec`).
+          ofTheLibrary(name).map {
+            case LibraryName.Lemma(entry) =>
+              (s"$name is a lemma of the library (${entry.development})",
+                "give it a name of its own: a proof citing the name would otherwise reach this declaration and not the lemma")
+            case LibraryName.Axiom(entry) =>
+              (s"$name is an axiom of the chain (${entry.development})",
+                s"give it a name of its own: every price that rests on the axiom names it $name")
           }
       }
+
+  /**
+   * What a name of the library is to a document, read by both refusals that mention one: a
+   * declaration taking the name, and a citation that finds nothing under it.
+   *
+   * One reading and not two, because two readings is the defect this replaced. The declaration was
+   * refused against the pricing library and the citation looked up in the searchable one, so a
+   * theorem named `INFINITY` was refused as "a lemma of the library" and a proof citing `INFINITY`
+   * was then told "the library has no lemma of that name": one report, two contradictory sentences,
+   * and an axiom called a lemma.
+   *
+   * A name the searchable library holds is a lemma, and a proof cites it. A name only the pricing
+   * library holds is an axiom: `Reach.library` adds the chain's axioms to `Library.of`'s
+   * developments and nothing else, which `RestsOnSpec` asserts by reading every such entry's
+   * derivation. A proof does not cite an axiom, since citations resolve in the searchable library;
+   * whether they should is a separate decision, and making them citable would also have the price
+   * list an axiom among the library facts it cites as well as among its axioms.
+   */
+  private def ofTheLibrary(name: String): Option[LibraryName] =
+    library.named(name).headOption.map(LibraryName.Lemma(_))
+      .orElse(priced.named(name).headOption.map(LibraryName.Axiom(_)))
 
   private def declare(scope: Scope, held: Held, imported: Imported, declaration: Document.Declaration): (Entry, Scope, Held) =
     declaration match {
@@ -732,13 +757,20 @@ final class Elaborate private (
               Left(at(line, context, goal, s"$name is declared $where and its proof did not check, so it is not a fact",
                 Some(s"repair $name first; a later proof cannot rest on one that failed")))
             case None =>
-              val local = context.facts.map(_._1).distinct
-              val here = if (local.isEmpty) "this proof holds no fact of its own" else s"this proof holds ${local.mkString(", ")}"
-              Left(at(line, context, goal,
-                s"no fact named $name: $here, this document declares none of that name" +
-                  (if (imported.documents.isEmpty) "" else s", nor does any document it imports (${imported.documents.mkString(", ")})") +
-                  ", and the library has no lemma of that name",
-                Some("`find` searches the library by name and by shape")))
+              ofTheLibrary(name) match {
+                case Some(LibraryName.Axiom(entry)) =>
+                  Left(at(line, context, goal,
+                    s"$name is an axiom of the chain (${entry.development}), and a proof does not cite an axiom",
+                    Some("cite a lemma proved from it: `find` searches the library by name and by shape, and a price names the axioms it rests on")))
+                case _ =>
+                  val local = context.facts.map(_._1).distinct
+                  val here = if (local.isEmpty) "this proof holds no fact of its own" else s"this proof holds ${local.mkString(", ")}"
+                  Left(at(line, context, goal,
+                    s"no fact named $name: $here, this document declares none of that name" +
+                      (if (imported.documents.isEmpty) "" else s", nor does any document it imports (${imported.documents.mkString(", ")})") +
+                      ", and the library has no lemma of that name",
+                    Some("`find` searches the library by name and by shape")))
+              }
           }
       }
 
@@ -1756,6 +1788,12 @@ object Elaborate {
 
   object Vocabulary {
     val empty: Vocabulary = Vocabulary(Vector.empty, Vector.empty, Vector.empty)
+  }
+
+  /** What a name of the library is to a document: a lemma a proof cites, or an axiom of the chain. */
+  private enum LibraryName {
+    case Lemma(entry: Library.Entry)
+    case Axiom(entry: Library.Entry)
   }
 
   /**
