@@ -1354,8 +1354,9 @@ the three facts about which bits `g p q x` reads, ending in bit `j + 2` being bi
 then can there be one. `PASCAL_MAP_EXISTS`, `_TRIANGULAR` and `_BITS` are the instance `h c r = c`.
 Rule 30's map is the instance `h = OR`: its existence, its step, its bits and its being triangular
 are now read off the family, and what `RuleThirty` proves about the map is what is Rule 30's own.
-**What is not here**: the Pascal map's closed form through Lucas' theorem, and the factor of
-Gilbreath's table modulo 2, which the Pascal map now makes provable.
+**What is not here**: the Pascal map's closed form through Lucas' theorem. The factor of Gilbreath's
+table modulo 2 onto the Pascal map, which this paragraph used to list as missing, is proved since
+2026-12-15; the paragraph after the next one says what it is.
 
 **Gilbreath's table is in the kernel over any first row since 2026-10-24.** `docs/adr/0065` is the
 decision and `Gilbreath.scala` the derivation, published by `Complex` beside Rule 30. Over any `d`
@@ -1383,6 +1384,17 @@ give the 1 at the front of every row up to `R + 2`, and for every window the con
 certifies every window over the primes, which is what the conjecture has become, and whether the
 primes' blocks shrink as the ladder asks; note 917b3939 section 5.2 measures that and nothing
 proves it.
+
+**Gilbreath's table modulo 2 is Pascal's triangle modulo 2 since 2026-12-15**, card `f68a7934`,
+`GilbreathPascal.scala` published by `Complex` and recorded in `docs/adr/0065`. Over the same tables:
+an entry is odd exactly when one of the two above it is (`GILBREATH_XOR`), so entry `(k, i)` has the
+parity of `C(k, 0) d(0, i) + ... + C(k, k) d(0, i + k)` (`GILBREATH_PASCAL`), which generalises
+`GILBREATH_EVEN`; and with bits `0 .. w` of `x` holding the parities of row 0 from position `w` down
+to 0, bit `j` of the `k`-th iterate of the Pascal map `n XOR 2 n` holds the parity of position
+`w - j` of row `k` for every `k <= j` (`GILBREATH_PASCAL_MAP`), the triangle the window determines,
+which is the factor map onto `PASCAL_MAP_BITS`. **What is not here**: Lucas' theorem, and anything
+about the primes beyond `GILBREATH_EVEN`, since their table is even from position 1 on and modulo 2
+the map sees only its first column.
 
 **Finite distributions and Blackwell's easy direction are `Decision`, a link since 2026-10-22.**
 `docs/adr/0063` is the decision. A distribution on `n` outcomes is a function on `[0, n)` that

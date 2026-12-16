@@ -976,8 +976,14 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // by four, four and none, predicted before the run.
     // Merged after Terras' theorem: its 1239 and 1236 plus these four, so 1239 + 4 and 1236 + 4,
     // summed at the merge and not yet read off a run.
-    library.entries.size shouldBe 1243
-    library.names.distinct.size shouldBe 1240
+    // 1236 and 1233 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: three facts
+    // under three new names from `GilbreathPascal.Statements`, `GILBREATH_XOR`, `GILBREATH_PASCAL`
+    // and `GILBREATH_PASCAL_MAP`, and no definition, predicted before the run. Each binds one
+    // leading quantifier, the table, so `AGENTS.md`'s figures move by three, none and none.
+    // Merged after the least period: its 1243 and 1240 plus these three, so 1243 + 3 and 1240 + 3,
+    // summed at the merge and not yet read off a run.
+    library.entries.size shouldBe 1246
+    library.names.distinct.size shouldBe 1243
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

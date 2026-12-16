@@ -81,13 +81,13 @@ private[theories] object Gilbreath {
   private val P = "(p:num->num)"
 
   /** Row `k + 1` of `table` from row `k`: the equation that characterises a table. */
-  private def stepOf(table: String): String =
+  private[theories] def stepOf(table: String): String =
     s"(!k:num. !i:num. $table (SUC k) i = NUM_SUB ($table k (i + 1)) ($table k i) + NUM_SUB ($table k i) ($table k (i + 1)))"
 
   /** The equation of the table `d`. */
-  private val Step: String = stepOf(D)
+  private[theories] val Step: String = stepOf(D)
 
-  private def over(claim: String): String = s"!d:num->num->num. $Step ==> $claim"
+  private[theories] def over(claim: String): String = s"!d:num->num->num. $Step ==> $claim"
 
   /** The entry is 0 or 2. */
   private def good(e: String): String = s"($e = 0 \\/ $e = 2)"
@@ -289,22 +289,6 @@ private[theories] object Gilbreath {
         held <- assumed(hyp)
         proved <- numLinText(facts :+ held._2, claim)
         out <- rules.disch(held._1, proved)
-      } yield out
-
-    /** What `lo <= hi` gives about the two subtractions: `NUM_SUB lo hi = 0` and `NUM_SUB hi lo + lo = hi`. */
-    private def ordered(le: Kernel.Thm, lo: String, hi: String): R[Vector[Kernel.Thm]] =
-      for {
-        zero <- at(fact("NUM_SUB_EQ_ZERO"), s"$lo <= $hi ==> NUM_SUB $lo $hi = 0").flatMap(mp(_, le))
-        add <- at(fact("NUM_SUB_ADD"), s"$lo <= $hi ==> NUM_SUB $hi $lo + $lo = $hi").flatMap(mp(_, le))
-      } yield Vector(le, zero, add)
-
-    /** One conclusion from both orders of `a` and `b`: `close(lo, hi, le)` proves it under `lo <= hi`. */
-    private def eitherOrder(a: String, b: String)(close: (String, String, Kernel.Thm) => R[Kernel.Thm]): R[Kernel.Thm] =
-      for {
-        total <- at(fact("NUM_LE_TOTAL"), s"$a <= $b \\/ $b <= $a")
-        one <- assume(s"$a <= $b").flatMap(close(a, b, _))
-        other <- assume(s"$b <= $a").flatMap(close(b, a, _))
-        out <- rules.disjElim(total, one, other)
       } yield out
 
     /** A disjunction of two equations between numerals, by whichever side `numLin` settles. */

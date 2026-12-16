@@ -98,6 +98,10 @@ import garden.xeno.symbolum.logic.*
  * halved and shifted so that the ladder applies, which reduces the conjecture to the ladder
  * certifying every window. None of it is about the complex numbers, and it is here for the reason
  * Rule 30 is.
+ *
+ * Published here and derived in [[GilbreathPascal]], recorded in the same decision: the table
+ * modulo 2, which is Pascal's triangle modulo 2 run over the first row, and the bridge from it to
+ * the Pascal map of [[RuleFamily]], read along a window of the first row written backwards.
  */
 final class Complex private (
   val theory: Theory,
@@ -298,7 +302,8 @@ object Complex {
       Injective -> "!a:real. !b:real. !c:real. !d:real. (COMPLEX a b = COMPLEX c d) = (a = c /\\ b = d)",
       Extensional -> "!z:complex. !w:complex. (z = w) = (Re z = Re w /\\ Im z = Im w)"
     ) ++ Components ++ Identities ++ Derived ++ Fundamental.Statements ++ FiniteFourier.Statements ++
-      CollatzFourier.Statements ++ Triangular.Statements ++ Terras.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements
+      CollatzFourier.Statements ++ Triangular.Statements ++ Terras.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements ++
+      GilbreathPascal.Statements
 
   /** `complex`. */
   val Complexes: Type = TyApp(TypeName, Nil)
@@ -398,7 +403,8 @@ object Complex {
       family <- RuleFamily.prove(kit, semiring, recursion, base ++ triangular)
       ruleThirty <- RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family)
       gilbreath <- Gilbreath.prove(kit, semiring, recursion, base)
-      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath
+      parity <- GilbreathPascal.prove(kit, semiring, base ++ family)
+      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath ++ parity
 
       _ <- Statements.foldLeft[Either[LogicError, Unit]](Right(())) { case (acc, (name, text)) =>
         for {

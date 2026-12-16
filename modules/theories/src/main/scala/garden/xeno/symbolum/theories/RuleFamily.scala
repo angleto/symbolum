@@ -49,7 +49,7 @@ private[theories] object RuleFamily {
   private val G = "(g:bool->bool->num->num)"
 
   /** Bit `j` of `y`. */
-  private def bit(j: String, y: String): String = s"NUM_MOD (NUM_DIV ($y) (NUM_POW 2 ($j))) 2 = 1"
+  private[theories] def bit(j: String, y: String): String = s"NUM_MOD (NUM_DIV ($y) (NUM_POW 2 ($j))) 2 = 1"
 
   /**
    * The two equations on halving of the member whose rule is `rule`, for the map named `g`: the text
@@ -62,7 +62,7 @@ private[theories] object RuleFamily {
   private val Family: String = equations((a, b) => s"$H $a $b")
 
   /** The Pascal map's rule: the new bit is the old one XOR the bit just below. */
-  private val Pascal: String = equations((a, _) => a)
+  private[theories] val Pascal: String = equations((a, _) => a)
 
   private def overFamily(claim: String): String = s"!h:bool->bool->bool. !g:bool->bool->num->num. $Family ==> $claim"
 

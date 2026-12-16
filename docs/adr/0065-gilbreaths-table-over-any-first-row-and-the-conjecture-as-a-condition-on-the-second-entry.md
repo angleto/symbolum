@@ -194,3 +194,65 @@ ladders one row short as controls that come out false, and
 certifies every window over the primes. `GILBREATH_PRIMES_CONJECTURE` assumes it, so what the
 kernel now holds is the reduction of the conjecture to that hypothesis, and nothing about whether it
 holds.
+
+## 2026-12-15: the table modulo 2 is Pascal's triangle, and the factor map onto the Pascal map
+
+Card `f68a7934`, from note 917b3939 section 5.2 ("modulo 2 it is the map D") and section 6.3, point
+1. Three facts more, over the same tables, derived in `GilbreathPascal.scala` and published by
+`Complex` beside the others; a file of its own because what it reads is `RuleFamily`'s Pascal map as
+well as this table, and so that it is read in one place. Writing `odd e` for `NUM_MOD e 2 = 1` and
+`bit j y` for `NUM_MOD (NUM_DIV y (NUM_POW 2 j)) 2 = 1`, the text `PASCAL_MAP_BITS` uses:
+
+- `GILBREATH_XOR`: `odd (d (SUC k) i) = ~(odd (d k i) = odd (d k (i + 1)))`, row `k + 1` modulo 2
+  the XOR of neighbours in row `k`;
+- `GILBREATH_PASCAL`: `NUM_MOD (d k i) 2 = NUM_MOD (NUM_SUM (\m. NUM_CHOOSE k m * d 0 (i + m))
+  (SUC k)) 2`, the whole table modulo 2 read off row 0 through Pascal's triangle, which is
+  `GILBREATH_EVEN` generalised from "even stays even";
+- `GILBREATH_PASCAL_MAP`: for every `g` satisfying the Pascal map's equations and every `iterate`
+  of `g F F`, if `bit j x = odd (d 0 i)` whenever `i + j = w`, then
+  `bit j (iterate x k) = odd (d k i)` whenever `i + j = w /\ k <= j`.
+
+**Why the bridge is to `PASCAL_MAP_BITS` on a window, and not rows as functions `num -> bool`.**
+Measured first, what the library had: binomial coefficients on `num` with Pascal's rule and the zero
+above the diagonal (`Peano`), sums on `num` with splitting and congruence below a bound (`Peano`),
+the sum of two families (`Primes`), and the Pascal map only as a map on the naturals, through its
+bits. A row-level statement over functions `num -> bool` would have needed nothing of `RuleFamily`
+and would not have been a factor map onto anything the library holds; the binomial form is that
+statement already, and it is `GILBREATH_PASCAL`. The bridge reads the map the library has. The
+orientation is the one thing it has to settle: an entry of the table reads its right neighbour,
+`i + 1`, and a bit of the map reads the bit below, `j - 1`, so the window of row 0 is written
+backwards, position `w - j` into bit `j`. And the map reads nothing below bit 0, where the table
+reads position `w + 1`, outside the window: each iterate is exact on one bit fewer, and `k <= j` is
+exactly the triangle of entries `(k, i)` with `i + k <= w` that the window determines. The bits of
+`x` above `w` are left free, which is what makes the statement a factor map rather than a coding.
+
+**Proved on the way and not published**, in `GilbreathPascal.Lemmas`, each checked against its text
+before use: `|a - b|` and `a + b` have one parity; the parity of a sum is that of the sum of the
+remainders; a sum is odd exactly when one summand is; and Pascal's rule summed against a row,
+`NUM_SUM (\m. C (SUC k) m * r (i + m)) (SUC (SUC k))` being exactly the sum of row `k` from `i` and
+from `i + 1`, over the naturals and not only modulo 2. Two private copies of `eitherOrder`, in
+`Gilbreath` and `Triangular`, became one in `NumberSteps` when this was the third reader; the
+derivations that used them are unchanged.
+
+**What the statements were attacked with before they were proved.** A check in Python, in
+`scratch/` and not kept, over 3000 random first rows of 2 to 30 entries: the XOR at 462 023 entries,
+the binomial sum at 509 810, and the bridge at 189 034 bits inside the triangle, none false; the
+bridge read at `k = j + 1` was false at 9862. `GilbreathPascalSpec` reads the three published
+statements with an evaluator over 400 tables each: PASCAL holds at all 10 867 entries and XOR at
+every one with a right neighbour, both agree with the parity and the binomial sum computed without
+them, and on a table of products of neighbours they are false at 2868 and 5131; the bridge holds at all 400 windows with
+`iterate` the iterates of `n XOR 2 n`, read one step outside the triangle it is false at 564 bits,
+and a window with one bit flipped is refused all 400 times. Each of the three rests on choice, eta
+and infinity, and nothing is asserted or declared. `tools/verify/perturb-gilbreath-pascal.sh`
+weakens three, and on 2026-12-15 each stopped the proof with a definite refusal: the bridge one step
+outside the triangle at the step writing `j` as `k + (j - k)` ("expected a proof of the
+implication's antecedent, found `k <= SUC j`"); the window without its lowest bit at the base of the
+induction, `LINARITH` having searched to the end for `1 <= j`; and `GILBREATH_PASCAL`'s sum one
+term short at the base, which then claims every entry of row 0 even, as a refused transitivity. A
+first version of the third shortened every sum, Pascal's rule against a row included, and stopped on
+`Linarith`'s search budget, which that procedure says is no evidence; it was replaced.
+
+**What is still not here.** Lucas' theorem, which would read `C(k, m)` modulo 2 off the bits of `k`
+and `m` and turn `GILBREATH_PASCAL` into a closed form. And nothing about the primes beyond
+`GILBREATH_EVEN`: their table is even from position 1 on in every row after the first, so modulo 2
+the factor map sees only the first column, and the conjecture is not a statement about parity.

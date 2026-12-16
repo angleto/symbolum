@@ -504,7 +504,10 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // `e961a362`: the map's hypothesis on each of four facts, three of `Triangular.Statements` and
     // one of `RuleThirty.Statements`, predicted before the run. Plus four.
     // 1129 merged, 2026-12-16: the two branches' four each, summed at the merge and predicted.
-    propose.weakenings.size shouldBe 1129
+    // 1124 with Gilbreath's table modulo 2, 2026-12-15, card `f68a7934`: the table's equation on
+    // each of the three facts of `GilbreathPascal.Statements`, counted before the run. Plus three.
+    // 1132 merged, 2026-12-16: 1129 plus Gilbreath's three, summed at the merge and predicted.
+    propose.weakenings.size shouldBe 1132
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }
 
