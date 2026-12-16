@@ -37,6 +37,44 @@ any of this is accepted.
 - The chain builds in 77 to 137 s. That is a sequence of theory extensions, each over the last,
   so there is nothing independent in it to run side by side.
 
+### How independent the library's lemmas are
+
+The work that runs over the library once the chain is built (the Lean export, a second reading of
+every proof, a walk asking what each lemma rests on) is per lemma in the obvious split, and that
+split is only independent if the lemmas' proofs are. They are not, and by how much is a count
+rather than a time, so it does not carry the load caveat above. Measured on 2026-12-16 at
+`073f00cc`, over the derivation graph of `Library.of(Chain.standard)`, theorems taken by identity
+and premises as `Derivation.premises` gives them:
+
+- 1 234 entries, 1 231 distinct theorems, **4 307 192 distinct steps** under them, 581 of them
+  citations.
+- **Cut only at citations**, which is what a per-lemma pass sharing nothing but named facts does,
+  the lemmas' closures sum to 26 131 384 steps, six times the distinct ones, and 3 013 200 steps
+  (70 percent) fall under two lemmas or more. The library's proofs share by identity and not by
+  citation, which `Lean.library` says and measured first on 2026-12-02 (26 958 285 and 3 025 839
+  on a library of 1 233 entries and 4 325 441 steps); the two readings differ by the library's own
+  drift, and they are the check that the count reads what it says it reads.
+- **Cut at every other lemma's theorem by identity**, the closures sum to 6 944 783 steps, 1.61
+  times the distinct ones, and 453 951 steps (10.5 percent) still fall under two lemmas or more:
+  they are shared intermediate steps that no lemma names, one of them under 1 214 lemmas. The
+  largest closure is 2.09 percent of the sum and the ten largest 15.41, so there is no single tail
+  of the kind the corpus has.
+- Cut that way the lemmas form a graph of 15 176 edges in **56 levels**, the widest holding 80
+  lemmas and 66 lemmas citing none. Its longest path, weighted by closure size, is 867 962 steps.
+  So per-lemma parallelism over the library is **bounded at 8.0x** with any number of threads if
+  every lemma redoes its shared steps, and at 5.0x by the distinct steps over the same path. Both
+  are ceilings of the graph, not speedups.
+- The finest split, one step at a time, has a longest premise chain of 3 686 steps, so its width
+  is about 1 170 on average. Whether a step is enough work to be worth a thread is not measured
+  here, and a step is a single inference.
+
+What follows is derived from those counts and is not a measurement of time: a per-lemma pass over
+the library cannot be parallelised by handing each lemma to a thread, because it multiplies the
+work by six; parallelising it pays only if lemmas are cut at each other's identity, and then the
+dependency chain bounds it near the number of cores this machine has. It is therefore not a
+candidate ahead of `Abduce`'s candidates. The times of the passes this would apply to are
+measured on a quiet machine or not at all, and are not in this record.
+
 ### What is safe to share between threads
 
 A census of the mutable state in `kernel`, `logic`, `theories` and `tactics` found the following:
