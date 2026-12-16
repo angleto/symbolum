@@ -135,7 +135,15 @@ class HoldsForAnySpec extends AnyFlatSpec with Matchers {
   // check repaired, the first passed and the second still failed at that line: a session names its
   // facts without the document's check, so repairing the namespace does not repair the walk.
 
-  "A document theorem named like one of the chain's axioms" should "be refused, as a library lemma's name is" in {
+  // Until 2026-12-16 the refusal said "INFINITY is a lemma of the library", and a proof citing
+  // `INFINITY` in the same report was told "the library has no lemma of that name": the
+  // declaration was checked against the pricing library and the citation looked up in the
+  // searchable one. Both messages now come from one reading of the name (`Elaborate.ofTheLibrary`).
+  // Seen failing on 2026-12-16 against `26828042`'s `Elaborate`, nothing else changed, at the
+  // declaration's assertion: `"SELECT is a lemma of the library (Classical)" did not start with
+  // substring "SELECT is an axiom of the chain ("`. The citation's assertions were not reached.
+
+  "A document theorem named like one of the chain's axioms" should "be refused as an axiom's name, and a citation of it told the same" in {
     for (axiom <- Vector(garden.xeno.symbolum.logic.Classical.Choice, garden.xeno.symbolum.logic.Classical.Eta,
         garden.xeno.symbolum.theories.Natural.Infinity)) {
       val report = check(Twice +
@@ -145,11 +153,23 @@ class HoldsForAnySpec extends AnyFlatSpec with Matchers {
            |  rewrite twice
            |  by ring
            |qed
+           |
+           |theorem QUADRUPLE : !x:real. twice x + twice x = 4 * x
+           |proof
+           |  fix x
+           |  rewrite $axiom
+           |  by ring
+           |qed
            |""".stripMargin)
       val entry = report.entries.find(_.name == axiom).getOrElse(fail(s"no declaration $axiom in ${report.render}"))
+      val citing = report.entries.find(_.name == "QUADRUPLE").getOrElse(fail(s"no declaration QUADRUPLE in ${report.render}"))
       withClue(report.render) {
         entry.status shouldBe Status.Refused
-        entry.problems.map(_.reason).mkString should include("is a lemma of the library")
+        entry.problems.map(_.reason).mkString should startWith(s"$axiom is an axiom of the chain (")
+        citing.status should not be Status.Proved
+        val cited = citing.problems.map(_.reason).mkString("\n")
+        cited should include(s"$axiom is an axiom of the chain (")
+        cited should not include "the library has no lemma of that name"
       }
     }
   }
