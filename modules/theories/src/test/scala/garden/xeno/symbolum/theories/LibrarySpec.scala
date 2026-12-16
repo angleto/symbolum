@@ -952,8 +952,13 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // `RECALL_UNIMODAL`, `RECALL_SOFTMAX` and `RECALL_SOFTMAX_UNIMODAL`, and no definition. All but
     // `RECALL_SOFTMAX`, whose one is `c`, bind two or more leading quantifiers, two of them of one
     // type, so `AGENTS.md`'s figures move by five, four and four, predicted before the run.
-    library.entries.size shouldBe 1233
-    library.names.distinct.size shouldBe 1230
+    // 1240 and 1237 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d: seven facts
+    // under seven new names from `GilbreathZones.Statements`, `GILBREATH_XOR_EXISTS`, `_ITERATE`,
+    // `_PERIODIC` and `_ODD`, `GILBREATH_ZONE_XOR`, `_PERIODIC` and `_ODD`, and no definition. Each
+    // binds one leading quantifier, a table, so `AGENTS.md`'s figures move by seven, nought and
+    // nought, predicted before the run.
+    library.entries.size shouldBe 1240
+    library.names.distinct.size shouldBe 1237
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

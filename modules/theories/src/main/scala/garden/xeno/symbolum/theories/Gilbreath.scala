@@ -85,12 +85,12 @@ private[theories] object Gilbreath {
     s"(!k:num. !i:num. $table (SUC k) i = NUM_SUB ($table k (i + 1)) ($table k i) + NUM_SUB ($table k i) ($table k (i + 1)))"
 
   /** The equation of the table `d`. */
-  private val Step: String = stepOf(D)
+  private[theories] val Step: String = stepOf(D)
 
-  private def over(claim: String): String = s"!d:num->num->num. $Step ==> $claim"
+  private[theories] def over(claim: String): String = s"!d:num->num->num. $Step ==> $claim"
 
   /** The entry is 0 or 2. */
-  private def good(e: String): String = s"($e = 0 \\/ $e = 2)"
+  private[theories] def good(e: String): String = s"($e = 0 \\/ $e = 2)"
 
   /** Every entry of row `row` of `table` from position 0 to position `width` is at most `bound`. */
   private def bounded(row: String, width: String, bound: String, table: String = D): String =

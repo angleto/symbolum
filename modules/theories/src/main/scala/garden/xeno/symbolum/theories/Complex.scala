@@ -95,6 +95,10 @@ import garden.xeno.symbolum.logic.*
  * halved and shifted so that the ladder applies, which reduces the conjecture to the ladder
  * certifying every window. None of it is about the complex numbers, and it is here for the reason
  * Rule 30 is.
+ *
+ * And from [[GilbreathZones]], the same record's dated section of 2026-12-15: the zones of 0s and 2s,
+ * which follow the XOR of right neighbours when halved, die out after `2^m` rows when their period
+ * is `2^m` and never when it is odd and they are not constant.
  */
 final class Complex private (
   val theory: Theory,
@@ -295,7 +299,8 @@ object Complex {
       Injective -> "!a:real. !b:real. !c:real. !d:real. (COMPLEX a b = COMPLEX c d) = (a = c /\\ b = d)",
       Extensional -> "!z:complex. !w:complex. (z = w) = (Re z = Re w /\\ Im z = Im w)"
     ) ++ Components ++ Identities ++ Derived ++ Fundamental.Statements ++ FiniteFourier.Statements ++
-      CollatzFourier.Statements ++ Triangular.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements
+      CollatzFourier.Statements ++ Triangular.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements ++
+      GilbreathZones.Statements
 
   /** `complex`. */
   val Complexes: Type = TyApp(TypeName, Nil)
@@ -394,7 +399,8 @@ object Complex {
       family <- RuleFamily.prove(kit, semiring, recursion, base ++ triangular)
       ruleThirty <- RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family)
       gilbreath <- Gilbreath.prove(kit, semiring, recursion, base)
-      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ family ++ ruleThirty ++ gilbreath
+      zones <- GilbreathZones.prove(kit, semiring, recursion, base)
+      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ family ++ ruleThirty ++ gilbreath ++ zones
 
       _ <- Statements.foldLeft[Either[LogicError, Unit]](Right(())) { case (acc, (name, text)) =>
         for {

@@ -530,7 +530,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 1121 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), predicted
     // before the run: three antecedents on `RECALL_STOP`, five on `RECALL_PERSIST`, seven on
     // `RECALL_UNIMODAL`, one on `RECALL_SOFTMAX` and four on `RECALL_SOFTMAX_UNIMODAL`. Plus twenty.
-    proposals.size shouldBe 1121
+    // 1127 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // run: the rule's or the table's equation on each of six facts of `GilbreathZones.Statements`,
+    // none on `GILBREATH_XOR_EXISTS`. Plus six.
+    proposals.size shouldBe 1127
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
     proposals.count(_.change.isEmpty) shouldBe 0
@@ -1646,7 +1649,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // read off the run that printed both: twenty-two claims comparing naturals that `unreadable`
     // below held because no address read them are now addressed and not settled, and the two
     // buckets moved by exactly that many in opposite directions. Plus twenty-two.
-    open shouldBe 924
+    // 930 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // run: the six new weakenings are claims about a table `z` or `d` that no procedure reads.
+    // Plus six.
+    open shouldBe 930
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2525,7 +2531,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 429 with the recall-size facts of `Decision`, 2026-11-27 (utitlita_e_danno R1), read off the
     // run: all twenty-eight new proposals, twenty weakenings and eight substitutions, keep `SUC`
     // or `Sum` over `num`. Plus twenty-eight.
-    aboutNumbers.size shouldBe 429
+    // 435 with the zones of Gilbreath's table, 2026-12-15, task ec98bc4d, predicted before the
+    // run: each of the six new weakenings keeps `+`, `SUC`, `NUM_POW` or `NUM_MOD` of `num`. Plus
+    // six.
+    aboutNumbers.size shouldBe 435
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
