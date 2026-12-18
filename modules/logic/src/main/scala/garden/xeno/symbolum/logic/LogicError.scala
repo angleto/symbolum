@@ -714,6 +714,85 @@ final case class PartialInstance(quantifiers: Int, arguments: Int, theorem: Term
   def standing: LogicError.Standing = LogicError.Standing.Unread
 }
 
+/**
+ * A refusal, with where it was raised: the theory being built, the lemma being derived, or the
+ * text being read.
+ *
+ * Every refusal below says what went wrong and none says where, because where is not something
+ * the code raising it knows: the parser is handed a string and not the lemma it belongs to, and a
+ * derived rule is handed a theorem and not the theory under construction. Before this case a
+ * derivation failing while the standard chain built reached its test as the bare sentence, "the
+ * type of the operator + is not determined", out of every development the chain builds and every
+ * text they read, and an author found the step by editing and rebuilding, at several minutes per
+ * chain build.
+ *
+ * So the place is added by the one site that knows it, and each of those sites is a single one:
+ * `Parser` adds the text it was given, whatever read it; the comprehensions of `Chain`, `Real` and
+ * `Complex` add the development each of their steps builds; and a development that derives its
+ * lemmas from a table of names, through `ComplexKit.derive`, adds the name.
+ * Places nest outward, so a failure reads from the widest to the narrowest:
+ * `in theory Complex: in theory Terras: in lemma TERRAS_BITS: reading "...": <the refusal>`.
+ *
+ * **What it does not reach**: a theory whose lemmas are bound to local values in one long
+ * comprehension, rather than run from a table of names, has no site that knows a lemma's name, and
+ * most of the older theories are written that way. For those the place is the theory and, when
+ * the refusal came from reading, the text, which is what to search the theory's source for.
+ *
+ * The standing is the wrapped refusal's, because knowing where a thing went wrong changes nothing
+ * about what was learned. A caller deciding what to do about a refusal looks through the place to
+ * the refusal, which is what `Remedy` does.
+ */
+final case class Located(place: Located.Place, reason: LogicError) extends LogicError {
+  def render(show: Term => String): String = s"${place.described}: ${reason.render(show)}"
+  def standing: LogicError.Standing = reason.standing
+}
+
+object Located {
+
+  /** The refusal under every place wrapped around `error`, or `error` when it has none. */
+  @scala.annotation.tailrec
+  def under(error: LogicError): LogicError = error match {
+    case Located(_, reason) => under(reason)
+    case other              => other
+  }
+
+  /** Where a refusal was raised. */
+  enum Place {
+
+    /** A theory under construction, by the name of the object that builds it. */
+    case Theory(name: String)
+
+    /** A lemma under derivation, by its published name. */
+    case Lemma(name: String)
+
+    /** A text being read as a term. */
+    case Reading(text: String)
+
+    def described: String = this match {
+      case Theory(name)  => s"in theory $name"
+      case Lemma(name)   => s"in lemma $name"
+      case Reading(text) => s"reading \"$text\""
+    }
+  }
+
+  /** `result`, with a refusal placed in `place`. */
+  def at[A](place: Place)(result: Either[LogicError, A]): Either[LogicError, A] =
+    result.left.map(Located(place, _))
+
+  /**
+   * `built`, with a refusal placed in the theory `owner` builds.
+   *
+   * Named by the object rather than by a string, so a theory renamed is a theory whose failures
+   * carry the new name without anybody remembering to change one.
+   */
+  def theory[A](owner: AnyRef)(built: => Either[LogicError, A]): Either[LogicError, A] =
+    at(Place.Theory(owner.getClass.getSimpleName.stripSuffix("$")))(built)
+
+  /** `derived`, with a refusal placed in the lemma `name`. */
+  def lemma[A](name: String)(derived: => Either[LogicError, A]): Either[LogicError, A] =
+    at(Place.Lemma(name))(derived)
+}
+
 object LogicError {
 
   /**

@@ -64,13 +64,13 @@ class MirrorSpellingSpec extends AnyFlatSpec with Matchers {
 
   it should "still be refused when it is false, and not for its spelling" in {
     // The refusal has to come from the procedure, not the reader: the text parsed fine.
-    linarith.prove("10 > 30").left.map(_.getClass) should not be Left(classOf[SyntaxError])
+    linarith.prove("10 > 30").left.map(Located.under(_).getClass) should not be Left(classOf[SyntaxError])
     linarith.prove("10 > 30") should matchPattern { case Left(_) => }
   }
 
   "The lexer" should "still refuse a character the notation has no operator for" in {
     // The fix is two spellings, not a lexer that shrugs. `$` is nobody's.
-    reals.proposition("3 $ 4").left.map(_.getClass) shouldBe Left(classOf[SyntaxError])
+    reals.proposition("3 $ 4").left.map(Located.under(_).getClass) shouldBe Left(classOf[SyntaxError])
   }
 
   "The theory it reads in" should "still assert only the reals' axioms" in {

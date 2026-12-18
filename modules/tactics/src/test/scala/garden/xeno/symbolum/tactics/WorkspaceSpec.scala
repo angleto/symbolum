@@ -63,7 +63,10 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers {
     alone.entries.head.problems.head.reason should startWith("no fact named TWICE_N_ZERO")
     alone.entries.head.problems.head.reason should not include "nor does any document it imports"
     // Nor is A's constant: TWICE_N reads as a variable, so nothing says what type its 0 is.
-    alone.entries(1).problems.head.reason should startWith("the type of the numeral 0 is not determined")
+    // The text read comes first since the parser places every refusal to read in that text.
+    alone.entries(1).problems.head.reason should startWith(
+      "reading \"TWICE_N 0 = 0\": the type of the numeral 0 is not determined"
+    )
   }
 
   it should "be checked after everything it imports, whatever order it was asked for in" in {

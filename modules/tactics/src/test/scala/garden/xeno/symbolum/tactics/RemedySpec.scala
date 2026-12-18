@@ -727,7 +727,12 @@ class RemedySpec extends AnyFlatSpec with Matchers {
       // caller's procedure that returned something else. The remedy is read off the inner reason, so
       // the branch is only worth running when the two inner reasons take different arms there.
       InstanceRefused(6, x, NotNormalised(x)),
-      InstanceRefused(0, x, NotOfForm("a proof of the instance at 0", x))
+      InstanceRefused(0, x, NotOfForm("a proof of the instance at 0", x)),
+      // A refusal with where it was raised, by the theory, lemma or text. The remedy is read off
+      // the inner reason, so the two arms here are two reasons that take different branches there,
+      // one of them under two places.
+      Located(Located.Place.Reading("x +"), SyntaxError("expected a term", 3)),
+      Located(Located.Place.Theory("Terras"), Located(Located.Place.Lemma("TERRAS_BALANCED"), NotNormalised(x)))
     )
 
   private val everyTacticRefusal: Vector[TacticError] =
@@ -1062,6 +1067,19 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     "LogicError" -> "modules/logic/src/main/scala/garden/xeno/symbolum/logic/LogicError.scala",
     "TacticError" -> "modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/TacticError.scala"
   )
+
+  "A refusal placed in a theory, a lemma or a text" should "be remedied exactly as the refusal it places" in {
+    // Where a refusal was raised says nothing about what to do next, and a surface handed a placed
+    // refusal must not answer differently from one handed it bare: the parser places every refusal
+    // to read, so a different answer here would have changed every surface that reads a text.
+    val places = Vector(Located.Place.Theory("Complex"), Located.Place.Lemma("TERRAS_BITS"), Located.Place.Reading("x + y"))
+    for {
+      refusal <- everyLogicRefusal
+      place <- places
+    } withClue(s"$refusal at $place: ") {
+      Remedy.of(Located(place, refusal)) shouldBe Remedy.of(refusal)
+    }
+  }
 
   "The census" should "hold exactly the refusals the three error types declare" in {
     val enumerated: Map[String, Set[String]] = Map(

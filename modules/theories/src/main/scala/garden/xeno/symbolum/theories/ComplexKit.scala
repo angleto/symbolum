@@ -270,7 +270,7 @@ private[theories] object ComplexKit {
       proved <- order.foldLeft[Either[LogicError, Map[String, Kernel.Thm]]](Right(held)) { case (acc, (name, step)) =>
         for {
           known <- acc
-          made <- step(proofs(known))
+          made <- Located.lemma(name)(step(proofs(known)))
         } yield known + (name -> made)
       }
       published <- statements.foldLeft[Either[LogicError, Map[String, Kernel.Thm]]](Right(Map.empty)) { case (acc, (name, _)) =>

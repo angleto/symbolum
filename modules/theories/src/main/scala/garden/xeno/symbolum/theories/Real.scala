@@ -298,12 +298,12 @@ object Real {
   /** The construction over a classical logic and the naturals built on it. */
   def construction(classical: Classical, naturals: Natural): Either[LogicError, Construction] =
     for {
-      pure <- Peano.pure(naturals)
-      product <- Product.construct(classical, pure.theory, pure.notation)
-      integers <- Integer.construct(classical, pure, product, product.theory, pure.notation)
-      fractions <- Fraction.construct(classical, integers, product, pure)
-      cuts <- Cut.construct(fractions, pure)
-      reals <- construct(classical.logic, cuts)
+      pure <- Located.theory(Peano)(Peano.pure(naturals))
+      product <- Located.theory(Product)(Product.construct(classical, pure.theory, pure.notation))
+      integers <- Located.theory(Integer)(Integer.construct(classical, pure, product, product.theory, pure.notation))
+      fractions <- Located.theory(Fraction)(Fraction.construct(classical, integers, product, pure))
+      cuts <- Located.theory(Cut)(Cut.construct(fractions, pure))
+      reals <- Located.theory(Real)(construct(classical.logic, cuts))
     } yield new Construction(naturals, pure, product, integers, fractions, cuts, reals)
 
   /**

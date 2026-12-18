@@ -39,6 +39,9 @@ class ParserSpec extends AnyFlatSpec with Matchers {
 
   private def parse(text: String): Term = force(Parser.proposition(theory, text))
 
+  /** The kind of refusal under the place the parser puts it in, the text it was reading. */
+  private def refusal(error: LogicError): Class[?] = Located.under(error).getClass
+
   /** A theory with two ground types and one operator over them, which is all the case below needs. */
   private lazy val arithmetic: Theory = {
     val real = TyApp("real", Nil)
@@ -128,32 +131,62 @@ class ParserSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "be refused when it names an operator the theory does not have" in {
-    Parser.parseType(theory, "real").left.map(_.getClass) shouldBe Left(classOf[FromKernel])
+    Parser.parseType(theory, "real").left.map(refusal) shouldBe Left(classOf[FromKernel])
   }
 
   "The parser" should "refuse a term whose type it cannot determine" in {
-    Parser.proposition(theory, "x = y").left.map(_.getClass) shouldBe Left(classOf[TypeError])
+    Parser.proposition(theory, "x = y").left.map(refusal) shouldBe Left(classOf[TypeError])
   }
 
   it should "refuse a term that is not well typed" in {
-    Parser.proposition(theory, "p /\\ (\\x:bool. x)").left.map(_.getClass) shouldBe
+    Parser.proposition(theory, "p /\\ (\\x:bool. x)").left.map(refusal) shouldBe
       Left(classOf[TypeError])
   }
 
   it should "refuse a proposition that is not of type bool" in {
-    Parser.proposition(theory, "\\x:bool. x").left.map(_.getClass) shouldBe Left(classOf[TypeError])
+    Parser.proposition(theory, "\\x:bool. x").left.map(refusal) shouldBe Left(classOf[TypeError])
   }
 
   it should "refuse an unclosed parenthesis" in {
-    Parser.proposition(theory, "(p /\\ q").left.map(_.getClass) shouldBe Left(classOf[SyntaxError])
+    Parser.proposition(theory, "(p /\\ q").left.map(refusal) shouldBe Left(classOf[SyntaxError])
   }
 
   it should "refuse text left over after the term" in {
-    Parser.proposition(theory, "p q)").left.map(_.getClass) shouldBe Left(classOf[SyntaxError])
+    Parser.proposition(theory, "p q)").left.map(refusal) shouldBe Left(classOf[SyntaxError])
   }
 
   it should "refuse a character it cannot read" in {
-    Parser.proposition(theory, "p # q").left.map(_.getClass) shouldBe Left(classOf[SyntaxError])
+    Parser.proposition(theory, "p # q").left.map(refusal) shouldBe Left(classOf[SyntaxError])
+  }
+
+  "A refusal to read" should "carry the text that was being read, whatever went wrong in it" in {
+    // Seen failing on 2026-12-18 against the parser before `Located`, which returned the bare
+    // `TypeError` and `SyntaxError`: a derivation building the standard chain then reported "the
+    // type of the operator + is not determined" out of a few thousand texts, with nothing naming
+    // which. `tools/verify/perturb-located-failure.sh` removes the place again and watches this go
+    // red.
+    for (text <- Vector("x = y", "(p /\\ q", "p # q", "\\x:bool. x"))
+      Parser.proposition(theory, text) match {
+        case Left(Located(Located.Place.Reading(read), _)) => read shouldBe text
+        case other                                         => fail(s"expected a refusal placed at $text, got $other")
+      }
+    Parser.parseType(theory, "real") match {
+      case Left(Located(Located.Place.Reading(read), _)) => read shouldBe "real"
+      case other                                         => fail(s"expected a refusal placed at real, got $other")
+    }
+  }
+
+  it should "say where before what, and keep what it learned" in {
+    val inner = force(Parser.proposition(theory, "x = y").swap)
+    val placed = Located(Located.Place.Theory("Terras"), Located(Located.Place.Lemma("TERRAS_BITS"), inner))
+    placed.message shouldBe s"in theory Terras: in lemma TERRAS_BITS: reading \"x = y\": ${Located.under(inner).message}"
+    placed.standing shouldBe Located.under(inner).standing
+    Located.under(placed).getClass shouldBe classOf[TypeError]
+  }
+
+  it should "name a theory by the object that builds it" in {
+    Located.theory(Parser)(Left(TypeError("refused"))) shouldBe
+      Left(Located(Located.Place.Theory("Parser"), TypeError("refused")))
   }
 
   "A parsed formula" should "print back as it was written" in {

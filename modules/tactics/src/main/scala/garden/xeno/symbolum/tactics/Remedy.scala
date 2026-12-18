@@ -277,9 +277,10 @@ object Remedy {
   /**
    * What the claim's own text says about a refusal to read it, or nothing.
    *
-   * Beside the mappings rather than one of them, and it takes the text because a refusal does not
-   * carry it: a `LogicError` is about a type or a position, and which symbols somebody wrote is a
-   * fact about a string. It answers `None` wherever it has nothing to add, so a caller prints the
+   * Beside the mappings rather than one of them, and it takes the text from the caller: a refusal
+   * from the parser carries the text it read under a `Located` place, but that is whatever string
+   * reached the parser, and the claim the caller wants advice about is the one it holds. Which
+   * symbols somebody wrote is a fact about that string. It answers `None` wherever it has nothing to add, so a caller prints the
    * reader's own message and this underneath it, and never one in place of the other.
    *
    * **Only a `TypeError`**, which is the refusal `Peano`'s decision produces. A claim that does
@@ -288,7 +289,7 @@ object Remedy {
    * sent to somebody with a different problem.
    */
   def spelling(reals: Signature, text: String, error: LogicError): Option[Remedy] =
-    error match {
+    Located.under(error) match {
       case TypeError(_) =>
         val spellings = Counterpart.spellings(reals.notation, text)
         if (spellings.isEmpty) None else Some(WriteTheConstant(spellings))
@@ -356,6 +357,10 @@ object Remedy {
 
   private def of(error: LogicError, reals: Option[Signature]): Remedy = error match {
     case FromKernel(error) => of(error, reals)
+
+    // Where a refusal was raised changes nothing about what to do about it, and the text a surface
+    // would be told to repair is the text it handed in, which it already shows.
+    case Located(_, reason) => of(reason, reals)
 
     case NotOfForm(expected, _) => RestateTheProblem(expected)
 

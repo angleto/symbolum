@@ -557,11 +557,11 @@ object Chain {
     val cuts = construction.cuts
     val reals = construction.reals
     for {
-      arithmetic <- Arithmetic.construct(reals)
-      ring <- Ring.construct(arithmetic)
-      order <- Order.construct(ring)
-      peano <- Peano.construct(naturals, ring, order, pure)
-      series <- Series.construct(peano, order)
+      arithmetic <- Located.theory(Arithmetic)(Arithmetic.construct(reals))
+      ring <- Located.theory(Ring)(Ring.construct(arithmetic))
+      order <- Located.theory(Order)(Order.construct(ring))
+      peano <- Located.theory(Peano)(Peano.construct(naturals, ring, order, pure))
+      series <- Located.theory(Series)(Series.construct(peano, order))
 
       // The five that were beside this chain until 2026-09-12, in the order their prerequisites
       // force. The first three are interchangeable among themselves and are written cheapest first:
@@ -570,34 +570,34 @@ object Chain {
       // `Word` is the only one that is not free to move: its representation is
       // `prod(num, num -> 'a)`, so it needs a `Product` and it needs one over a theory that already
       // holds `num`.
-      divisibility <- Divisibility.construct(ring, series.theory)
-      modular <- Modular.construct(peano, divisibility.theory)
-      word <- Word.construct(peano, product, modular.theory)
+      divisibility <- Located.theory(Divisibility)(Divisibility.construct(ring, series.theory))
+      modular <- Located.theory(Modular)(Modular.construct(peano, divisibility.theory))
+      word <- Located.theory(Word)(Word.construct(peano, product, modular.theory))
 
       // The sixth, and the one that was never beside the chain. It needs `Product` for the type it
       // is a pair of pairs of, and `Ring` for every component equation; it needs nothing from
       // `Word`, and extends it only because a development with no prerequisite belongs last.
-      matrix <- Matrix.construct(ring, product, word.theory, peano.notation)
+      matrix <- Located.theory(Matrix)(Matrix.construct(ring, product, word.theory, peano.notation))
 
       // The seventh, and the last until `Magnitude` joined on 2026-09-13, because it needs two of
       // the others at once: `Word` for the type it rebuilds and `Modular` for the `NUM_MOD` inside
       // its own definition. It extends `matrix.theory` rather than `word.theory` for the reason the
       // comment in `Rotation.construct` gives: a constant declared into a side branch is
       // unreachable from everything, and `widest` is built over this one.
-      rotation <- Rotation.construct(word, modular, matrix.theory)
+      rotation <- Located.theory(Rotation)(Rotation.construct(word, modular, matrix.theory))
 
-      induct <- Induct.construct(naturals, ring)
-      bounded <- Bounded.construct(peano)
+      induct <- Located.theory(Induct)(Induct.construct(naturals, ring))
+      bounded <- Located.theory(Bounded)(Bounded.construct(peano))
 
       // The third driver, and it needs both halves: `Peano` for the numerals and the addition
       // that collects them, `Series` for the two recurrences of the power. It declares nothing,
       // so it is not in the extension order above and its position here is free.
-      successor <- Successor.construct(peano, series)
+      successor <- Located.theory(Successor)(Successor.construct(peano, series))
 
       // Last, and the position is free: nothing in the chain needs `max`. It was outside the chain
       // until 2026-09-13, which cost its seventeen facts every document and let a goal naming `abs`
       // parse as a claim about a free variable.
-      magnitude <- Magnitude.construct(classical, order, rotation.theory, rotation.notation)
+      magnitude <- Located.theory(Magnitude)(Magnitude.construct(classical, order, rotation.theory, rotation.notation))
 
       // Last, and it extends `magnitude.theory` rather than `modular.theory`, which is where its
       // prerequisites are. The two orders are different things and `Rotation.construct`'s comment
@@ -609,11 +609,11 @@ object Chain {
       // that cost `NUM_FACT` and its four facts every document exactly as `Magnitude`'s seventeen
       // were costing them that morning. `ChainCoverageSpec` is what makes the third time fail
       // rather than be noticed.
-      coding <- Coding.construct(modular, magnitude.theory, magnitude.notation)
+      coding <- Located.theory(Coding)(Coding.construct(modular, magnitude.theory, magnitude.notation))
 
       // Beside the extension order, like `bounded` and `deduction`: it declares nothing and is a
       // field here so that `Library.of` reaches its facts.
-      primes <- Primes.construct(coding, induct)
+      primes <- Located.theory(Primes)(Primes.construct(coding, induct))
 
       // The arithmetisation, landed 2026-09-14. It extends the arithmetic rather than sitting
       // beside it because `docs/adr/0014` decides that a term of the embedded theory IS a number,
@@ -625,12 +625,12 @@ object Chain {
       // the next binding, makes it in the same words and out of the same record, and at most one
       // link can be first. It belongs there, because `NUM_TERM` is where the embedded language
       // starts and the constants here are numbers that happen to code one.
-      numbering <- Numbering.construct(coding, coding.theory, coding.notation)
+      numbering <- Located.theory(Numbering)(Numbering.construct(coding, coding.theory, coding.notation))
 
       // The first link that is about a language rather than about numbers, which under
       // `docs/adr/0014` is the same thing: `NUM_TERM` is a predicate on `num`.
-      language <- Language.construct(
-        numbering, induct, successor, numbering.theory, numbering.notation)
+      language <- Located.theory(Language)(Language.construct(
+        numbering, induct, successor, numbering.theory, numbering.notation))
 
       // Landed 2026-09-14. It is about the language rather than part of it: nothing in it declares
       // a constructor or a predicate of the object syntax, and it is a separate development for
@@ -640,28 +640,28 @@ object Chain {
       // `numbering` said three bindings above with the same date on it. At most one of the two
       // could have been the last link on any day, so the pair was unusable whichever way "since"
       // was read, and neither said which link is the end. `widest` does.
-      provability <- Provability.construct(language, language.theory, language.notation)
+      provability <- Located.theory(Provability)(Provability.construct(language, language.theory, language.notation))
 
       // Beside the extension order rather than in it, the way `bounded` is: it declares nothing and
       // extends nothing, and what it produces is derivations of the embedded theory. It is a field
       // here rather than a development sitting outside because `Library.of` collects the chain's
       // developments, and a fact reachable from no library is in no document either.
-      deduction <- Deduction.construct(provability)
+      deduction <- Located.theory(Deduction)(Deduction.construct(provability))
 
       // Landed 2026-09-25. It declares `NUM_VALUE`, `NUM_TRUE` and the code of the triangle's
       // graph, so it extends the theory the embedded language ends at, and `limit` is built over
       // it rather than over `provability` for the reason that binding gives: the extension order
       // and the dependency order are different things.
-      truth <- Truth.construct(
-        language, numbering, provability, deduction, induct, successor, naturals)
+      truth <- Located.theory(Truth)(Truth.construct(
+        language, numbering, provability, deduction, induct, successor, naturals))
 
       // The first analysis this repository has: what a sequence of reals converges to and the value
       // it converges to, both definitions. It extends `truth.theory` rather than
       // `magnitude.theory`, where its prerequisites are, for the reason `Rotation.construct`'s
       // comment gives: the extension order and the dependency order are different things, and
       // `widest` is built over the last extension.
-      limit <- Limit.construct(
-        magnitude, peano, series, reals, induct, truth.theory, truth.notation)
+      limit <- Located.theory(Limit)(Limit.construct(
+        magnitude, peano, series, reals, induct, truth.theory, truth.notation))
 
       // Landed 2026-09-15 and was the last link until `concatenation` went on top of it the next
       // day, which the binding below says of itself. It is the only one that needs a limit, and
@@ -669,34 +669,34 @@ object Chain {
       // decision it spends: these four constants are their power series rather than four axioms, so
       // the trusted base does not move and `TranscendentalSpec` asserts that as an equality rather
       // than as a ceiling.
-      transcendental <- Transcendental.construct(
-        limit, series, peano, coding, induct, successor, naturals, limit.theory, limit.notation)
+      transcendental <- Located.theory(Transcendental)(Transcendental.construct(
+        limit, series, peano, coding, induct, successor, naturals, limit.theory, limit.notation))
 
       // Landed 2026-09-16 and was the last link for part of that day. It needs `word` for the type and `peano` for the arithmetic
       // of an index, and it extends `transcendental.theory` because that is the chain's end: a
       // constant declared into a side branch is unreachable from everything, which is the sentence
       // `Rotation.construct` carries and the one every link above `magnitude` has been placed by.
-      concatenation <- Concatenation.construct(word, peano, transcendental.theory)
+      concatenation <- Located.theory(Concatenation)(Concatenation.construct(word, peano, transcendental.theory))
 
       // The only link whose prerequisites are empty: `MONOTONE`
       // and `INDUCTIVE` are polymorphic and mention nothing this chain built. So what it takes is
       // the last theory rather than a theory it needs, which is the one case where
       // `Rotation.construct`'s distinction between the two orders is the whole of the argument.
-      inductive <- Inductive.construct(
-        classical, concatenation.theory, concatenation.notation)
+      inductive <- Located.theory(Inductive)(Inductive.construct(
+        classical, concatenation.theory, concatenation.notation))
 
       // The first consumer of the one below it. Unlike
       // `Inductive` its prerequisites are not empty -- it needs the closure, the pair and the
       // arithmetic -- and they still do not decide where it goes: what it extends is the chain's
       // end as it stands here, for the reason `Rotation.construct`'s comment gives.
-      reaching <- Reaching.construct(
-        inductive, peano, product, inductive.theory, inductive.notation)
+      reaching <- Located.theory(Reaching)(Reaching.construct(
+        inductive, peano, product, inductive.theory, inductive.notation))
 
       // Over `reaching` rather than beside it, so the widest signature carries both. Nothing here
       // needs a derivation's step count, but a goal about a closure and a goal about a derivation
       // should be typable against one theory rather than two.
-      forward <- Forward.construct(
-        inductive, concatenation, reaching.theory, reaching.notation)
+      forward <- Located.theory(Forward)(Forward.construct(
+        inductive, concatenation, reaching.theory, reaching.notation))
 
       // The fifth type operator. It needs `peano` for the arithmetic of the carrier and `product`
       // for the pair; what it extends is the chain's end as it stands here, for the reason
@@ -707,8 +707,8 @@ object Chain {
       // `DocumentationSpec` holds the `widest` claim and says in writing that a positional "is
       // last" has no shape it can separate from the prose around it, so which link is the end is
       // read off `widest` and is not written here.
-      integers <- Integer.withDivisibility(
-        classical, integersBelow, peano, product, modular, successor, forward.theory, forward.notation)
+      integers <- Located.theory(Integer)(Integer.withDivisibility(
+        classical, integersBelow, peano, product, modular, successor, forward.theory, forward.notation))
 
       // The one part of the integers that mentions a real, and so the one part that cannot move
       // below `Real` when the construction arrives. It needs `integers` for the quotient it lifts
@@ -716,48 +716,48 @@ object Chain {
       // through the arithmetic of the carrier, and `ring` to close the identities that are left;
       // what it extends is the chain's end as it stands here, which is also the theory the quotient
       // is re-based onto and the one place that re-basing is checked.
-      inclusion <- Inclusion.construct(
-        classical, integers, product, peano, ring, order, integers.theory, integers.notation)
-      listing <- Listing.construct(concatenation, peano, inclusion.theory)
+      inclusion <- Located.theory(Inclusion)(Inclusion.construct(
+        classical, integers, product, peano, ring, order, integers.theory, integers.notation))
+      listing <- Located.theory(Listing)(Listing.construct(concatenation, peano, inclusion.theory))
 
       // The consumer that spends `LIST_RECURSION`, which is what makes the recursion theorem a
       // fact this repository uses rather than one it holds.
-      folding <- Folding.construct(listing, listing.theory)
+      folding <- Located.theory(Folding)(Folding.construct(listing, listing.theory))
 
       // Over the reals and their order, extending the chain's end: the existence spends
       // `COMPLETENESS` and needs nothing built since `Order`. The naturals' embedding, `Primes` and
       // `Ring` are for the one fact about both, that the root of two is not a ratio of naturals.
-      root <- Root.construct(
-        classical, reals, order, ring, peano, primes, folding.theory, folding.notation)
+      root <- Located.theory(Root)(Root.construct(
+        classical, reals, order, ring, peano, primes, folding.theory, folding.notation))
 
       // Over the reals, their order and their magnitude, extending the chain's end: the theorem
       // spends `COMPLETENESS` and the definition reads `abs`, and neither needs anything since.
-      continuity <- Continuity.construct(classical, reals, magnitude, root.theory, root.notation)
+      continuity <- Located.theory(Continuity)(Continuity.construct(classical, reals, magnitude, root.theory, root.notation))
 
       // Declares nothing, as `deduction` does: the exponential's order, continuity and range, and
       // the first facts about `ln`, over the constants the three links below declared.
-      logarithm <- Logarithm.construct(
-        classical, reals, magnitude, series, peano, coding, limit, transcendental, continuity)
+      logarithm <- Located.theory(Logarithm)(Logarithm.construct(
+        classical, reals, magnitude, series, peano, coding, limit, transcendental, continuity))
 
       // Over the naturals and the classical logic, extending the chain's end: a derivation is three
       // functions on `num` and nothing about the reals is read, so what it needs from below is
       // `Peano`'s order and induction and the case split `COND` asks for.
-      resolving <- Resolving.construct(classical, peano, continuity.theory, continuity.notation)
+      resolving <- Located.theory(Resolving)(Resolving.construct(classical, peano, continuity.theory, continuity.notation))
 
       // Over continuity, extending the chain's end: Rolle's theorem spends the extreme value
       // theorem, and the definition reads `abs`; nothing `Resolving` declares is read.
-      derivative <- Derivative.construct(
-        classical, reals, magnitude, continuity, transcendental, logarithm, coding, resolving.theory, resolving.notation)
+      derivative <- Located.theory(Derivative)(Derivative.construct(
+        classical, reals, magnitude, continuity, transcendental, logarithm, coding, resolving.theory, resolving.notation))
 
       // Over the derivative, extending the chain's end: the fundamental theorem names `derivative`,
       // and the sums are `Inductive`'s closure over `Product`'s triples.
-      integral <- Integral.construct(
-        classical, reals, magnitude, product, inductive, continuity, limit, derivative, derivative.theory, derivative.notation)
+      integral <- Located.theory(Integral)(Integral.construct(
+        classical, reals, magnitude, product, inductive, continuity, limit, derivative, derivative.theory, derivative.notation))
 
       // Over the integral, extending the chain's end: `pi` is the zero of `cos` the derivative's
       // monotonicity pins, and nothing the integral declares is read.
-      circle <- Circle.construct(
-        classical, reals, magnitude, ring, order, transcendental, continuity, derivative, integral.theory, integral.notation)
+      circle <- Located.theory(Circle)(Circle.construct(
+        classical, reals, magnitude, ring, order, transcendental, continuity, derivative, integral.theory, integral.notation))
 
       // Over the circle, extending the chain's end: `cis` pairs `cos` with `sin`, the polar form
       // spends `acos` and `pi`, the roots spend `exp` and `ln`, the roots of unity the sums and the
@@ -774,20 +774,20 @@ object Chain {
         "Continuity" -> continuity.facts, "Primes" -> primes.facts
       ))
       within <- continuity.definition(Continuity.ContinuousWithin)
-      complex <- Complex.construct(
+      complex <- Located.theory(Complex)(Complex.construct(
         classical, naturals, peano, ring, magnitude, product,
         name => below.named(name).headOption.map(_.theorem).toRight(MissingDefinition(name)),
-        reals, within, circle.theory, circle.notation)
+        reals, within, circle.theory, circle.notation))
 
       // Over the complex numbers, extending the chain's end: the distributions and the value of an
       // experiment read the sums, `max` and the order of `num`, and the steps they are derived in
       // are the complex numbers', taken over this link's own theory. What it reads is named, by the
       // links that hold it.
-      decision <- Decision.construct(
+      decision <- Located.theory(Decision)(Decision.construct(
         classical, naturals, ring, magnitude, successor,
         name => complex.facts.get(name).toRight(MissingDefinition(name))
           .orElse(below.named(name).headOption.map(_.theorem).toRight(MissingDefinition(name))),
-        reals, within, complex.theory, complex.notation)
+        reals, within, complex.theory, complex.notation))
     } yield new Chain(
       classical,
       naturals,

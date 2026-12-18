@@ -104,9 +104,13 @@ what `x` is could be an equation at any type, and a parser that quietly picked o
 unreadable statement into a plausible-looking one:
 
 ```scala
-Parser.proposition(Logic.standard.theory, "x = y")
-// Left(the type of this term is not determined; annotate it. Undetermined: 1 type)
+Parser.proposition(Logic.standard.theory, "x = y").left.map(_.message)
+// Left(reading "x = y": the type of this term is not determined. The names whose type is still
+// open: x, y. ...)
 ```
+
+The refusal says which text it was reading, because a statement is often built out of several and
+the one that failed is the first thing a reader needs.
 
 Notation belongs to a theory, not to the parser. `Real.notation` adds the arithmetic to the
 logical connectives, and a theory of your own would add its own operators with their precedences.
@@ -2132,6 +2136,23 @@ If a lemma cannot be proved by a tactic, it is derived by hand, and `Arithmetic`
 worked examples of what that looks like, including the one place where the derivation reads like a
 proof on paper: `x * 0 = 0` is not an axiom of a field and needs the additive inverse and a
 cancellation.
+
+**When a step fails while the chain builds, the refusal says where, from the widest place in.** A
+refusal is wrapped in a `Located` place by the sites that know one: the comprehensions of `Chain`,
+`Real` and `Complex` name the development each step builds, `ComplexKit.derive` names the lemma,
+and the parser names the text it was reading. So a step of Terras' theorem written with an operand
+nobody typed reads
+
+```
+in theory Complex: in theory Terras: in lemma TERRAS_BALANCED: reading "x + y = y + x /\ ...":
+the type of the operator + is not determined; ...
+```
+
+What it does not name is the lemma of a development that binds its lemmas to local values in one
+long comprehension rather than running them from a table, which is most of the older ones: there
+the place is the development and the text, and the text is what to search its source for. A
+lemma added to a table run by `ComplexKit.derive` is named without anybody doing anything, which is
+one more reason to write a new development that way.
 
 ## What is missing, and the order to add it
 

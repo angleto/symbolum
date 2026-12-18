@@ -255,7 +255,7 @@ class NotationRoundTripSpec extends AnyFlatSpec with Matchers with ScalaCheckDri
     // this theory and prints as `x`, and nothing in that text says it is a real: the reader could
     // only recover the term by assuming the type, which is the guess `TypeError` exists to refuse.
     // Every quantity with an operator in it is determined by the operator.
-    reals.term(reals.show(variables(0))) match {
+    reals.term(reals.show(variables(0))).left.map(Located.under) match {
       case Left(TypeError(_)) => succeed
       case Left(other) => fail(s"expected a type error, got $other")
       case Right(term) => fail(s"expected a refusal, got $term")

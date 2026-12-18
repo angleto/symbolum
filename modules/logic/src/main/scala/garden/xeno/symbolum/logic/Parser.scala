@@ -113,12 +113,14 @@ object Parser {
   def parseType(theory: Theory, text: String): Either[LogicError, Type] = {
     val notation = Notation.standard
     val reader = new Reader(notation)
-    Lexer.tokenise(notation.symbols, text).flatMap { tokens =>
-      reader.readType(Cursor(tokens, 0)).flatMap { case (result, rest) =>
-        for {
-          _ <- reader.expectEnd(rest)
-          _ <- LogicError.lift(theory.checkType(result))
-        } yield result
+    Located.at(Located.Place.Reading(text)) {
+      Lexer.tokenise(notation.symbols, text).flatMap { tokens =>
+        reader.readType(Cursor(tokens, 0)).flatMap { case (result, rest) =>
+          for {
+            _ <- reader.expectEnd(rest)
+            _ <- LogicError.lift(theory.checkType(result))
+          } yield result
+        }
       }
     }
   }
@@ -131,12 +133,14 @@ object Parser {
     fixed: Map[String, Type] = Map.empty
   ): Either[LogicError, Term] = {
     val reader = new Reader(notation)
-    Lexer.tokenise(notation.symbols, text).flatMap { tokens =>
-      reader.readTerm(Cursor(tokens, 0)).flatMap { case (pre, rest) =>
-        for {
-          _ <- reader.expectEnd(rest)
-          result <- new Elaborator(theory, notation).run(pre, expected, fixed)
-        } yield result
+    Located.at(Located.Place.Reading(text)) {
+      Lexer.tokenise(notation.symbols, text).flatMap { tokens =>
+        reader.readTerm(Cursor(tokens, 0)).flatMap { case (pre, rest) =>
+          for {
+            _ <- reader.expectEnd(rest)
+            result <- new Elaborator(theory, notation).run(pre, expected, fixed)
+          } yield result
+        }
       }
     }
   }
