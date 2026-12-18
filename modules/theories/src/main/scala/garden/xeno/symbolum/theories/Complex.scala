@@ -390,25 +390,24 @@ object Complex {
         case (acc, (name, text)) =>
           for {
             made <- acc
-            goal <- Parser.proposition(theory, read, text)
-            proved <- driver.identity(goal)
+            proved <- Located.lemma(name)(Parser.proposition(theory, read, text).flatMap(driver.identity))
           } yield made + (name -> proved)
       }
       derived <- proofs.derived(driver, characterised ++ components ++ identities, powerAtZero, powerAtSuccessor)
       base = characterised ++ components ++ identities ++ derived
       kit = ComplexKit(logic, classical, theory, read, ring, linarith, driver, induction,
         name => base.get(name).toRight(MissingDefinition(name)).orElse(lookup(name)), within, reals, definitions)
-      fundamental <- Fundamental.prove(kit, base)
-      semiring <- Semiring.construct(peano)
-      fourier <- FiniteFourier.prove(kit, semiring, base ++ fundamental)
-      collatz <- CollatzFourier.prove(kit, semiring, recursion, base ++ fundamental ++ fourier)
-      triangular <- Triangular.prove(kit, semiring, base)
-      terras <- Terras.prove(kit, semiring, recursion, base ++ collatz ++ triangular)
-      family <- RuleFamily.prove(kit, semiring, recursion, base ++ triangular)
-      ruleThirty <- RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family)
-      gilbreath <- Gilbreath.prove(kit, semiring, recursion, base)
-      parity <- GilbreathPascal.prove(kit, semiring, base ++ family)
-      zones <- GilbreathZones.prove(kit, semiring, recursion, base)
+      fundamental <- Located.theory(Fundamental)(Fundamental.prove(kit, base))
+      semiring <- Located.theory(Semiring)(Semiring.construct(peano))
+      fourier <- Located.theory(FiniteFourier)(FiniteFourier.prove(kit, semiring, base ++ fundamental))
+      collatz <- Located.theory(CollatzFourier)(CollatzFourier.prove(kit, semiring, recursion, base ++ fundamental ++ fourier))
+      triangular <- Located.theory(Triangular)(Triangular.prove(kit, semiring, base))
+      terras <- Located.theory(Terras)(Terras.prove(kit, semiring, recursion, base ++ collatz ++ triangular))
+      family <- Located.theory(RuleFamily)(RuleFamily.prove(kit, semiring, recursion, base ++ triangular))
+      ruleThirty <- Located.theory(RuleThirty)(RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family))
+      gilbreath <- Located.theory(Gilbreath)(Gilbreath.prove(kit, semiring, recursion, base))
+      parity <- Located.theory(GilbreathPascal)(GilbreathPascal.prove(kit, semiring, base ++ family))
+      zones <- Located.theory(GilbreathZones)(GilbreathZones.prove(kit, semiring, recursion, base))
       facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath ++ parity ++ zones
 
       _ <- Statements.foldLeft[Either[LogicError, Unit]](Right(())) { case (acc, (name, text)) =>

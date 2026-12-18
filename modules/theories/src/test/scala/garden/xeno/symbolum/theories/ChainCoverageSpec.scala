@@ -553,11 +553,12 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     val source = Files.readString(directory.resolve("Chain.scala"))
     val real = Files.readString(directory.resolve("Real.scala"))
     val head = real.slice(real.indexOf("def construction("), real.indexOf("lazy val constructed"))
+    // An arrow reads through the place it puts its development in, which the guard below holds.
     def arrows(text: String): Set[String] =
-      "<- ([A-Z][A-Za-z]*)\\.construct".r.findAllMatchIn(text).map(_.group(1)).toSet
+      "<- (?:Located\\.theory\\([A-Za-z]+\\)\\()?([A-Z][A-Za-z]*)\\.construct".r.findAllMatchIn(text).map(_.group(1)).toSet
     val opening =
       (if (source.contains("Natural.construct(classical).flatMap(Real.construction(")) Set("Natural", "Real") else Set.empty) ++
-        (if (head.contains("<- construct(classical.logic, cuts)")) Set("Real") else Set.empty)
+        (if (head.contains("<- Located.theory(Real)(construct(classical.logic, cuts))")) Set("Real") else Set.empty)
     val built = arrows(source) ++ arrows(head) ++ opening
 
     // Read off `Chain.scala` rather than off the `Chain` value, because what is being checked is
@@ -571,6 +572,57 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     withClue(s"built by the chain but not claimed: ${(built -- claimed).toVector.sorted}\n")(
       (built -- claimed) shouldBe empty
     )
+  }
+
+  /**
+   * A development that fails while the chain builds says which development it was, and this holds
+   * every arrow that builds one to placing it under its own name.
+   *
+   * The place is put on by the arrow, `Located.theory(Modular)(Modular.construct(...))`, because
+   * the comprehension is the one site that knows which development each step builds. What that
+   * leaves to a reader is an arrow added without it, whose failures would reach the test as the bare
+   * refusal again and look like everyone else's, or one naming a development other than the one it
+   * builds, which is worse. So both are read off the source: an arrow calling a development's object
+   * outside a place, and a place whose name is not the object it wraps.
+   *
+   * Three comprehensions are read, the chain's, the construction of the reals below it and the
+   * provers `Complex` runs, since those are the three sites that place a development; each must
+   * yield arrows, or the guard reads nothing and passes.
+   *
+   * Seen failing on 2026-12-18 by `tools/verify/perturb-located-failure.sh`, which takes the place
+   * off one arrow of each kind.
+   */
+  it should "place every development it builds under that development's own name" in {
+    val sources = Vector(
+      "Chain.scala" -> ("def construct(classical: Classical, construction", "} yield new Chain("),
+      "Real.scala" -> ("def construction(", "lazy val constructed"),
+      "Complex.scala" -> ("fundamental <- ", "facts = base")
+    )
+    sources.foreach { case (file, (from, to)) =>
+      val text = Files.readString(directory.resolve(file))
+      val body = text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)))
+      withClue(s"the comprehension in $file no longer parses out of the file, so this guard reads nothing: ") {
+        body.length should be > 200
+      }
+
+      val placed = "<- Located\\.theory\\(([A-Za-z]+)\\)\\(([A-Za-z]+\\.)?([A-Za-z]+)\\(".r.findAllMatchIn(body).toVector
+      val bare = "<- ([A-Z][A-Za-z]*)\\.(construct|prove|pure|withDivisibility)\\(".r.findAllMatchIn(body).map(_.group(1)).toVector
+      withClue(s"$file builds developments with no place, so their failures name none: ${bare.mkString(", ")}\n") {
+        bare shouldBe empty
+      }
+      // A place around a call of the file's own `construct` names the file's object, which is how
+      // `Real` builds itself.
+      val misnamed = placed.collect {
+        case m if Option(m.group(2)).map(_.stripSuffix(".")).getOrElse(file.stripSuffix(".scala")) != m.group(1) =>
+          s"${m.group(1)} around ${Option(m.group(2)).getOrElse("")}${m.group(3)}"
+      }
+      withClue(s"$file places a development under another's name: ${misnamed.mkString(", ")}\n") {
+        misnamed shouldBe empty
+      }
+      withClue(s"$file places no development at all, so the two checks above read nothing: ") {
+        placed should not be empty
+      }
+    }
   }
 
   /**

@@ -179,6 +179,30 @@ class LogicErrorSpec extends AnyFlatSpec with Matchers {
    * the message it is about cannot tell the two apart. The sentence gives the count after the
    * verb now, so there is no number in front of one to disagree.
    */
+  "A refusal placed in a theory, a lemma or a text" should "keep its reason's standing, a decision included" in {
+    // The opposite of the case below, and on purpose: a certificate not rebuilt demotes a decision
+    // because the decision was about the assembly, while knowing where a refusal was raised says
+    // nothing about what it learned. One reason per standing, so a placement that demoted, or
+    // promoted, any one of the three would show here.
+    val goal = Term.variable("x", Type.Bool)
+    val reasons: Vector[LogicError] = Vector(
+      DoesNotFollow(goal, "LINARITH"),
+      BoundReached("a limit", 1, 0, goal),
+      SyntaxError("a text that does not read", 0)
+    )
+    reasons.map(_.standing).distinct should contain theSameElementsAs Standing.values.toSeq
+
+    for {
+      reason <- reasons
+      place <- Vector(Located.Place.Theory("Terras"), Located.Place.Lemma("TERRAS_BITS"), Located.Place.Reading("x"))
+    } withClue(s"$place over a reason that is ${reason.standing}: ") {
+      val placed = Located(place, Located(Located.Place.Theory("Complex"), reason))
+      placed.standing shouldBe reason.standing
+      LogicError.decided(Left(placed)) shouldBe reason.standing.answersTheGoal
+      Located.under(placed) shouldBe reason
+    }
+  }
+
   "A certificate found and not rebuilt" should "never be a decision, whatever the step that refused says" in {
     // The refusal exists because its reason is usually a decision about the wrong thing: RING
     // deciding that the assembled combination is not the goal's difference, which is a statement
