@@ -203,7 +203,7 @@ class StyleSpec extends AnyFlatSpec with Matchers {
    * Sites allowed to hold one, by file and by construct, each with the measurement that bought it.
    *
    * See the class comment for what an entry costs, and [[SolverReason]] for the one that was paid.
-   * The two below are that one measurement, under the two constructs it bought.
+   * The two of `Solver.scala` are that one measurement, under the two constructs it bought.
    *
    * Nothing else in `modules/sat` is here, and the file next to it is the argument for reading this
    * list as narrow rather than as a module's pass. `Resolution` and `Cnf` held a `while` and three
@@ -215,7 +215,12 @@ class StyleSpec extends AnyFlatSpec with Matchers {
    */
   private val Excused: Map[(String, String), String] = Map(
     ("Solver.scala", "var") -> SolverReason,
-    ("Solver.scala", "while") -> SolverReason
+    ("Solver.scala", "while") -> SolverReason,
+    ("Replay.scala", "asInstanceOf") ->
+      ("a step's answer kept in one build and handed back in another: `Arrows.run` is given the " +
+        "type by its caller and the answers of every step are kept in one map, so no type ties the " +
+        "two. What does is the step, its path and its count, and the class of the answer, which the " +
+        "line above has checked is one the caller sees too")
   )
 
   /**
@@ -349,7 +354,16 @@ class StyleSpec extends AnyFlatSpec with Matchers {
         "and its report, which is the whole state of a process an editor keeps for a session. The " +
         "state is an immutable value replaced whole; what goes inside `updateAndGet` is the " +
         "replacing of a map entry and never a check, since the function may run more than once, " +
-        "and a report is stored only when the text it was checked from is still the one held")
+        "and a report is stored only when the text it was checked from is still the one held"),
+    "Replay.scala" ->
+      ("where a build of the chain has got to: the developments it is inside, the steps finished, " +
+        "and whether a changed one has been met. The chain's comprehension calls a step and has " +
+        "nothing to pass from one to the next, so the caller of `Arrows.run` cannot carry it. Each " +
+        "lives as long as one build, on the one thread that runs it, as an immutable value " +
+        "replaced whole"),
+    "Compiler.scala" ->
+      ("what the compiler said during one compilation, which it says through a callback. It lives " +
+        "as long as that call and leaves it as an immutable vector")
   )
 
   /**

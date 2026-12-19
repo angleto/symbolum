@@ -534,7 +534,7 @@ object Chain {
   def standardMilliseconds: Long = built.get._2
 
   /** The chain over a classical logic of one's own, the construction of the reals included. */
-  def construct(classical: Classical): Either[LogicError, Chain] =
+  def construct(classical: Classical)(using Arrows): Either[LogicError, Chain] =
     Natural.construct(classical).flatMap(Real.construction(classical, _)).flatMap(construct(classical, _))
 
   /**
@@ -548,7 +548,7 @@ object Chain {
    * lack the two facts that need number theory on `num`, which is built over the reals; they are
    * added further up.
    */
-  def construct(classical: Classical, construction: Real.Construction): Either[LogicError, Chain] = {
+  def construct(classical: Classical, construction: Real.Construction)(using Arrows): Either[LogicError, Chain] = {
     val naturals = construction.naturals
     val pure = construction.pure
     val product = construction.product

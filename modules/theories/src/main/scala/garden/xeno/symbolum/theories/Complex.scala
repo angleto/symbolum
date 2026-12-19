@@ -337,7 +337,7 @@ object Complex {
     within: Kernel.Thm,
     base: Theory,
     notation: Notation
-  ): Either[LogicError, Complex] = {
+  )(using Arrows): Either[LogicError, Complex] = {
     val read = notation
       .withInfix("+", Add, Real.AdditionPrecedence)
       .withInfix("-", Subtraction, Real.AdditionPrecedence)

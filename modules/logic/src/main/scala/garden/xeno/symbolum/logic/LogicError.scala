@@ -783,10 +783,11 @@ object Located {
    * `built`, with a refusal placed in the theory `owner` builds.
    *
    * Named by the object rather than by a string, so a theory renamed is a theory whose failures
-   * carry the new name without anybody remembering to change one.
+   * carry the new name without anybody remembering to change one. The step is run by `arrows`,
+   * which is how a chain already built can be replayed without building all of it again.
    */
-  def theory[A](owner: AnyRef)(built: => Either[LogicError, A]): Either[LogicError, A] =
-    at(Place.Theory(owner.getClass.getSimpleName.stripSuffix("$")))(built)
+  def theory[A](owner: AnyRef)(built: => Either[LogicError, A])(using arrows: Arrows): Either[LogicError, A] =
+    arrows.run(owner)(at(Place.Theory(owner.getClass.getSimpleName.stripSuffix("$")))(built))
 
   /** `derived`, with a refusal placed in the lemma `name`. */
   def lemma[A](name: String)(derived: => Either[LogicError, A]): Either[LogicError, A] =

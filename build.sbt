@@ -721,7 +721,7 @@ lazy val root = (project in file("."))
   // the failure "a suite that is configured but not executed does not exist" names exactly.
   // `DocumentationSpec` asserts the list against the directories now, so the next module is a
   // decision rather than an omission.
-  .aggregate(core, kernel, checker, logic, theories, tactics, published, lsp, examples, lean, mark, draw, sat, scan, symbolum, dist)
+  .aggregate(core, kernel, checker, logic, theories, tactics, published, lsp, examples, lean, warm, mark, draw, sat, scan, symbolum, dist)
   .settings(
     name := "symbolum-root",
     publish / skip := true
@@ -1235,6 +1235,46 @@ lazy val lean = (project in file("modules/lean"))
     // suite exercises is the path Lean is asked about. Stated rather than set to zero.
     coverageFailOnMinimum := false
   )
+
+// The standard chain kept in one JVM and replayed after an edit, for writing a proof: `docs/adr/0096`.
+// It holds the compiler, which is why it is a module of its own and why nothing depends on it. Not
+// published: it reads this checkout's sources.
+lazy val warm = (project in file("modules/warm"))
+  .dependsOn(theories)
+  .settings(commonSettings)
+  .settings(coverageSettings)
+  .settings(
+    name := "symbolum-warm",
+    publish / skip := true,
+    libraryDependencies += "org.scala-lang" %% "scala3-compiler" % scalaVersion.value,
+    // The kept chain is about 540 MB and the compiler is loaded beside it, so the 1024 MB every other
+    // module's tests run at does not hold both.
+    Test / javaOptions ++= Seq("-Xmx2g", "-Xss64m"),
+    // No floor yet: the first measurement is the coverage run's. Stated rather than set to zero.
+    coverageFailOnMinimum := false,
+    // Written for `tools/warm.sh`, so that the server outlives the sbt that compiled it and holds no
+    // place in the machine's build queue. The options are the ones this build compiles with, handed
+    // over rather than listed twice.
+    warmLauncher := Def.uncached {
+      val converter = fileConverter.value
+      val root = (ThisBuild / baseDirectory).value
+      val classpath = (Runtime / fullClasspath).value.map(entry => converter.toPath(entry.data).toString)
+      val classes = (theories / Compile / classDirectory).value
+      val directory = root / "target" / "warm"
+      def quoted(text: String): String = "\"" + text.replace("\\", "\\\\") + "\""
+      IO.writeLines(
+        directory / "java.args",
+        Seq("-Xmx2g", "-Xss64m", "-cp", quoted(classpath.mkString(java.io.File.pathSeparator)))
+      )
+      IO.writeLines(
+        directory / "serve.args",
+        (Seq("garden.xeno.symbolum.warm.Server", "serve", root.toString, ".", classes.toString) ++ (theories / Compile / scalacOptions).value).map(quoted)
+      )
+    }
+  )
+
+/** Writes what `tools/warm.sh` starts its server with, after compiling it. */
+lazy val warmLauncher = taskKey[Unit]("write the arguments tools/warm.sh starts its server with")
 
 // The mark, and the checks `docs/logo.md` describes. Depends on nothing, is depended on by nothing,
 // and is not published: it is a documentation tool that happens to be written in the language the
