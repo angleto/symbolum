@@ -61,18 +61,22 @@ and premises as `Derivation.premises` gives them:
   of the kind the corpus has.
 - Cut that way the lemmas form a graph of 15 176 edges in **56 levels**, the widest holding 80
   lemmas and 66 lemmas citing none. Its longest path, weighted by closure size, is 867 962 steps.
-  So per-lemma parallelism over the library is **bounded at 8.0x** with any number of threads if
-  every lemma redoes its shared steps, and at 5.0x by the distinct steps over the same path. Both
-  are ceilings of the graph, not speedups.
+  So if every lemma redoes the steps it shares, per-lemma parallelism over the library is bounded,
+  with any number of threads, **at 8.0x** against a sequential pass that redoes them too, and **at
+  5.0x** against the sequential pass that does each step once, which is the one there is to beat.
+  Both are ceilings of the graph, not speedups. Neither bounds a scheme that does each shared step
+  once: that path counts a shared step in every lemma on it that reaches it, 867 962 against
+  706 135 distinct steps, and no ceiling was measured for such a scheme.
 - The finest split, one step at a time, has a longest premise chain of 3 686 steps, so its width
   is about 1 170 on average. Whether a step is enough work to be worth a thread is not measured
   here, and a step is a single inference.
 
 What follows is derived from those counts and is not a measurement of time: a per-lemma pass over
 the library cannot be parallelised by handing each lemma to a thread, because it multiplies the
-work by six; parallelising it pays only if lemmas are cut at each other's identity, and then the
-dependency chain bounds it near the number of cores this machine has. It is therefore not a
-candidate ahead of `Abduce`'s candidates. The times of the passes this would apply to are
+work by six; parallelising it pays only if lemmas are cut at each other's identity, and then, as
+long as each lemma redoes its shared steps, the dependency chain keeps it under five times the
+sequential pass whatever the number of cores. It is therefore not a candidate ahead of `Abduce`'s
+candidates. The times of the passes this would apply to are
 measured on a quiet machine or not at all, and are not in this record.
 
 ### What is safe to share between threads
