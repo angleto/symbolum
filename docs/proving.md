@@ -2154,6 +2154,19 @@ the place is the development and the text, and the text is what to search its so
 lemma added to a table run by `ComplexKit.derive` is named without anybody doing anything, which is
 one more reason to write a new development that way.
 
+**While writing it, keep a chain rather than building one per attempt.** `tools/warm.sh serve` builds
+it once and stays; after each edit, in another terminal,
+
+```
+tools/warm.sh check
+```
+
+compiles what changed and runs the chain from the first development whose code did, to the last one
+edited, with the same message when a step fails. It names the steps it ran and the ones it did not.
+It is for writing: it does not compile what depends on the file edited, and `tools/sbt test` is what
+says the lemma is in. An edit to the kernel or to the logic needs the server started again.
+`docs/adr/0096` has what it costs and what it does not see.
+
 ## What is missing, and the order to add it
 
 1. **A type definition mechanism in the kernel.** Done on 2026-09-10 as `Kernel.defineType`, and

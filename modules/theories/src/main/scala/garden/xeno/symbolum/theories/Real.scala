@@ -296,7 +296,7 @@ object Real {
   )
 
   /** The construction over a classical logic and the naturals built on it. */
-  def construction(classical: Classical, naturals: Natural): Either[LogicError, Construction] =
+  def construction(classical: Classical, naturals: Natural)(using Arrows): Either[LogicError, Construction] =
     for {
       pure <- Located.theory(Peano)(Peano.pure(naturals))
       product <- Located.theory(Product)(Product.construct(classical, pure.theory, pure.notation))

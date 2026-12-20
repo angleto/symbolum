@@ -271,6 +271,13 @@ session named would be a different tool with the same name.
   `[[normalisation]]` in `Arithmetic` resolves to `Arithmetic.normalisation` and is flagged because
   `Polynomial` and `Semiring` have one too.
 
+- **Trying a derivation without building the chain again:** `tools/warm.sh serve` once, and after each
+  edit `tools/warm.sh check`, which compiles the files of `theories` that changed and runs the chain
+  from the first development whose code did, to the last one edited, or to the end with `--all`. It is
+  for writing a proof and **its pass closes nothing**: it lists the steps it did not run, it does not
+  compile what depends on an edited file, and `tools/sbt test` has the last word. The server is a plain
+  `java` of about 2.9 GB that holds no place in the build queue, so `tools/warm.sh stop` when done.
+  `docs/adr/0096` is the decision.
 - **A console with the algebra loaded:** `tools/sbt core/console`
 - **Asking the prover one thing, without writing Scala:**
   `tools/sbt "tactics/runMain garden.xeno.symbolum.tactics.Ask !x:real. x + 0 = x"`. It puts the claim to the whole
@@ -432,6 +439,7 @@ published -> tactics        the proof documents this repository publishes, the c
 lsp       -> published      the language server, the elaborator's third front end, not published
 examples  -> tactics        runnable demonstrations of either half, not published
 lean      -> checker, theories  a proof in Lean's export format, for two kernels to check; not published
+warm      -> theories       the chain kept in one JVM and replayed after an edit, not published
 mark      -> (nothing)      the figure, the art and the drawing written from it, and its checks
 draw      -> (nothing)      cellular automata and tables of differences drawn as SVG
 scan      -> (nothing)      what in a source of this repository is a comment, for the gates that ask
