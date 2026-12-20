@@ -14,65 +14,83 @@ import java.nio.file.{Files, Path}
  */
 object Server {
 
+  /** What a question gets back: the exit code of the command that asked, and what it prints. */
+  final case class Reply(exit: Int, text: String)
+
+  private val NoServer = Reply(3, "no server is keeping this checkout's chain: tools/warm.sh serve")
+
   def main(arguments: Array[String]): Unit = arguments.toList match {
     case "serve" :: root :: directory :: classes :: options =>
-      serve(Path.of(directory), Warm.start(Path.of(root), Path.of(classes), System.getProperty("java.class.path"), options.toVector))
-    case "ask" :: directory :: question :: Nil => sys.exit(ask(Path.of(directory), question))
-    case _ => refuse("usage: serve ROOT DIRECTORY CLASSES OPTION... | ask DIRECTORY check|all|stop")
+      val served = serve(Path.of(directory), println) {
+        val warm = Warm.start(Path.of(root), Path.of(classes), System.getProperty("java.class.path"), options.toVector)
+        all => {
+          val verdict = warm.check(all)
+          Reply(verdict.exit, verdict.shown)
+        }
+      }
+      if (!served) end(Reply(2, "a server is already keeping this checkout's chain"))
+    case "ask" :: directory :: question :: Nil => end(ask(Path.of(directory), question))
+    case _ => end(Reply(2, "usage: serve ROOT DIRECTORY CLASSES OPTION... | ask DIRECTORY check|all|stop"))
   }
 
-  private def refuse(why: String): Nothing = {
-    System.err.println(why)
-    sys.exit(2)
+  private def end(reply: Reply): Nothing = {
+    if (reply.text.nonEmpty) (if (reply.exit < 2) System.out else System.err).println(reply.text)
+    sys.exit(reply.exit)
   }
 
   private def address(directory: Path): UnixDomainSocketAddress = UnixDomainSocketAddress.of(directory.resolve("socket"))
 
-  private def serve(directory: Path, warm: => Warm): Unit = {
+  /**
+   * Answer at `directory` until told to stop; `false`, and `check` never evaluated, where a server
+   * already does.
+   *
+   * `check` is by name because evaluating it builds the chain, and what it evaluates to is asked
+   * whether the whole chain is wanted.
+   */
+  def serve(directory: Path, say: String => Unit)(check: => Boolean => Reply): Boolean = {
     Files.createDirectories(directory)
     Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"))
-    if (ask(directory, "ping") == 0) refuse("a server is already keeping this checkout's chain")
-    println("building the chain once; this takes as long as it takes the suite")
-    val chain = warm
-    Files.deleteIfExists(address(directory).getPath)
-    scala.util.Using.resource(ServerSocketChannel.open(StandardProtocolFamily.UNIX)) { server =>
-      server.bind(address(directory))
-      println("ready")
-      Iterator.continually(answer(server, chain)).takeWhile(identity).foreach(_ => ())
+    val free = ask(directory, "ping") == NoServer
+    if (free) {
+      say("building the chain once; this takes as long as it takes the suite")
+      val kept = check
+      // A server that was killed leaves its socket behind, and nothing can bind where one is.
+      Files.deleteIfExists(address(directory).getPath)
+      scala.util.Using.resource(ServerSocketChannel.open(StandardProtocolFamily.UNIX)) { server =>
+        server.bind(address(directory))
+        say("ready")
+        Iterator.continually(answer(server, kept)).takeWhile(identity).foreach(_ => ())
+      }
+      Files.deleteIfExists(address(directory).getPath)
     }
-    Files.deleteIfExists(address(directory).getPath)
+    free
   }
 
   /** Answer one question; `false` once told to stop. A caller that went away costs its own answer only. */
-  private def answer(server: ServerSocketChannel, chain: Warm): Boolean =
+  private def answer(server: ServerSocketChannel, check: Boolean => Reply): Boolean =
     scala.util.Using.resource(server.accept()) { caller =>
       try {
         val question = new String(Channels.newInputStream(caller).readAllBytes(), UTF_8)
-        val (exit, text) = question match {
-          case "check" | "all" =>
-            val verdict = chain.check(all = question == "all")
-            (verdict.exit, verdict.shown)
-          case "ping" => (0, "")
-          case "stop" => (0, "stopped")
-          case other  => (2, s"no such question: $other")
+        val reply = question match {
+          case "check" => check(false)
+          case "all"   => check(true)
+          case "ping"  => Reply(0, "")
+          case "stop"  => Reply(0, "stopped")
+          case other   => Reply(2, s"no such question: $other")
         }
-        Channels.newOutputStream(caller).write(s"$exit\n$text".getBytes(UTF_8))
+        Channels.newOutputStream(caller).write(s"${reply.exit}\n${reply.text}".getBytes(UTF_8))
         question != "stop"
       } catch { case _: java.io.IOException => true }
     }
 
-  private def ask(directory: Path, question: String): Int =
+  /** What the server at `directory` answers to `question`. */
+  def ask(directory: Path, question: String): Reply =
     try
       scala.util.Using.resource(SocketChannel.open(address(directory))) { server =>
         Channels.newOutputStream(server).write(question.getBytes(UTF_8))
         server.shutdownOutput()
         val (exit, text) = new String(Channels.newInputStream(server).readAllBytes(), UTF_8).span(_ != '\n')
-        if (text.length > 1) println(text.drop(1))
-        exit.toIntOption.getOrElse { System.err.println("the server went away before it answered"); 3 }
+        exit.toIntOption.fold(Reply(3, "the server went away before it answered"))(Reply(_, text.drop(1)))
       }
-    catch {
-      case _: java.io.IOException =>
-        if (question != "ping") System.err.println("no server is keeping this checkout's chain: tools/warm.sh serve")
-        3
-    }
+    catch { case _: java.io.IOException => NoServer }
 }

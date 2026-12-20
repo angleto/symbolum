@@ -46,20 +46,22 @@ class WarmSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
 
   override def afterAll(): Unit = Compiler.delete(root)
 
-  private lazy val warm = Warm.start(
-    root, built, classpath, Vector("-deprecation", "-feature", "-unchecked", "-Xfatal-warnings"))
+  private def start(classes: Path): Warm =
+    Warm.start(root, classes, classpath, Vector("-deprecation", "-feature", "-unchecked", "-Xfatal-warnings"))
+
+  private lazy val warm = start(built)
 
   private def development(name: String): Path =
     root.resolve(s"modules/theories/src/main/scala/garden/xeno/symbolum/theories/$name.scala")
 
   /** What a check says with `file` edited by `edit`, the file put back afterwards. */
-  private def after(file: Path)(edit: String => String): Verdict = {
+  private def after(file: Path, all: Boolean = false)(edit: String => String): Verdict = {
     // Read before the edit, so the chain is built from the file as it was.
     warm
     val text = Files.readString(file)
     edit(text) should not be text
     Files.writeString(file, edit(text))
-    try warm.check(all = false)
+    try warm.check(all)
     finally Files.writeString(file, text)
   }
 
@@ -67,6 +69,12 @@ class WarmSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
 
   "A kept chain" should "say that nothing was run when nothing was edited" in {
     warm.check(all = false) shouldBe a[Verdict.Refused]
+  }
+
+  it should "not start on classes that do not hold the chain, where every check would pass unrun" in {
+    val empty = Files.createDirectory(root.resolve("no-classes"))
+    the[IllegalArgumentException] thrownBy start(empty) should have message
+      "requirement failed: the classes the chain is to be built from do not hold garden.xeno.symbolum.theories.Chain"
   }
 
   it should "run an edited development alone, and keep everything before it" in {
@@ -80,8 +88,18 @@ class WarmSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
     }
   }
 
+  it should "run everything after the edited development too when the whole chain is asked for" in {
+    after(development("Terras"), all = true)("// edited\n" + _) match {
+      case Verdict.Builds(times, unrun) =>
+        ran(times) should contain allOf ("Complex > Terras", "Complex", "Decision")
+        unrun shouldBe empty
+      case other => fail(other.shown)
+    }
+  }
+
+  private val step = "goal <- prop(s\"Sum (\\\\n:num. ${sign(s\"NUM_MOD ($It n $J) 2 = 1\")})"
+
   it should "say where a step broken by the edit is, as the suite says it" in {
-    val step = "goal <- prop(s\"Sum (\\\\n:num. ${sign(s\"NUM_MOD ($It n $J) 2 = 1\")})"
     after(development("Terras"))(_.replace(step, step.replace("s\"Sum", "s\"x + y = y + x /\\\\ Sum"))) match {
       case Verdict.Fails(_, reason) =>
         reason should startWith("in theory Complex: in theory Terras: in lemma TERRAS_BALANCED: reading \"x + y = y + x")
@@ -95,6 +113,33 @@ class WarmSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAll {
         ran(times) should contain allOf ("Complex > Fundamental", "Complex > Terras", "Complex > GilbreathZones")
         ran(times) should not contain "Circle"
       case other => fail(other.shown)
+    }
+  }
+
+  it should "fail on an exception thrown while proving, with where it was thrown" in {
+    val thrown = step.replace("prop(", "prop((sys.error(\"thrown while proving\"): String) + ")
+    after(development("Terras"))(_.replace(step, thrown)) match {
+      case Verdict.Fails(_, reason) =>
+        reason should include("thrown while proving")
+        reason should include("Terras.scala:")
+      case other => fail(other.shown)
+    }
+  }
+
+  it should "fail, and send the reader to the suite, where a file not edited no longer fits the edited one" in {
+    // Only the edited file is compiled, so its callers still ask for the name it had.
+    after(development("ComplexKit"))(_.replaceAll("\\bfact\\(", "factNamed(")) match {
+      case Verdict.Fails(_, reason) =>
+        reason should include("NoSuchMethodError")
+        reason should include("run the suite")
+      case other => fail(other.shown)
+    }
+  }
+
+  it should "refuse an edit no development runs, rather than pass it" in {
+    after(development("Lemmas"))("// edited\n" + _) match {
+      case Verdict.Refused(why) => why should include("no development of the chain runs Lemmas")
+      case other                => fail(other.shown)
     }
   }
 
