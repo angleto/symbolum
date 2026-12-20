@@ -16,6 +16,10 @@
 #   3. RED, an edit to Terras runs from `Peano` on instead of Terras alone.
 #   4. RED, the same edit runs Complex's provers from `Fundamental` on.
 #
+# Cases 5 to 7 were added on 2026-12-20 with `ServerSpec`, the server having had no test until the
+# coverage of the change was asked for. They put back a server that a killed one's socket keeps from
+# starting, one that takes the socket of a server still answering, and one whose directory anybody enters.
+#
 # Run it with the machine's build wrapper as well; cases 3 and 4 build the chain:
 # SYMBOLUM_BUILD_WRAPPER=... PERTURB=... sh tools/verify/perturb-warm-chain.sh
 set -u
@@ -29,6 +33,7 @@ cd "$WT" || exit 2
 WARM=modules/warm/src/main/scala/garden/xeno/symbolum/warm
 REPLAY='warm/testOnly garden.xeno.symbolum.warm.ReplaySpec'
 KEPT='warm/testOnly garden.xeno.symbolum.warm.WarmSpec'
+SERVER='warm/testOnly garden.xeno.symbolum.warm.ServerSpec'
 
 ./tools/sbt -batch warm/test > "$OUT/0-control.log" 2>&1
 echo "0 control: exit $? (0 is the expected outcome)"
@@ -54,3 +59,20 @@ grep -E "Tests: |\*\*\* FAILED|was not equal|perturb:" "$OUT/3-through-the-chain
   -- ./tools/sbt -batch "$KEPT" > "$OUT/4-inside-counted.log" 2>&1
 echo "4 a step called changed for what is inside it: exit $? (1 is the expected outcome)"
 grep -E "Tests: |\*\*\* FAILED|was not equal|perturb:" "$OUT/4-inside-counted.log" | cut -c1-300
+
+"$P" "$WARM/Server.scala" '      Files.deleteIfExists(address(directory).getPath)
+      scala.util' '      scala.util' \
+  -- ./tools/sbt -batch "$SERVER" > "$OUT/5-socket-left.log" 2>&1
+echo "5 a killed server's socket left in place: exit $? (1 is the expected outcome)"
+grep -E "Tests: |\*\*\* FAILED|perturb:" "$OUT/5-socket-left.log" | cut -c1-300
+
+"$P" "$WARM/Server.scala" 'val free = ask(directory, "ping") == NoServer' 'val free = true' \
+  -- ./tools/sbt -batch "$SERVER" > "$OUT/6-second-server.log" 2>&1
+echo "6 a second server takes the socket: exit $? (1 is the expected outcome)"
+grep -E "Tests: |\*\*\* FAILED|perturb:" "$OUT/6-second-server.log" | cut -c1-300
+
+"$P" "$WARM/Server.scala" 'Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"))' \
+  'Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwxr-xr-x"))' \
+  -- ./tools/sbt -batch "$SERVER" > "$OUT/7-open-directory.log" 2>&1
+echo "7 the directory left as it was found: exit $? (1 is the expected outcome)"
+grep -E "Tests: |\*\*\* FAILED|perturb:" "$OUT/7-open-directory.log" | cut -c1-300
