@@ -174,7 +174,20 @@ object Logic {
    * capture it, and the variables come back in the order they were written so that a caller can
    * quantify them again afterwards.
    */
-  def stripForall(term: Term): Either[LogicError, (Vector[FVar], Term)] = {
+  def stripForall(term: Term): Either[LogicError, (Vector[FVar], Term)] =
+    stripForall(term, Set.empty)
+
+  /**
+   * The same, naming no opened variable like one of `avoid`.
+   *
+   * What is already free is what the term knows, and a caller about to use a variable of its own
+   * beside the opened ones knows more: it passes that variable in `avoid`. Without it a bound `j`
+   * over the naturals opens as `n`, and a caller's own `n` of that type is then the same variable,
+   * so an assignment to both keeps one value and an evaluation reads the wrong term without
+   * failing. Names are avoided whatever the type, because `Evaluate` keys an assignment by name.
+   * The form without `avoid` cannot report a clash, since only the caller knows what it will use.
+   */
+  def stripForall(term: Term, avoid: Set[FVar]): Either[LogicError, (Vector[FVar], Term)] = {
     def go(current: Term, variables: Vector[FVar]): Either[LogicError, (Vector[FVar], Term)] =
       universalPredicate(current) match {
         case None => Right((variables, current))
@@ -190,7 +203,7 @@ object Logic {
               // mentions cannot be quantified again and stays free in what comes back. A theorem
               // about `a1` where the goal said `y` is a theorem about a different statement, so
               // the two namings are held together rather than left to coincide.
-              val taken = (Term.freeVariables(current) ++ variables).map(_.name)
+              val taken = (Term.freeVariables(current) ++ variables ++ avoid).map(_.name)
               val variable = Term.variable(Show.binderName(domain, taken.contains), domain)
 
               for {

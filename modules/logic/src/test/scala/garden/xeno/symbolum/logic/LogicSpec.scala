@@ -330,6 +330,23 @@ class LogicSpec extends AnyFlatSpec with Matchers {
     force(rules.genAll(Kernel.refl(applied(x, y)), List(y, x)))
   }
 
+  "Opening the quantifiers" should "name no opened variable like one the caller passes, at any depth" in {
+    val statement = secondThenFirst.conclusion
+    val (plain, _) = force(Logic.stripForall(statement))
+
+    // The names it would choose are the ones to pass, the second at another type: a name is what
+    // is avoided, and avoiding the pair of name and type would let that one through. Seen failing
+    // on 2026-12-21 with `avoid` left out of the names taken: both names came back.
+    val own = Set(plain(0), Term.variable(plain(1).name, Type.Bool))
+    val (opened, body) = force(Logic.stripForall(statement, own))
+
+    opened.map(_.name).toSet.intersect(own.map(_.name)) shouldBe empty
+    opened.map(_.name).distinct.length shouldBe 2
+    opened.map(_.ty) shouldBe plain.map(_.ty)
+    Term.freeVariables(body) should contain allElementsOf opened
+    force(Logic.stripForall(statement, Set.empty)) shouldBe force(Logic.stripForall(statement))
+  }
+
   "Two leading quantifiers over one type" should "make a reversal invisible to positional specialisation" in {
     // The premise of the demonstration below, asserted rather than assumed: if the two binders had
     // different types the reversal would be a type error and there would be nothing to show. On

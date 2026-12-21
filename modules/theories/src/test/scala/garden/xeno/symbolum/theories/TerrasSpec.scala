@@ -202,7 +202,8 @@ class TerrasSpec extends AnyFlatSpec with Matchers {
    */
   "TERRAS_BALANCED" should "sum to zero over 2^(j + 1) residues and not over 2^j" in {
     val claim = logic.destImp(force(rules.specAll(fact("TERRAS_BALANCED"), List(step, iterate))).conclusion).map(_._2).getOrElse(fail("not an implication"))
-    val (Vector(j), equation) = force(Logic.stripForall(claim)): @unchecked
+    val n = Term.variable("n", Numbers)
+    val (Vector(j), equation) = force(Logic.stripForall(claim, Set(n))): @unchecked
     val (sum, _) = Term.destEq(equation).getOrElse(fail("not an equation"))
     val (summand, bound) = sum match {
       case App(App(Const(Series.SumName, _), f), b) => (f, b)
@@ -210,9 +211,6 @@ class TerrasSpec extends AnyFlatSpec with Matchers {
     }
     val (nv, conditional) = summand match {
       case _: Abs =>
-        // Not `n`: `stripForall` names the opened `j` the way the printer names a number, `n`, and
-        // two variables of one name and type are one variable to the evaluator's environment.
-        val n = Term.variable("residue", Numbers)
         (n, force(Conv.betaRoot(force(LogicError.lift(Term.app(summand, n))))).conclusion)
       case other => fail(s"not a summand: $other")
     }

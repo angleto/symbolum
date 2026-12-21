@@ -78,6 +78,25 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
     onNumbers("real_of_num (NUM_ADD (x:num) (y:num)) = 8", point) shouldBe Some(true)
   }
 
+  it should "be read at the opened variable and not at the caller's own of the same name" in {
+    // The caller's `n` is nowhere in the statement, so opening `j` cannot know of it and calls it
+    // `n` too. One name holds one value, and the statement about `j = 1` is answered at 5: false,
+    // where it is true. The second assertion is that defect, measured on 2026-12-21 and kept
+    // because it is what `avoid` is for.
+    val statement = chain.widest
+      .proposition("!j:num. j < 2")
+      .fold(error => fail(s"could not read the statement: ${error.message}"), identity)
+    val own = Term.variable("n", TyApp("num", Nil))
+
+    def answer(opening: Either[?, (Vector[FVar], Term)]): Option[Boolean] = {
+      val (opened, body) = opening.fold(error => fail(s"could not open: $error"), identity)
+      numbers.proposition(body, Map(opened.head.name -> Whole(BigInt(1)), own.name -> Whole(BigInt(5))))
+    }
+
+    answer(Logic.stripForall(statement, Set(own))) shouldBe Some(true)
+    answer(Logic.stripForall(statement)) shouldBe Some(false)
+  }
+
   it should "be reached through the model, since their definitions cannot be unfolded" in {
     // Every constant above is **defined** rather than declared, so in principle the unfolding would
     // serve and no model would be needed. It cannot: they are defined through the recursion theorem,
