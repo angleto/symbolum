@@ -46,18 +46,7 @@ class CollatzSpec extends AnyFlatSpec with Matchers {
   private lazy val chain: Chain = Chain.standard
 
   private lazy val system: Collatz =
-    Collatz
-      .construct(
-        chain.forward,
-        chain.folding,
-        chain.reaching,
-        chain.numbering,
-        chain.naturals,
-        chain.peano,
-        chain.successor,
-        chain.folding.theory,
-        chain.forward.notation)
-      .fold(error => fail(s"the system does not build: ${error.message}"), identity)
+    Collatz.over(chain).fold(error => fail(s"the system does not build: ${error.message}"), identity)
 
   private def fact(name: String): Kernel.Thm =
     system.fact(name).fold(error => fail(error.message), identity)
@@ -842,5 +831,27 @@ class CollatzSpec extends AnyFlatSpec with Matchers {
       case Right(held) =>
         fail(s"a word holding both letters was refused a step: ${system.show(held.conclusion)}")
     }
+  }
+
+  "What `import Collatz` hands a document" should "be the theorems this development proved, the same ones, and every one of them" in {
+    val exported = Importable.handed(chain, system.theory, system.definitions, system.facts)
+      .fold(error => fail(error.message), identity)
+    val handed = exported.facts.toMap
+    handed.size shouldBe exported.facts.size
+    handed.keySet shouldBe system.facts.keySet ++ system.definitions.keySet
+    // The same objects, not theorems proved again: a second copy is what this rules out.
+    (system.definitions ++ system.facts).foreach { case (name, theorem) =>
+      withClue(name) { handed(name) should be theSameInstanceAs theorem }
+    }
+    handed.keySet should contain("S2_FAMILY_BOUNDED")
+    val order = exported.definitions.map(_._1)
+    order.toSet shouldBe system.definitions.keySet
+    order.indexOf("S2_F") should be < order.indexOf("S2")
+    order.indexOf("S2_HEAD") should be < order.indexOf("S2_ANCHORED")
+  }
+
+  it should "be refused when a definition has no equation to hand over" in {
+    Importable.handed(chain, system.theory, system.definitions - "S2_PHI", system.facts) shouldBe
+      Left(MissingDefinition("S2_PHI"))
   }
 }

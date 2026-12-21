@@ -31,10 +31,19 @@ import garden.xeno.symbolum.theories.Domain
  * and is left out of what it sees. An imported document that does not check is a problem too, and
  * what that document did prove is still seen, so the importer's proofs are checked against the facts
  * they were written to use, and a proof citing one of its failed declarations is told it failed.
+ *
+ * == A development beside the chain ==
+ *
+ * A name no document answers may be a development beside the chain, `import Collatz`: see
+ * [[Developments]] and `docs/adr/0097`. It enters as the report of a document does, so everything
+ * below treats it as one, and a document of its name is read instead of it.
  */
-final class Workspace(elaborate: Elaborate, val source: String => Option[String]) {
+final class Workspace(elaborate: Elaborate, val source: String => Option[String], developments: Developments) {
   import Workspace.*
   import Elaborate.{Imported, Made, Problem, Report, Status}
+
+  /** A workspace whose documents may import every development registered. */
+  def this(elaborate: Elaborate, source: String => Option[String]) = this(elaborate, source, elaborate.developments)
 
   /**
    * Check the documents named, and every document they import, each after what it imports.
@@ -49,7 +58,9 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
     order.foldLeft(Checked(Vector.empty)) { (checked, name) =>
       read(name) match {
         case None => checked
-        case Some(parsed) =>
+        case Some(Read.Development) =>
+          developments.get(name).fold(checked)(report => checked.add(Done(name, Read.Development.parsed, report)))
+        case Some(Read.Text(parsed)) =>
           val (imported, problems) = environment(name, parsed, read, checked)
           val report = elaborate.check(parsed, imported)
           checked.add(Done(name, parsed, report.copy(imports = problems ++ report.imports)))
@@ -61,15 +72,16 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
    * Every document reached from `names` through imports, read, or nothing where no text answered,
    * and the order they were first reached in, which is what breaks ties when they are sorted.
    */
-  private def reach(names: Vector[String]): (Map[String, Option[Document.Parsed]], Vector[String]) = {
+  private def reach(names: Vector[String]): (Map[String, Option[Read]], Vector[String]) = {
     @annotation.tailrec
-    def go(pending: List[String], found: Map[String, Option[Document.Parsed]], seen: Vector[String]): (Map[String, Option[Document.Parsed]], Vector[String]) =
+    def go(pending: List[String], found: Map[String, Option[Read]], seen: Vector[String]): (Map[String, Option[Read]], Vector[String]) =
       pending match {
         case Nil => (found, seen)
         case name :: rest if found.contains(name) => go(rest, found, seen)
         case name :: rest =>
-          val parsed = source(name).map(Document.read)
-          val next = parsed.toList.flatMap(_.imports.map(_.name))
+          val parsed = source(name).map(text => Read.Text(Document.read(text)))
+            .orElse(Option.when(developments.contains(name))(Read.Development))
+          val next = parsed.toList.flatMap(_.parsed.imports.map(_.name))
           go(rest ++ next, found + (name -> parsed), seen :+ name)
       }
     go(names.toList, Map.empty, Vector.empty)
@@ -80,9 +92,9 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
    * after the documents outside it, and the cycle is reported by `environment`, which is where the
    * import that closes it is.
    */
-  private def sorted(read: Map[String, Option[Document.Parsed]], seen: Vector[String]): Vector[String] = {
+  private def sorted(read: Map[String, Option[Read]], seen: Vector[String]): Vector[String] = {
     val imports: Map[String, Vector[String]] =
-      read.map { case (name, parsed) => name -> parsed.toVector.flatMap(_.imports.map(_.name)).filter(read.contains) }
+      read.map { case (name, parsed) => name -> parsed.toVector.flatMap(_.parsed.imports.map(_.name)).filter(read.contains) }
     @annotation.tailrec
     def go(done: Vector[String], left: Vector[String]): Vector[String] =
       if (left.isEmpty) done
@@ -98,21 +110,25 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
   private def environment(
     name: String,
     parsed: Document.Parsed,
-    read: Map[String, Option[Document.Parsed]],
+    read: Map[String, Option[Read]],
     checked: Checked
   ): (Imported, Vector[Problem]) = {
     val problems = parsed.imports.flatMap { taken =>
       if (taken.name == name)
         Some(Problem(taken.line, s"$name imports itself", Some("remove the import"), None))
       else if (read.get(taken.name).forall(_.isEmpty))
-        Some(Problem(taken.line, s"no document named ${taken.name}", Some(s"the import looks for ${taken.name}.sym beside this document"), None))
+        Some(Problem(taken.line, s"no document named ${taken.name}", Some((s"the import looks for ${taken.name}.sym beside this document" +:
+          developments.broken.map(why => s"a development registered for import could not be loaded: $why")).mkString("; ")), None))
       else if (closure(taken.name, read).contains(name))
         Some(Problem(taken.line, s"${taken.name} imports $name, directly or through another import, so the two form a cycle",
           Some("a cycle has no order to check its documents in; move what both need into a third document they both import"), None))
       else
-        checked.find(taken.name).filterNot(_.report.ok).map(_ =>
-          Problem(taken.line, s"${taken.name} does not check, so only what it did prove is imported",
-            Some(s"check ${taken.name} on its own and repair it"), None))
+        checked.find(taken.name).filterNot(_.report.ok).map(done =>
+          if (read(taken.name).contains(Read.Development))
+            Problem(taken.line, done.report.imports.map(_.reason).mkString("; "), None, None)
+          else
+            Problem(taken.line, s"${taken.name} does not check, so only what it did prove is imported",
+              Some(s"check ${taken.name} on its own and repair it"), None))
     }
     // What is seen: every document reachable through imports that resolved and close no cycle,
     // in the order they were checked, each reached through the first import of `name` that leads to it.
@@ -184,13 +200,13 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
     )
 
   /** Every document `name` imports, directly or through another import, among those read. */
-  private def closure(name: String, read: Map[String, Option[Document.Parsed]]): Set[String] = {
+  private def closure(name: String, read: Map[String, Option[Read]]): Set[String] = {
     @annotation.tailrec
     def go(pending: List[String], found: Set[String]): Set[String] =
       pending match {
         case Nil => found
         case next :: rest =>
-          val more = read.get(next).flatten.toList.flatMap(_.imports.map(_.name)).filterNot(found.contains)
+          val more = read.get(next).flatten.toList.flatMap(_.parsed.imports.map(_.name)).filterNot(found.contains)
           go(rest ++ more, found ++ more)
       }
     go(List(name), Set.empty)
@@ -198,6 +214,12 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
 }
 
 object Workspace {
+
+  /** What answered a name: a document's text, read, or a development beside the chain, which imports nothing. */
+  private enum Read(val parsed: Document.Parsed) {
+    case Text(document: Document.Parsed) extends Read(document)
+    case Development extends Read(Document.Parsed(Vector.empty, Vector.empty))
+  }
 
   /** One document checked: its name, what was read, and the report. */
   final case class Done(name: String, parsed: Document.Parsed, report: Elaborate.Report)

@@ -964,6 +964,23 @@ object Collatz {
   /* ------------------------------------------------------------------ construction */
 
   /**
+   * The development over `chain`, at the stages it is built from. One construction site: the spec
+   * and the import below both build it here, so the two cannot read different systems.
+   */
+  def over(chain: Chain): Either[LogicError, Collatz] =
+    construct(
+      chain.forward,
+      chain.folding,
+      chain.reaching,
+      chain.numbering,
+      chain.naturals,
+      chain.peano,
+      chain.successor,
+      chain.folding.theory,
+      chain.forward.notation)
+
+
+  /**
    * The development, built over [[Forward]] so that a claim about `WORD_RFC S2` is typable.
    *
    * Every constant here is a definition and none of them is an axiom. There is no count in this

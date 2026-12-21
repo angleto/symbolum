@@ -54,6 +54,9 @@ final class Elaborate private (
   import Elaborate.*
   import Document.{Justification, Method, Step}
 
+  /** The developments beside the chain a document may import, each built at most once: `docs/adr/0097`. */
+  val developments: Developments = Developments.over(chain)
+
   /** Check a document read from text. */
   def check(text: String): Report = check(Document.read(text))
 
