@@ -20,6 +20,9 @@ import garden.xeno.symbolum.tactics.{Ask, Check, Elaborate}
  * What the worker does around a question: when it takes one, what it does with one that fails, and
  * what is left running when the caller stops waiting. The prover is the test's, so that a question
  * lasts exactly as long as the test holds it; what the real one answers is `AnswersSpec`.
+ *
+ * Seen red on 2026-12-22: the two tests on readiness with a worker made before its prover, and the one
+ * on refusals and faults with a prover's fault turned into a refusal.
  */
 class WorkerSpec extends AnyFlatSpec with Matchers {
 

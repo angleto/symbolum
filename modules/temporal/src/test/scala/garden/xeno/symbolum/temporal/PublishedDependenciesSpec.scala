@@ -11,6 +11,9 @@ import org.scalatest.matchers.should.Matchers
  *
  * Read from what sbt resolved for each project's runtime classpath, which `build.sbt` writes to a
  * resource of this module's tests, so a dependency that arrives through another one counts.
+ *
+ * Seen red on 2026-12-22 with an `io.temporal` artifact added to `sat`: it named `symbolum-sat` and
+ * the five published modules that reach it.
  */
 class PublishedDependenciesSpec extends AnyFlatSpec with Matchers {
 

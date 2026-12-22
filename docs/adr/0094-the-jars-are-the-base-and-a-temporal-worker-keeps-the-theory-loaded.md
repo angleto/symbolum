@@ -86,6 +86,10 @@ noticed within the heartbeat timeout rather than the whole limit, and an activit
 or timed out is noticed by the worker, which is how the remaining claims are not asked. They do not
 stop a search.
 
+`WorkerSpec` measures the first two consequences and the last against Temporal's test server, with a prover
+that holds its thread as a search does, and `AnswersSpec` runs a real search on an interrupted thread to
+its answer. How long a real search runs past its limit was not measured: it is as long as that search.
+
 **What would stop one is a cooperative check in the searches**, read at the top of each loop, which
 ends a search early and never changes what a finished one returns. It is a change below this module,
 in the procedures, and it is not made here. Until it exists a claim that never ends takes a slot until
