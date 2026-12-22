@@ -108,19 +108,55 @@ final class Algebraic private (val chain: Chain, val arithmetic: Arbitrary, val 
    * at four would report a multiple of that and call it the polynomial.
    */
   def of(roots: Vector[Root]): Outcome =
-    values(roots) match {
-      case Left(why) => Outcome.Unusable(why)
-      case Right(alpha) =>
-        search(alpha, 1, roots.map(_.degree).product) match {
-          case Left(outcome) => outcome
-          case Right((coefficients, confirmed)) =>
-            certifying(roots, coefficients) match {
-              case Outcome.Found(theorem, found, _, inferences) =>
-                Outcome.Found(theorem, found, Some(confirmed), inferences)
-              case other => other
-            }
+    proposed(roots) match {
+      case Left(outcome) => outcome
+      case Right((coefficients, confirmed)) =>
+        certifying(roots, coefficients) match {
+          case Outcome.Found(theorem, found, _, inferences) =>
+            Outcome.Found(theorem, found, Some(confirmed), inferences)
+          case other => other
         }
     }
+
+  /**
+   * The numeric half alone: the polynomial the search reports for the sum of these roots, and the
+   * digits it had left over, or what stopped it. Nothing has checked it.
+   */
+  def proposed(roots: Vector[Root]): Either[Outcome, (Vector[BigInt], Int)] =
+    values(roots).left.map(Outcome.Unusable(_)).flatMap(search(_, 1, roots.map(_.degree).product))
+
+  /**
+   * The exact screen: what the polynomial at the sum of the roots leaves when it is reduced by
+   * their defining equations, and the cofactors it leaves it with.
+   *
+   * Nought exactly where the polynomial lies in the ideal those equations generate, which is where
+   * the claim is true of every choice of the roots. Whole numbers throughout, so the answer is not
+   * a sample.
+   */
+  def reduced(roots: Vector[Root], coefficients: Vector[BigInt]): (Polynomial.P, Vector[Polynomial.P]) = {
+    val sum = roots.indices.foldLeft(Polynomial.zero)((acc, i) =>
+      Polynomial.add(acc, Polynomial.variable(i, roots.length))
+    )
+    val expanded = coefficients.zipWithIndex.foldLeft(Polynomial.zero) { case (acc, (c, k)) =>
+      Polynomial.add(acc, Polynomial.scale(Polynomial.power(sum, k, roots.length), c))
+    }
+    Polynomial.reduce(expanded, roots.map(_.degree), roots.map(_.radicand))
+  }
+
+  /** The claim that this polynomial annihilates every sum of such roots, stated and not proved. */
+  def claiming(roots: Vector[Root], coefficients: Vector[BigInt]): Either[LogicError, Term] = {
+    val names = Vector.tabulate(roots.length)(nameOf)
+    for {
+      equation <- signature.proposition(s"${appliedText(coefficients, spelled(names))} = 0")
+      defining <- definitions(names, roots.map(_.degree), roots.map(_.radicand))
+      implied <- defining.foldRight(Right(equation): Either[LogicError, Term])((term, acc) =>
+        acc.flatMap(logic.mkImp(term, _))
+      )
+      closed <- names.foldRight(Right(implied): Either[LogicError, Term])((name, acc) =>
+        acc.flatMap(logic.mkForall(Term.variable(name, real), _))
+      )
+    } yield closed
+  }
 
   /**
    * The kernel half alone, on a polynomial somebody else chose.
@@ -137,13 +173,7 @@ final class Algebraic private (val chain: Chain, val arithmetic: Arbitrary, val 
       val names = Vector.tabulate(roots.length)(nameOf)
       val degrees = roots.map(_.degree)
       val radicands = roots.map(_.radicand)
-      val sum = names.indices.foldLeft(Polynomial.zero)((acc, i) =>
-        Polynomial.add(acc, Polynomial.variable(i, names.length))
-      )
-      val expanded = coefficients.zipWithIndex.foldLeft(Polynomial.zero) { case (acc, (c, k)) =>
-        Polynomial.add(acc, Polynomial.scale(Polynomial.power(sum, k, names.length), c))
-      }
-      val (remainder, cofactors) = Polynomial.reduce(expanded, degrees, radicands)
+      val (remainder, cofactors) = reduced(roots, coefficients)
 
       if (remainder.nonEmpty)
         Outcome.NotInTheIdeal(Polynomial.show(remainder, names), coefficients)
