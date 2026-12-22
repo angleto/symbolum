@@ -1,7 +1,7 @@
 # 0092. A native image carries the theory, and names the toolchain it now trusts
 
 - **Status:** proposed
-- **Date:** 2026-12-14, revised the same day before acceptance, when the owner made the native image one of three packagings beside the libraries and a JVM service in Docker
+- **Date:** 2026-12-14, revised the same day before acceptance, when the owner made the native image one of three packagings beside the libraries and a JVM service in Docker; revised on 2026-12-21, still before acceptance, when the enumeration of decision 3 was built on a probe and measured, and the builder's interface it rests on turned out to be public where this record had said internal
 
 ## Context
 
@@ -87,13 +87,42 @@ process rather than reaching a caller. What it does not establish, each named so
 - **That the code compiled ahead of time runs the rules correctly** when a claim arrives. A
   miscompilation, or an analysis that judged a reachable check unreachable, is believed as a JIT
   compiler's would be on the JVM. Decision 4 samples it and cannot exclude it.
-- **That the enumeration missed nothing.** The builder's API for visiting the objects of a class as
-  the analysis reaches them, `registerObjectReachabilityHandler`, is in the builder's internal
-  `svm.jar` of the pinned toolchain and not in the public `Feature` interface, read from the jars on
-  2026-12-14 and not yet seen working. Pinning the toolchain is what makes an internal interface
-  usable here: a release that changes it breaks the build at the toolchain update rather than in
-  use. Until it has been seen enumerating theorems known to be present, the check is unbuilt, and
-  this record does not count it as held.
+- **That the enumeration missed nothing.** The builder reports every object of a class as its
+  analysis reaches it through `registerObjectReachabilityHandler`, which is public API: in the
+  pinned toolchain it is declared on `Feature.DuringSetupAccess`, the interface a feature is handed
+  while the builder is set up. Putting the enumerated theorems and the digest into the image heap
+  after the analysis has scanned them is not public: it takes `rescanObject` on the builder's
+  internal `FeatureImpl.DuringAnalysisAccessImpl`, and pinning the toolchain is what makes that
+  usable, since a release that changes it breaks the build at the toolchain update rather than in
+  use. That the analysis reports every theorem the heap will hold is believed of the builder and
+  sampled by the controls below; it is not proved.
+
+**Measured on 2026-12-21, on a probe outside the repository**, at `9635a816` with GraalVM CE
+25.6.5.1, building `Linarith.standard` and one theorem at build time, load average between 15 and
+48 on 8 cores. The probe's digest covered each theorem's hypotheses and conclusion, through a
+memoised 64-bit structural hash of each term fed into SHA-256. It did not cover the theory's
+signature, definitions and axioms or what each theorem rests on, so it is narrower than decision 3.
+
+| question | answer |
+|---|---|
+| theorems the analysis reported | 157 658, in two iterations of the analysis: every `Thm` holds its derivation, and the derivation holds its premises, so the heap carries the closure of every proof and not only the lemmas |
+| the theorem proved at build time among them | yes |
+| `Conv`'s reflexivity theorems among them | 279 of 279 |
+| a premise of an enumerated theorem not enumerated | none |
+| builder's digest against the one recomputed at start | equal |
+| cost of recomputing it at start | 199 to 240 ms of wall clock over four runs, against 0.31 to 0.37 s for the whole process proving one to three claims |
+| one byte of the image heap changed, `real_lt` to `real_lu` | the digests differed; the same binary without the check proved `x < y ==> x < y + 1` with the statement reading `real_lu` |
+
+The last row is the reason for this decision, observed rather than argued: a heap the snapshot
+got wrong hands the caller a theorem the kernel never built, and nothing else in the process
+notices.
+
+One finding the probe also produced, and it constrains the design: an `int` array the feature
+wrote after the analysis had first scanned it reached the binary holding its initial `0`, with no
+error from the builder, while a `String` array written and rescanned in the same step arrived
+correct. So a value written into the image heap late can be lost silently. The binary therefore
+refuses to start when the builder's digest is absent as well as when it differs, and the digest is
+carried by a path that has been seen to arrive, which a test asserts on every build.
 
 **4. The binary and the JVM are compared on the same claims, and a binary is published only from a
 run where they agreed.** A corpus of claims across the procedures, the arithmetic decision
