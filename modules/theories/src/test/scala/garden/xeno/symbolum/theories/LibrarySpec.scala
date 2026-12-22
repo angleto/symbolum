@@ -989,8 +989,13 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // nought, predicted before the run.
     // Merged after Gilbreath's table modulo 2: its 1246 and 1243 plus these seven, so 1246 + 7 and
     // 1243 + 7, summed at the merge and confirmed by the run of the merged tree, 2026-12-16.
-    library.entries.size shouldBe 1253
-    library.names.distinct.size shouldBe 1250
+    // 1261 and 1258 with the least periods, 2026-12-22, predicted before the run: eight facts under
+    // eight new names, `NUM_DIVIDES_PRIME_POW` from `Modular`, six from `Periods.Statements` and
+    // `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` from `RuleThirty.Statements`, and no definition. Each binds
+    // two or more leading quantifiers and six bind two of one type, all but `LEAST_PERIOD_EXISTS`
+    // and the bit's, so `AGENTS.md`'s figures move by eight, eight and six.
+    library.entries.size shouldBe 1261
+    library.names.distinct.size shouldBe 1258
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {
