@@ -116,8 +116,9 @@ caller's client wrote them.
 
 **9. It ships in the distribution, as `bin/symbolum-worker`, and no published module depends on
 Temporal.** The launcher is one more line of the allowlist `dist` ships by. The price is size: on
-2026-12-22 the SDK and what it brings were 38 of the 68 jars and 41 MB of a tarball of 92. The module is
-not published, and `PublishedDependenciesSpec` reads what sbt resolves for every project, transitive
+2026-12-22 the SDK and what it brings were 41 MB of a tarball of 92. Two of the libraries it brings,
+Jackson and Micrometer, had published advisories at the versions it asks for, and `build.sbt` raises them
+with the reason beside the versions. The module is not published, and `PublishedDependenciesSpec` reads what sbt resolves for every project, transitive
 dependencies included, and fails when a published one reaches `io.temporal`.
 
 ## What it does not cover

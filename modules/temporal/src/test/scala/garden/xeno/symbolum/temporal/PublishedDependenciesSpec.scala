@@ -36,8 +36,20 @@ class PublishedDependenciesSpec extends AnyFlatSpec with Matchers {
     // dependency. `core` has two of its own, and this module and the distribution do reach Temporal.
     val published = projects.filter(_.published)
     published.map(_.name) should contain allOf ("symbolum", "symbolum-kernel", "symbolum-tactics", "symbolum-published")
-    published.find(_.name == "symbolum-core").get.modules should contain("com.github.wendykierp:JTransforms")
-    published.find(_.name == "symbolum").get.modules should contain("com.github.wendykierp:JTransforms")
+    Vector("symbolum-core", "symbolum").foreach { name =>
+      published.find(_.name == name).get.modules.exists(_.startsWith("com.github.wendykierp:JTransforms:")) shouldBe true
+    }
     projects.filter(_.temporal).map(_.name).toSet shouldBe Set("symbolum-temporal", "symbolum-dist")
+  }
+
+  "The worker and the distribution" should "hold every Jackson artifact at one version, the same in both" in {
+    // The versions `build.sbt` raises over the SDK's, read where they resolve: an artifact the SDK
+    // starts to bring and `build.sbt` does not name would arrive at the SDK's version. Seen red on
+    // 2026-12-22 with the declaration of `jackson-dataformat-toml` taken out.
+    val versions = Vector("symbolum-temporal", "symbolum-dist").flatMap { name =>
+      projects.find(_.name == name).get.modules.filter(_.startsWith("com.fasterxml.jackson")).map(_.split(':').last)
+    }
+    versions.size should be > 2
+    versions.distinct.size shouldBe 1
   }
 }

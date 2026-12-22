@@ -1214,6 +1214,19 @@ lazy val lsp = (project in file("modules/lsp"))
 // stable activity API.
 lazy val temporalVersion = "1.42.0"
 
+// Raised over what the SDK 1.42.0 asks for, Jackson 2.15.4 and Micrometer 1.9.9, because both have
+// published advisories: asked of osv.dev on 2026-12-22, jackson-core 2.15.4 has three, one of them
+// CVE-2026-89425, jackson-databind 2.15.4 has twelve, and micrometer-core 1.9.9 has CVE-2026-40984.
+// These have none that day. Each is the last patch of the lowest line that is clear of them, to
+// stay as near as that allows to what the SDK is built against.
+//
+// Dependencies of the module and not `dependencyOverrides`, which would stop at this module and
+// leave the distribution with the SDK's versions. All six Jackson artifacts the SDK brings are
+// named, because they are released to be used at one version; `PublishedDependenciesSpec` fails if
+// another one arrives at a different one.
+lazy val jacksonVersion = "2.18.13"
+lazy val micrometerVersion = "1.15.12"
+
 lazy val temporal = (project in file("modules/temporal"))
   .dependsOn(published)
   .settings(commonSettings)
@@ -1225,6 +1238,13 @@ lazy val temporal = (project in file("modules/temporal"))
       "io.temporal" % "temporal-sdk" % temporalVersion,
       // Reads the names Temporal's own tools give their credentials in the environment.
       "io.temporal" % "temporal-envconfig" % temporalVersion,
+      "com.fasterxml.jackson.core" % "jackson-annotations" % jacksonVersion,
+      "com.fasterxml.jackson.core" % "jackson-core" % jacksonVersion,
+      "com.fasterxml.jackson.core" % "jackson-databind" % jacksonVersion,
+      "com.fasterxml.jackson.dataformat" % "jackson-dataformat-toml" % jacksonVersion,
+      "com.fasterxml.jackson.datatype" % "jackson-datatype-jdk8" % jacksonVersion,
+      "com.fasterxml.jackson.datatype" % "jackson-datatype-jsr310" % jacksonVersion,
+      "io.micrometer" % "micrometer-core" % micrometerVersion,
       // The SDK logs through slf4j's interface and says nothing without an implementation. This one
       // writes to standard error; the version is the interface's that the SDK 1.42.0 resolves.
       "org.slf4j" % "slf4j-simple" % "1.7.36" % Runtime,
@@ -1239,7 +1259,7 @@ lazy val temporal = (project in file("modules/temporal"))
       val resolved = Def.task {
         val modules = (Runtime / externalDependencyClasspath).value
           .flatMap(_.get(moduleIDStr)).map(text => Classpaths.moduleIdJsonKeyFormat.read(text))
-          .map(module => s"${module.organization}:${module.name}").distinct.sorted
+          .map(module => s"${module.organization}:${module.name}:${module.revision}").distinct.sorted
         (Seq(name.value, if ((publish / skip).value) "kept" else "published") ++ modules).mkString(" ")
       }.all(ScopeFilter(inAnyProject))
       Def.task {
