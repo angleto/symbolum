@@ -46,7 +46,7 @@ class TerrasSpec extends AnyFlatSpec with Matchers {
     body <- Term.destEq(root.conclusion).map(_._2).toRight(NotOfForm("an equation", root.conclusion))
   } yield body)
 
-  private val Published = Vector("TERRAS_EXISTS", "TERRAS_TRIANGULAR", "TERRAS_BITS", "TERRAS_BALANCED", "COLLATZ_ITERATE_FIRST")
+  private val Published = Vector("TERRAS_EXISTS", "TERRAS_TRIANGULAR", "TERRAS_BITS", "TERRAS_BALANCED", "TERRAS_PARITIES", "COLLATZ_ITERATE_FIRST")
 
   /**
    * Choice, eta and infinity, measured on 2026-12-15, with two exceptions that spend less, and
@@ -97,6 +97,7 @@ class TerrasSpec extends AnyFlatSpec with Matchers {
     antecedent("TERRAS_TRIANGULAR", step, parity) shouldBe nested(equations.take(2), exhibited)
     antecedent("TERRAS_BITS", step, iterate, parity) shouldBe nested(equations, exhibited)
     antecedent("TERRAS_BALANCED", step, iterate) shouldBe shortcut
+    antecedent("TERRAS_PARITIES", step, iterate) shouldBe shortcut
     antecedent("COLLATZ_ITERATE_FIRST", step, iterate) shouldBe shortcut
   }
 
@@ -224,5 +225,29 @@ class TerrasSpec extends AnyFlatSpec with Matchers {
     def signed(jj: Long, residues: Long): Long = (0L until residues).map(nn => if (holds(test, Map(j -> jj, nv -> nn), model)) -1L else 1L).sum
     (0L to 14L).foreach(jj => withClue(s"j = $jj: ")(signed(jj, value(bound, Map(j -> jj), model)) shouldBe 0L))
     (1L to 9L).foreach(jj => withClue(s"j = $jj over 2^j: ")(signed(jj, 1L << jj) should not be 0L))
+  }
+
+  /**
+   * `TERRAS_PARITIES`'s two sides read apart and compared at every `t <= 6` and `m, n < 80`. The
+   * controls are the same statement on Collatz's unshortened map, where an odd step is always
+   * followed by an even one and the parities say less than the residue, and the residue taken one bit
+   * wider than the parities compared.
+   */
+  "TERRAS_PARITIES" should "say that the first t parities and the residue modulo 2^t are the same information" in {
+    val claim = logic.destImp(force(rules.specAll(fact("TERRAS_PARITIES"), List(step, iterate))).conclusion).map(_._2).getOrElse(fail("not an implication"))
+    val (Vector(t, m, n), equivalence) = force(Logic.stripForall(claim)): @unchecked
+    val (agreement, everyParity) = Term.destEq(equivalence).getOrElse(fail("not an equation"))
+    val (Vector(j), parityAt) = force(Logic.stripForall(everyParity)): @unchecked
+    def all(map: Long => Long, wider: Long): Boolean = {
+      val model = Model(map, (_, _) => fail("no parity vector here"), orbit(map))
+      (0L to 6L).forall(tt => (0L until 80L).forall(mm => (0L until 80L).forall { nn =>
+        val at = Map(m -> mm, n -> nn)
+        // `j` past `t` asks for nothing, so 0 to 7 is every index the quantifier constrains.
+        holds(agreement, at + (t -> (tt + wider)), model) == (0L to 7L).forall(jj => holds(parityAt, at + (t -> tt) + (j -> jj), model))
+      }))
+    }
+    all(shortcutMap, 0) shouldBe true
+    withClue("3n + 1: ")(all(unshortened, 0) shouldBe false)
+    withClue("one bit wider: ")(all(shortcutMap, 1) shouldBe false)
   }
 }

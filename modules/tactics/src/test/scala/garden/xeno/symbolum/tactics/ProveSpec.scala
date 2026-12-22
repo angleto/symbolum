@@ -367,6 +367,20 @@ class ProveSpec extends AnyFlatSpec with Matchers {
     theorem.hypotheses shouldBe empty
   }
 
+  it should "be proved where the bound leaves two values, and refused where it leaves a third" in {
+    // Refused before 2026-12-22, when the procedure read no denied equation (`docs/adr/0099`).
+    val chain = garden.xeno.symbolum.theories.Chain.standard
+    val wider = force(Prove.construct(chain))
+    val goal = force(wider.reals.proposition("!x:num. NUM_MOD x 2 < 2 ==> NUM_MOD x 2 = 0 \\/ NUM_MOD x 2 = 1"))
+    val short = force(wider.reals.proposition("!x:num. x < 3 ==> x = 0 \\/ x = 1"))
+
+    wider.addressOf(goal) shouldBe Prove.Address.Naturals
+    val theorem = force(wider(goal)).theorem
+    theorem.conclusion shouldBe goal
+    theorem.hypotheses shouldBe empty
+    wider(short).isLeft shouldBe true
+  }
+
   it should "keep a valid skeleton on the free route it took before the address existed" in {
     // The arithmetic costs the three axioms the reals are built on, and `n < m ==> n < m` cost
     // nothing on the intuitionistic route that settled it while goals over `num` were the

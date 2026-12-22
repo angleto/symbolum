@@ -1341,8 +1341,10 @@ Terras' theorem; bit `j < t` of it is the parity of `T^j(n)` (`TERRAS_BITS`, thr
 `COLLATZ_ITERATE_FIRST`); `TERRAS_EXISTS` builds it for every map; and `TRIANGULAR_BALANCED` read
 through it says `T^j(n)` is odd for exactly half of `n < 2^(j + 1)` (`TERRAS_BALANCED`). **What is
 not here**: Collatz's own map, which halves and so is not triangular; the vector alone, which is
-not triangular and has no untruncated form over `num`; the equivalence of agreeing modulo `2^t` and
-sharing the first `t` parities as one statement; and Terras' density of stopping times.
+not triangular and has no untruncated form over `num`; and Terras' density of stopping times. That
+agreeing modulo `2^t` and sharing the first `t` parities are the same thing is one statement since
+2026-12-22, `TERRAS_PARITIES`, over the lemma that reads agreement modulo `2^t` bit by bit,
+`NUM_MOD_POW_BITS`.
 
 **The rules `l XOR h(c, r)` are one family since 2026-10-24, with Rule 30 and the Pascal map
 `n XOR 2n` as instances.** `docs/adr/0067` is the decision and `RuleFamily.scala` the derivation,
@@ -1354,7 +1356,9 @@ the three facts about which bits `g p q x` reads, ending in bit `j + 2` being bi
 then can there be one. `PASCAL_MAP_EXISTS`, `_TRIANGULAR` and `_BITS` are the instance `h c r = c`.
 Rule 30's map is the instance `h = OR`: its existence, its step, its bits and its being triangular
 are now read off the family, and what `RuleThirty` proves about the map is what is Rule 30's own.
-**What is not here**: the Pascal map's closed form through Lucas' theorem. The factor of Gilbreath's
+**What is not here**: the Pascal map's closed form. Lucas' theorem modulo 2, which it would go
+through, is proved since 2026-12-22 (`LUCAS_TWO`), and the step from it to the map's iterates is not.
+The factor of Gilbreath's
 table modulo 2 onto the Pascal map, which this paragraph used to list as missing, is proved since
 2026-12-15; the paragraph after the next one says what it is.
 
@@ -1392,7 +1396,9 @@ parity of `C(k, 0) d(0, i) + ... + C(k, k) d(0, i + k)` (`GILBREATH_PASCAL`), wh
 `GILBREATH_EVEN`; and with bits `0 .. w` of `x` holding the parities of row 0 from position `w` down
 to 0, bit `j` of the `k`-th iterate of the Pascal map `n XOR 2 n` holds the parity of position
 `w - j` of row `k` for every `k <= j` (`GILBREATH_PASCAL_MAP`), the triangle the window determines,
-which is the factor map onto `PASCAL_MAP_BITS`. **What is not here**: Lucas' theorem, and anything
+which is the factor map onto `PASCAL_MAP_BITS`. Which of those binomials are odd is `LUCAS_TWO`
+since 2026-12-22, `C(k, m)` being odd exactly when every bit of `m` is a bit of `k`; the sum with only
+those terms in it is not written as a statement. **What is not here**: anything
 about the primes beyond `GILBREATH_EVEN`, since their table is even from position 1 on and modulo 2
 the map sees only its first column.
 

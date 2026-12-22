@@ -510,7 +510,9 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // `GilbreathZones.Statements`, none on `GILBREATH_XOR_EXISTS`. Plus six.
     // 1138 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at
     // the merge and confirmed by the run of the merged tree.
-    propose.weakenings.size shouldBe 1138
+    // 1139 with the parities and bits of the naturals, 2026-12-22, predicted before the run: the
+    // shortcut map's equations on `TERRAS_PARITIES`, the other six facts being equations. Plus one.
+    propose.weakenings.size shouldBe 1139
     recoveries.map(_.proposal.source).distinct shouldBe Vector(Propose.Source.Substituted)
   }
 

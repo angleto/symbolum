@@ -251,8 +251,11 @@ term short at the base, which then claims every entry of row 0 even, as a refuse
 first version of the third shortened every sum, Pascal's rule against a row included, and stopped on
 `Linarith`'s search budget, which that procedure says is no evidence; it was replaced.
 
-**What is still not here.** Lucas' theorem, which would read `C(k, m)` modulo 2 off the bits of `k`
-and `m` and turn `GILBREATH_PASCAL` into a closed form. And nothing about the primes beyond
+**What is still not here.** Lucas' theorem modulo 2 was, until 2026-12-22: it is `LUCAS_TWO` now,
+`C(k, m)` is odd exactly when every bit of `m` is a bit of `k`, proved in `Parity.scala` by halving
+both arguments (`docs/adr/0099`). What it makes of `GILBREATH_PASCAL`, the sum of the entries
+`d(0, i + m)` over the `m` whose bits are bits of `k`, follows from the two and is not written as a
+statement; and Lucas' theorem modulo any other prime is not proved. And nothing about the primes beyond
 `GILBREATH_EVEN`: their table is even from position 1 on in every row after the first, so modulo 2
 the factor map sees only the first column, and the conjecture is not a statement about parity.
 

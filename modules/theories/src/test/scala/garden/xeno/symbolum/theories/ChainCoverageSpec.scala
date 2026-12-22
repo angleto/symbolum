@@ -216,6 +216,11 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     // `Complex.facts` under the names `Terras.Statements` gives. It declares nothing.
     "Terras" -> NotADevelopment,
 
+    // Not a development, for the same reason: parities and bits over `num`, whose facts are the map
+    // `Parity.prove` returns and are published in `Complex.facts` under the names
+    // `Parity.Statements` gives. It declares nothing.
+    "Parity" -> NotADevelopment,
+
     // Not a development, for the same reason: the family of rules `l XOR h(c, r)`, whose facts are
     // the map `RuleFamily.prove` returns and are published in `Complex.facts` under the names
     // `RuleFamily.Statements` gives. It declares nothing, and `RuleThirty` reads it.

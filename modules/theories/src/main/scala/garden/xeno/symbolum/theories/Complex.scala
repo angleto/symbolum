@@ -58,6 +58,14 @@ import garden.xeno.symbolum.logic.*
  * reading writes the `t`-th iterate of the shortcut Collatz map as a series over the residues modulo
  * `2^t` whose coefficients are the transforms of each class's slope and offset.
  *
+ * == Parity and bits ==
+ *
+ * Published here and derived in [[Parity]], as `docs/adr/0099` records: the parity of a sum and of
+ * an absolute difference; agreement modulo `2^t` as agreement of the bits below `t`; and Lucas'
+ * theorem modulo 2, which reads the parity of a binomial coefficient off the bits of its arguments.
+ * None of it is about the complex numbers: it is here because [[Terras]] and [[GilbreathPascal]]
+ * read it and the steps it is written in are the ones they share.
+ *
  * == Triangular maps ==
  *
  * Published here and derived in [[Triangular]], as `docs/adr/0066` records: a map on the naturals
@@ -306,7 +314,7 @@ object Complex {
       Injective -> "!a:real. !b:real. !c:real. !d:real. (COMPLEX a b = COMPLEX c d) = (a = c /\\ b = d)",
       Extensional -> "!z:complex. !w:complex. (z = w) = (Re z = Re w /\\ Im z = Im w)"
     ) ++ Components ++ Identities ++ Derived ++ Fundamental.Statements ++ FiniteFourier.Statements ++
-      CollatzFourier.Statements ++ Triangular.Statements ++ Terras.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements ++
+      CollatzFourier.Statements ++ Parity.Statements ++ Triangular.Statements ++ Terras.Statements ++ RuleFamily.Statements ++ RuleThirty.Statements ++ Gilbreath.Statements ++
       GilbreathPascal.Statements ++ GilbreathZones.Statements
 
   /** `complex`. */
@@ -401,14 +409,15 @@ object Complex {
       semiring <- Located.theory(Semiring)(Semiring.construct(peano))
       fourier <- Located.theory(FiniteFourier)(FiniteFourier.prove(kit, semiring, base ++ fundamental))
       collatz <- Located.theory(CollatzFourier)(CollatzFourier.prove(kit, semiring, recursion, base ++ fundamental ++ fourier))
+      parity <- Located.theory(Parity)(Parity.prove(kit, semiring, base))
       triangular <- Located.theory(Triangular)(Triangular.prove(kit, semiring, base))
-      terras <- Located.theory(Terras)(Terras.prove(kit, semiring, recursion, base ++ collatz ++ triangular))
+      terras <- Located.theory(Terras)(Terras.prove(kit, semiring, recursion, base ++ collatz ++ parity ++ triangular))
       family <- Located.theory(RuleFamily)(RuleFamily.prove(kit, semiring, recursion, base ++ triangular))
       ruleThirty <- Located.theory(RuleThirty)(RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family))
       gilbreath <- Located.theory(Gilbreath)(Gilbreath.prove(kit, semiring, recursion, base))
-      parity <- Located.theory(GilbreathPascal)(GilbreathPascal.prove(kit, semiring, base ++ family))
+      pascal <- Located.theory(GilbreathPascal)(GilbreathPascal.prove(kit, semiring, base ++ parity ++ family))
       zones <- Located.theory(GilbreathZones)(GilbreathZones.prove(kit, semiring, recursion, base))
-      facts = base ++ fundamental ++ fourier ++ collatz ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath ++ parity ++ zones
+      facts = base ++ fundamental ++ fourier ++ collatz ++ parity ++ triangular ++ terras ++ family ++ ruleThirty ++ gilbreath ++ pascal ++ zones
 
       _ <- Statements.foldLeft[Either[LogicError, Unit]](Right(())) { case (acc, (name, text)) =>
         for {

@@ -545,7 +545,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // none on `GILBREATH_XOR_EXISTS`. Plus six.
     // 1138 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at
     // the merge and confirmed by the run of the merged tree.
-    proposals.size shouldBe 1138
+    // 1139 with the parities and bits of the naturals, 2026-12-22, predicted before the run: the
+    // shortcut map's equations on `TERRAS_PARITIES`, the other six facts being equations. Plus one.
+    proposals.size shouldBe 1139
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
     proposals.count(_.change.isEmpty) shouldBe 0
