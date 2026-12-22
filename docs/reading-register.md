@@ -184,7 +184,7 @@ together they state a complete ordered field, which no derivation can.
 | `law LT_MUL` | !x:real. !y:real. 0 < x /\ 0 < y ==> 0 < x * y | **NOT READ** |  |  |
 | `law COMPLETENESS` | !f:real -> bool. (?x:real. f x) /\ (?x:real. !y:real. f y ==> y <= x) ==> (?x:real. (!y:real. f y ==> y <= x) /\ (!y:real. (!z:real. f z ==> z <= y) ==> x <= y)) | **NOT READ** |  |  |
 
-## The definitions (217)
+## The definitions (226)
 
 Every constant the chain defines, by name. Each is conservative and each decides what an
 axiom mentioning it means.
@@ -214,6 +214,15 @@ axiom mentioning it means.
 | `definition Divides` | Divides = \x:real. \y:real. ?z:real. y = x * z | **NOT READ** |  |  |
 | `definition F` | F = !p:bool. p | **NOT READ** |  |  |
 | `definition FST` | FST = \x:prod('a, 'b). select (\y:'a. ?z:'b. x = PAIR y z) | **NOT READ** |  |  |
+| `definition GF2_ADD` | GF2_ADD = \x:gf2poly. \y:gf2poly. GF2_POLY (\n:num. ~(GF2_COEFF x n = GF2_COEFF y n)) | **NOT READ** |  |  |
+| `definition GF2_EVAL` | GF2_EVAL = \x:gf2poly. \p:bool. GF2_SUM (\n:num. GF2_COEFF x n /\ (n = 0 \/ p)) (select (\n:num. !m:num. n <= m ==> ~(GF2_COEFF x m))) | **NOT READ** |  |  |
+| `definition GF2_MUL` | GF2_MUL = \x:gf2poly. \y:gf2poly. GF2_POLY (\n:num. GF2_SUM (\m:num. GF2_COEFF x m /\ GF2_COEFF y (NUM_SUB n m)) (SUC n)) | **NOT READ** |  |  |
+| `definition GF2_ONE` | GF2_ONE = GF2_POLY (\n:num. n = 0) | **NOT READ** |  |  |
+| `definition GF2_POW` | GF2_POW = \x:gf2poly. select (\f:num -> gf2poly. f 0 = GF2_ONE /\ (!n:num. f (SUC n) = GF2_MUL x (f n))) | **NOT READ** |  |  |
+| `definition GF2_SQUAREFREE` | GF2_SQUAREFREE = \x:gf2poly. !y:gf2poly. !z:gf2poly. x = GF2_MUL (GF2_MUL y y) z ==> (?u:gf2poly. GF2_MUL y u = GF2_ONE) | **NOT READ** |  |  |
+| `definition GF2_SUM` | GF2_SUM = \f:num -> bool. select (\g:num -> bool. g 0 = F /\ (!n:num. g (SUC n) = (~(g n = f n)))) | **NOT READ** |  |  |
+| `definition GF2_X` | GF2_X = GF2_POLY (\n:num. n = 1) | **NOT READ** |  |  |
+| `definition GF2_ZERO` | GF2_ZERO = GF2_POLY (\n:num. F) | **NOT READ** |  |  |
 | `definition INDEPENDENT` | INDEPENDENT = \n:num. \m:num. \f:num -> real. !k:num. !i:num. k < n ==> i < m ==> f (m * k + i) = Sum (\j:num. f (m * k + j)) m * Sum (\j:num. f (m * j + i)) n | **NOT READ** |  |  |
 | `definition INDUCTIVE` | INDUCTIVE = \f:('a -> bool) -> 'a -> bool. \x:'a. !g:'a -> bool. (!y:'a. f g y ==> g y) ==> g x | **NOT READ** |  |  |
 | `definition IND_0` | IND_0 = select (\x:ind. (!y:ind. !z:ind. IND_SUC y = IND_SUC z ==> y = z) /\ (!y:ind. ~(IND_SUC y = x))) | **NOT READ** |  |  |
@@ -447,7 +456,7 @@ precedence and is not an entry of the table.
 | `notation numerals via NUM_ONE` | a digit string is read in binary through `ZERO`, `NUM_ONE`, `NUM_BIT0` and `NUM_BIT1`: `12` is `NUM_BIT0 (NUM_BIT0 (NUM_BIT1 NUM_ONE))` | **NOT READ** |  |  |
 | `notation application` | `f x` binds tighter than every operator above, at precedence 1000 | **NOT READ** |  |  |
 
-## Declared and never defined (16)
+## Declared and never defined (18)
 
 Not rows, and listed so that a constant with no row is a constant somebody decided about.
 `select` is declared and says nothing by itself: its whole meaning is `SELECT` above, which is a
@@ -456,6 +465,8 @@ arrive from `Kernel.defineType` with two theorems relating them, and a theorem i
 than read. Equality is the kernel's, and is in the theory before any of this starts.
 
 - `= : 'A -> 'A -> bool`
+- `GF2_COEFF : gf2poly -> num -> bool`
+- `GF2_POLY : (num -> bool) -> gf2poly`
 - `dest_complex : complex -> prod(real, real)`
 - `dest_cut : real -> rat -> bool`
 - `dest_int : int -> prod(num, num) -> bool`

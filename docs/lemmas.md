@@ -56,6 +56,43 @@ they have least appetite for working out how it is produced.
 
 <!-- generated: lemmas, do not edit below this line -->
 
+## BinaryPolynomial
+
+  GF2_ADD_ASSOC            !x:gf2poly. !y:gf2poly. !z:gf2poly. GF2_ADD (GF2_ADD x y) z = GF2_ADD x (GF2_ADD y z)
+  GF2_ADD_SELF             !x:gf2poly. GF2_ADD x x = GF2_ZERO
+  GF2_ADD_SYM              !x:gf2poly. !y:gf2poly. GF2_ADD x y = GF2_ADD y x
+  GF2_ADD_ZERO             !x:gf2poly. GF2_ADD x GF2_ZERO = x
+  GF2_COEFF_ADD            !x:gf2poly. !y:gf2poly. !n:num. GF2_COEFF (GF2_ADD x y) n = (~(GF2_COEFF x n = GF2_COEFF y n))
+  GF2_COEFF_BOUND          !x:gf2poly. ?n:num. !m:num. n <= m ==> ~(GF2_COEFF x m)
+  GF2_COEFF_MUL            !x:gf2poly. !y:gf2poly. !n:num. GF2_COEFF (GF2_MUL x y) n = GF2_SUM (\m:num. GF2_COEFF x m /\ GF2_COEFF y (NUM_SUB n m)) (SUC n)
+  GF2_COEFF_ONE            !n:num. GF2_COEFF GF2_ONE n = (n = 0)
+  GF2_COEFF_POLY           !f:num -> bool. (?n:num. !m:num. n <= m ==> ~(f m)) ==> (!n:num. GF2_COEFF (GF2_POLY f) n = f n)
+  GF2_COEFF_POW_X          !n:num. !m:num. GF2_COEFF (GF2_POW GF2_X n) m = (m = n)
+  GF2_COEFF_X              !n:num. GF2_COEFF GF2_X n = (n = 1)
+  GF2_COEFF_ZERO           !n:num. ~(GF2_COEFF GF2_ZERO n)
+  GF2_EQ                   !x:gf2poly. !y:gf2poly. (!n:num. GF2_COEFF x n = GF2_COEFF y n) ==> x = y
+  GF2_EVAL_ADD             !x:gf2poly. !y:gf2poly. !p:bool. GF2_EVAL (GF2_ADD x y) p = (~(GF2_EVAL x p = GF2_EVAL y p))
+  GF2_EVAL_MUL             !x:gf2poly. !y:gf2poly. !p:bool. GF2_EVAL (GF2_MUL x y) p = (GF2_EVAL x p /\ GF2_EVAL y p)
+  GF2_EVAL_ONE             !p:bool. GF2_EVAL GF2_ONE p
+  GF2_EVAL_X               !p:bool. GF2_EVAL GF2_X p = p
+  GF2_EVAL_ZERO            !p:bool. ~(GF2_EVAL GF2_ZERO p)
+  GF2_MUL_ASSOC            !x:gf2poly. !y:gf2poly. !z:gf2poly. GF2_MUL (GF2_MUL x y) z = GF2_MUL x (GF2_MUL y z)
+  GF2_MUL_DISTRIBUTE       !x:gf2poly. !y:gf2poly. !z:gf2poly. GF2_MUL x (GF2_ADD y z) = GF2_ADD (GF2_MUL x y) (GF2_MUL x z)
+  GF2_MUL_EQ_ZERO          !x:gf2poly. !y:gf2poly. GF2_MUL x y = GF2_ZERO ==> x = GF2_ZERO \/ y = GF2_ZERO
+  GF2_MUL_ONE              !x:gf2poly. GF2_MUL x GF2_ONE = x
+  GF2_MUL_SYM              !x:gf2poly. !y:gf2poly. GF2_MUL x y = GF2_MUL y x
+  GF2_MUL_ZERO             !x:gf2poly. GF2_MUL x GF2_ZERO = GF2_ZERO
+  GF2_POW_ADD              !x:gf2poly. !n:num. !m:num. GF2_POW x (n + m) = GF2_MUL (GF2_POW x n) (GF2_POW x m)
+  GF2_POW_SUC              !x:gf2poly. !n:num. GF2_POW x (SUC n) = GF2_MUL x (GF2_POW x n)
+  GF2_POW_ZERO             !x:gf2poly. GF2_POW x 0 = GF2_ONE
+  GF2_SQUAREFREE_ONE       !x:gf2poly. GF2_SQUAREFREE x = (!y:gf2poly. !z:gf2poly. x = GF2_MUL (GF2_MUL y y) z ==> y = GF2_ONE)
+  GF2_SQUARE_ADD           !x:gf2poly. !y:gf2poly. GF2_MUL (GF2_ADD x y) (GF2_ADD x y) = GF2_ADD (GF2_MUL x x) (GF2_MUL y y)
+  GF2_SUM_SUC              !f:num -> bool. !n:num. GF2_SUM f (SUC n) = (~(GF2_SUM f n = f n))
+  GF2_SUM_ZERO             !f:num -> bool. GF2_SUM f 0 = F
+  GF2_UNIT                 !x:gf2poly. !y:gf2poly. GF2_MUL x y = GF2_ONE ==> x = GF2_ONE
+  GF2_X_POW_NOT_SQUAREFREE !n:num. ~(NUM_MOD n 2 = 1) ==> ~(GF2_SQUAREFREE (GF2_ADD (GF2_POW GF2_X n) GF2_ONE))
+  GF2_X_POW_SQUAREFREE     !n:num. NUM_MOD n 2 = 1 ==> GF2_SQUAREFREE (GF2_ADD (GF2_POW GF2_X n) GF2_ONE)
+
 ## Circle
 
   ACOS_SPEC                !x:real. 0 - 1 <= x /\ x <= 1 ==> 0 <= acos x /\ acos x <= pi /\ cos (acos x) = x
