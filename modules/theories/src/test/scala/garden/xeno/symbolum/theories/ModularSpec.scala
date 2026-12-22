@@ -668,6 +668,47 @@ class ModularSpec extends AnyFlatSpec with Matchers {
     theorem.hypotheses shouldBe empty
   }
 
+  /**
+   * `NUM_DIVIDES_PRIME_POW` read at every divisor by an evaluator that knows none of the proof:
+   * at a prime, every divisor of `p^e` is `p^i` for some `i <= e`, the edges `e = 0`, `d = 1` and
+   * `d = p^e` among them.
+   *
+   * The controls are at `12`, which is not prime and which its own first power divides: its
+   * divisors `2`, `3`, `4` and `6` meet the divisibility and are no power of `12`, so the statement
+   * without `NUM_PRIME p` is false there. Read against the powers of two instead, `1`, `2` and `4`
+   * are found and `3`, `6` and `12` are not. `4` is the smallest base that shows it: `2` divides
+   * `4^1`.
+   */
+  "A divisor of a prime power" should "be a power of that prime, which a divisor of twelve need not be" in {
+    val (vars, body) = force(Logic.stripForall(fact(Modular.DividesPrimePow).conclusion))
+    val Vector(p, e, d) = vars.toVector: @unchecked
+    val (premises, conclusion) = modular.logic.destImp(body).getOrElse(fail("not an implication"))
+    val (prime, divides) = modular.logic.destConj(premises).getOrElse(fail("not two premises"))
+    def read(base: Long, exponent: Long, divisor: Long) =
+      FiniteReading(modular.logic, 8, Map(p -> base, e -> exponent, d -> divisor))
+
+    val powers = for {
+      base <- Seq(2L, 3L, 5L, 7L)
+      exponent <- 0L to 4L
+      divisor <- 0L to math.pow(base.toDouble, exponent.toDouble).toLong + 1
+      r = read(base, exponent, divisor)
+      if r.holds(divides)
+    } yield {
+      withClue(s"$divisor divides $base^$exponent: ") { r.holds(prime) shouldBe true; r.holds(conclusion) shouldBe true }
+      (base, exponent)
+    }
+    /* a power p^e of a prime has e + 1 divisors, counted here and not by the statement */
+    powers.groupBy(identity).foreach { case ((_, exponent), found) => found.size shouldBe exponent + 1 }
+
+    val ofTwelve = (1L to 12L).filter(12 % _ == 0)
+    ofTwelve.foreach(n => read(12, 1, n).holds(divides) shouldBe true)
+    read(12, 1, 6).holds(prime) shouldBe false
+    ofTwelve.filterNot(read(12, 1, _).holds(conclusion)) shouldBe Seq(2L, 3L, 4L, 6L)
+    ofTwelve.filter(read(2, 4, _).holds(conclusion)) shouldBe Seq(1L, 2L, 4L)
+    read(4, 1, 2).holds(divides) shouldBe true
+    read(4, 1, 2).holds(conclusion) shouldBe false
+  }
+
   /* ------------------------------------------------------------------- the price */
 
   "The cost of the transfer" should "be paid once and shared, which is why it is worth paying" in {
