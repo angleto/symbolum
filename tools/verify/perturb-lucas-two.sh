@@ -15,7 +15,7 @@
 # is false, and that no single bit is enough, is `ParitySpec`'s, which evaluates the neighbours.
 #
 # Run against `tools/warm.sh check` where a server is up, which is what was done and takes a minute a
-# case: CHECK='tools/warm.sh check' PERTURB=... sh tools/verify/perturb-lucas-two.sh
+# case: CHECK='tools/warm.sh check' sh tools/verify/perturb-lucas-two.sh
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

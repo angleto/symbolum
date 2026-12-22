@@ -16,7 +16,7 @@
 # measured elsewhere: `ParitySpec` and `TerrasSpec` evaluate them one bit off and find where.
 #
 # Run against `tools/warm.sh check` where a server is up, which is what was done and takes a minute a
-# case: CHECK='tools/warm.sh check --all' PERTURB=... sh tools/verify/perturb-the-bits-below-a-power.sh
+# case: CHECK='tools/warm.sh check --all' sh tools/verify/perturb-the-bits-below-a-power.sh
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
