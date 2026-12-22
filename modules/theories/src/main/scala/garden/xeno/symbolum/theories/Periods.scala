@@ -65,7 +65,7 @@ private[theories] object Periods {
     "PERIOD_GCD" ->
       s"!f:num->'a. !p:num. !q:num. (~(p = 0) \\/ ~(q = 0)) /\\ ${period(F, "p")} /\\ ${period(F, "q")} ==> ${period(F, "NUM_GCD p q")}",
     "LEAST_PERIOD_EXISTS" -> s"!f:num->'a. !p:num. 0 < p /\\ ${period(F, "p")} ==> ?q:num. ${least("q")}",
-    "LEAST_PERIOD_DIVIDES" -> s"!f:num->'a. !p:num. !q:num. (0 < p /\\ ${period(F, "p")} /\\ ${period(F, "p")}) /\\ ${period(F, "q")} ==> NUM_DIVIDES p q",
+    "LEAST_PERIOD_DIVIDES" -> s"!f:num->'a. !p:num. !q:num. ${least("p")} /\\ ${period(F, "q")} ==> NUM_DIVIDES p q",
     "LEAST_PERIOD_PRIME_POW" ->
       s"!f:num->'a. !p:num. !e:num. NUM_PRIME p /\\ ${period(F, "NUM_POW p e")} ==> ${leastIsPower(F, "p", "e")}"
   )
