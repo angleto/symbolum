@@ -36,13 +36,12 @@
 # The whole suite at that tree, before 6 and the two repairs: 2 failed of about 3500, those two.
 #
 # Run it with the machine's build wrapper as well, since it runs sbt six times and case 5 builds the
-# chain: SYMBOLUM_BUILD_WRAPPER=... PERTURB=... sh tools/verify/perturb-located-failure.sh
+# chain: SYMBOLUM_BUILD_WRAPPER=... sh tools/verify/perturb-located-failure.sh
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
 OUT=${OUT:-$WT/scratch/verify/located}; mkdir -p "$OUT"
-P=${PERTURB:?set PERTURB to a perturbation tool that captures bytes, substitutes,
-restores and verifies the restore; see tools/verify/README.md}
+P=$ROOT/tools/verify/perturb.sh
 cd "$WT" || exit 2
 
 THEORIES=modules/theories/src/main/scala/garden/xeno/symbolum/theories

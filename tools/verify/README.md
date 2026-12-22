@@ -51,13 +51,30 @@ loses exactly the harnesses that have been stable longest.
 
 ## Running one
 
-    PERTURB=/path/to/perturbation-tool sh tools/verify/perturb-derive.sh
+    sh tools/verify/perturb-derive.sh
 
-`PERTURB` is a tool that captures the bytes of a file, substitutes one literal string for another,
-runs a command, restores the bytes and verifies the restore. **Its path is not written down in this
-repository**, which is the same arrangement `tools/sbt` uses for the build wrapper and for the same
-reason: the instrument belongs to the machine the work happens on, not to the checkout. A harness
-run without it refuses by name rather than starting.
+Every harness calls `perturb.sh`, beside it, as `P=$ROOT/tools/verify/perturb.sh`:
+
+    "$P" <file> <find> <replace> -- <command...>
+
+It captures the bytes of the file, substitutes one literal string for another, runs the command,
+restores the bytes and verifies the restore. It refuses a string that occurs no times or more than
+once. A harness that is killed, by HUP, INT, TERM or without warning, does not leave the tree
+perturbed: the tool stops the build and what the build started, and then puts the bytes back.
+
+Its last line is the verdict of the run, and **only `green` and `red` are evidence**. A refusal, a
+budget stop, an interruption and a build that a signal ended each say `not evidence` or `nothing
+ran`, with an exit status of their own. The header of `perturb.sh` has the statuses, and what the
+tool does not cover.
+
+`PERTURB_BUDGET` bounds each perturbed run in seconds, a wait in the build queue included, and is
+six hours unless set. It does not bound the control, which a harness runs without the tool.
+
+**The tool lives here since 2026-12-22, and until then its path was asked for in a variable.** The
+arrangement was the one `tools/sbt` has for the build wrapper, and the comparison did not hold: a
+checkout without a wrapper still builds, and a checkout without this could run no harness at all.
+So every session wrote or copied one of its own. Two of those went wrong: one copy was
+overwritten by another session's, and one ignored TERM and left a source perturbed.
 
 `WT` defaults to the checkout the script sits in and is overridden to point a harness at another
 one. Give it a tree of its own: a perturbation edits a tracked file, and a peer reading that file
@@ -71,7 +88,9 @@ Not CI, and not the suite. A harness asserts that a guard fires at a defect that
 tree, so it can only pass by first making the tree wrong; a gate that did that on every push would
 be editing the sources of a shared machine. They are run by hand, when a card is verified, by
 somebody who is not the author. `.github/workflows/ci.yml` names the shell tools it runs one at a
-time and says why it names them rather than the directory; these are not among them.
+time and says why it names them rather than the directory; these are not among them. What CI
+does run is `tools/perturb-test.sh`, which holds the tool to what this page says of it and fails on
+a harness that calls anything else.
 
 ## The control comes first, and it is not a formality
 

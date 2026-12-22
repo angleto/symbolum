@@ -41,8 +41,7 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
 OUT=${OUT:-$WT/scratch/verify/out}; mkdir -p "$OUT"
 LOG="$OUT/refutation-scale.log"
-P=${PERTURB:?set PERTURB to a perturbation tool that captures bytes, substitutes,
-restores and verifies the restore; see tools/verify/README.md}
+P=$ROOT/tools/verify/perturb.sh
 
 cd "$WT" || exit 2
 

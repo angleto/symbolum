@@ -21,13 +21,12 @@
 # starting, one that takes the socket of a server still answering, and one whose directory anybody enters.
 #
 # Run it with the machine's build wrapper as well; cases 3 and 4 build the chain:
-# SYMBOLUM_BUILD_WRAPPER=... PERTURB=... sh tools/verify/perturb-warm-chain.sh
+# SYMBOLUM_BUILD_WRAPPER=... sh tools/verify/perturb-warm-chain.sh
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
 OUT=${OUT:-$WT/scratch/verify/warm}; mkdir -p "$OUT"
-P=${PERTURB:?set PERTURB to a perturbation tool that captures bytes, substitutes,
-restores and verifies the restore; see tools/verify/README.md}
+P=$ROOT/tools/verify/perturb.sh
 cd "$WT" || exit 2
 
 WARM=modules/warm/src/main/scala/garden/xeno/symbolum/warm
