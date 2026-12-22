@@ -31,7 +31,7 @@ final class Developments private (chain: Chain, found: Importable.Found) {
   /** A development that does not build is one refused entry, so the others are still importable. */
   private def report(development: Importable): Report = {
     val exported =
-      try development.exported(chain).left.map(_.message)
+      try development.exported(chain).left.map(_.render(chain.widest.show))
       catch { case NonFatal(error) => Left(error.toString) }
     exported match {
       case Right(handed) =>

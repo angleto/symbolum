@@ -23,7 +23,7 @@ object Importables {
     val chain = elaborate.chain.widest
     val base = Elaborate.Scope(chain.theory, chain.notation, chain.logic, Map.empty)
     val sections = found.byName.toVector.sortBy(_._1).map { case (name, development) =>
-      development.exported(elaborate.chain).left.map(error => s"$name does not build: ${error.message}").flatMap { exported =>
+      development.exported(elaborate.chain).left.map(error => s"$name does not build: ${error.render(chain.show)}").flatMap { exported =>
         val made = exported.definitions.foldLeft(Right(base): Either[String, Elaborate.Scope]) { case (scope, (constant, body)) =>
           scope.flatMap(inner => elaborate.make(inner, Elaborate.Made.Constant(constant, body)).left
             .map(error => s"$name: $constant cannot be made again over the chain: ${error.render(inner.show)}"))

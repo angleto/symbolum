@@ -448,6 +448,13 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     "Field" -> NotADevelopment,
     "Foundation" -> NotADevelopment,
     "Generated" -> NotADevelopment,
+    // 2026-12-21, `docs/adr/0097`. The seam a proof document imports a development through, and
+    // the three adapters that register `Collatz`, `Fractran` and `EuclidAlgorithm` on it. Neither
+    // file declares a type, a constant or an axiom: each adapter calls the development's own
+    // construction, so what is declared is declared there and classified under that name. The
+    // second file is named after the standing of what it adapts, not after its own.
+    "Importable" -> NotADevelopment,
+    "BesideTheChain" -> NotADevelopment,
     "Groebner" -> NotADevelopment,
     "Guide" -> NotADevelopment,
     "Ideal" -> NotADevelopment,
