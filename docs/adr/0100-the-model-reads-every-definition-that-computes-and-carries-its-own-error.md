@@ -66,7 +66,23 @@ premises cannot hold together at `num` says nothing about another type.
 
 Measured on 2026-12-22 over the library's 1253 lemmas, each put to `Refutation.counterexample`: the
 model **answers 525 against 299** and refutes none. `RefutationSpec` holds both, the second against
-a floor of 517. `tools/verify/perturb-model-interpretation.sh` plants wrong values and names the
+a floor of 517. Over the library's operator mutations, at `a379a4b9`, with the model as 0088 left it and as it is:
+
+| Population | Mutations | Never asked before | Never asked now |
+|---|---|---|---|
+| every mutation | 17011 | 13195 | 11773 |
+| no quantifier or function below the leading ones | 4410 | 1568 | 386 |
+| of those, integers, complex numbers and matrices | 271 | 271 | 9 |
+
+0088 counted 1303 of 4145 over a library twenty lemmas smaller, with a probe that was not kept. The
+second row is the population of `Mutations` nearest to it, and the 1303 compares with its 1568 and
+not with either figure of the first. Of the 73 mutations that state another lemma, 24 were never
+asked and 6 are now, and none is called false. Of the audit's 1380 proposals, 366 are refuted at a
+point against 263, none that had a point lost it, and the 103 new ones were read with theirs: each is
+false there. The 386 left are mostly about rationals, words, `NUM_CHOOSE`, `Divides` and the
+arithmetised proofs, which have no value here.
+
+`tools/verify/perturb-model-interpretation.sh` plants wrong values and names the
 guard that has to go red under each.
 
 The strongest objection is that the guard sees an interpretation only through the lemmas that

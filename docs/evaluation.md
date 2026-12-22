@@ -1256,6 +1256,7 @@ looking, so this says which is which. The distinction matters because the ones i
 | The rendered `Cost` report in `proving.md` | Asserted line for line, inference count included |
 | Every named lemma, in `lemmas.md` | Asserted: a lemma the library holds and the document does not fails the suite |
 | The examples in `proving.md` and the README | Executed |
+| The candidates of each source and what survives of the Collatz one | Spelled from `Volume` and `Census` by `VolumeSpec`. The other rates and shares of that table are a photograph with its revision and load beside it |
 | **Timings** | Hand-measured, on the date each section names, on one machine, single runs. Read as orders of magnitude. The same ladder differed by a factor of two on one afternoon |
 | **Inference counts quoted in prose** | Spelled from the code where a test names the sentence — the rows above say which — and hand-measured on the date given everywhere else |
 | **Proof sizes and memory figures** | Hand-measured |
@@ -1572,6 +1573,54 @@ discovery in the sense the word carries in a paper — the minimal polynomial of
 is classical mathematics and the method is forty years old — and the claim being made is the narrow
 one: the loop, end to end, now proposes something nobody supplied and gets it certified, which is
 what the section asked for evidence of and did not have.
+
+## What each source of candidates yields, measured
+
+A source is worth running at volume if what it makes survives the screen, is not settled by
+normalising, and is sometimes proved. `Volume` measures that for each one, in two passes. The first
+makes everything the source has and screens it: a mutation by the counterexample model, a sum of
+radicals by an exact ideal membership, a finite sum and a count of residue classes by agreement with
+exact values past the points of the fit. The second puts a sample of the survivors to the novelty
+scale and to the prover. The sample is forty, or all where there are fewer, evenly spaced over the
+survivors in the order they were made, so that it takes from each development in proportion and a
+second run takes the same ones. Forty is what the pass affords, at about a second a claim, and it
+bounds a share only to within about fifteen points either way.
+
+Measured on 2026-12-22 at `a379a4b9`, four threads on eight processors, load average between 8.5
+and 10.8. The rates are photographs of that evening. The command of each row is
+`sbt "tactics/runMain garden.xeno.symbolum.tactics.Volume SOURCE 40"`, with the word in the first
+column for `SOURCE`; the four were run in one process, one after another.
+
+| `SOURCE` | Candidates | Made and screened per second | Survive the screen | Not `Immediate` | Already in the library | Proved |
+|---|---|---|---|---|---|---|
+| `mutations` | 17011 | 694 | 1098 (6.5%) | 39 of 40 | 2 of 40 | 12 of 40 |
+| `algebraic` | 134 | 2.0 | 101 (75.4%) | 40 of 40 | 0 of 40 | 40 of 40 |
+| `family` | 300 of 2116 | 16.4 | 120 (40.0%) | 40 of 40 | 1 of 40 | 37 of 40 |
+| `collatz` | 45 | 17.1 | 26 (57.8%) | 10 of 10 | 2 of 10 | 10 of 10 |
+
+**The columns are not one scale.** Of the mutations 11773, or 69%, were never asked, so the 6.5% is
+of all that were made and not of what the screen read. A sum of radicals and a finite sum are proved
+by the certifier of their own source, `Algebraic.certifying` and the induction `Family` uses, and a
+mutation by the tactic surface. The scale read every one of the forty sums of radicals `Open`: it is
+the source and not the surface that proves them. And two candidates may come to one claim, so the
+26 counts of the last row are ten claims.
+
+**The Collatz source yields nothing about the Collatz map.** The same questions were asked along
+`5 n + 1`, `3 n + 5` and `7 n + 3`. Of the 26 counts that fit a closed form, 25 are the same number
+along all three, because each class modulo `2^k` meets its own word of parities whatever the odd
+multiplier and shift are, so what was counted is words. The one that differs, the classes whose value
+after `k` steps is a multiple of three, is nought along the Collatz map and its claim is that a sum
+of noughts is nought. The other twelve questions that tell the maps apart have counts no polynomial
+fits. The number of classes whose valuations are all one or two, a Fibonacci number, is
+the same along the controls as well. What is proved in that row is ten statements about sums of
+polynomials, which `family` makes too.
+
+No source falls to the rule that one with no survivor beyond `Immediate` leaves the list: every row
+has some. The Collatz one leaves it on the control instead, with 0 of 26. It stays in the code as the
+control and is not a source to run at volume.
+
+**A local model proposing statements has not been measured.** It waits for hardware, and no row here
+stands for it.
 
 ## The order to build in
 
