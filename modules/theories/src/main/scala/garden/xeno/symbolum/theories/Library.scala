@@ -392,7 +392,10 @@ object Library {
         // Finite distributions and Blackwell's easy direction, 2026-10-22, in the change that added
         // them: a link of its own because `Maximum`, `Argmax`, `DISTRIBUTION`, `CHANNEL` and `VALUE`
         // are constants.
-        collect("Decision", chain.decision.facts)
+        collect("Decision", chain.decision.facts) ++
+        // Polynomials over GF(2), 2026-12-22, in the change that added them: a link because the type
+        // and its operations are declared.
+        collect("BinaryPolynomial", chain.binaryPolynomial.facts)
     )
 
   /** A library over developments a caller names itself. */

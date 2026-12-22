@@ -455,7 +455,15 @@ final class Chain private (
    * over its own theory, which is why it sits above them rather than beside the reals. Six constants
    * and no axiom.
    */
-  val decision: Decision
+  val decision: Decision,
+  /**
+   * Polynomials over GF(2), with their ring laws, evaluation, and `x^n - 1` squarefree for odd `n`,
+   * `docs/adr/0102`.
+   *
+   * Over [[decision]] because it carves a type and a type extends the chain's end; what it reads is
+   * the arithmetic of `num` and its parities. One type, eleven constants, no axiom.
+   */
+  val binaryPolynomial: BinaryPolynomial
 ) {
 
   /**
@@ -483,7 +491,7 @@ final class Chain private (
    * generate a document of lemmas nobody can parse back, and the same goes for `MAT_DET_MUL` and
    * for `WORD_ROTATE`.
    */
-  val widest: Signature = decision
+  val widest: Signature = binaryPolynomial
 
   /**
    * The logic, read against the widest signature of the chain, which is what a caller wants.
@@ -788,6 +796,11 @@ object Chain {
         name => complex.facts.get(name).toRight(MissingDefinition(name))
           .orElse(below.named(name).headOption.map(_.theorem).toRight(MissingDefinition(name))),
         reals, within, complex.theory, complex.notation))
+
+      // Over the chain's end again: a type and its operations, derived in the same steps, which read
+      // nothing of the distributions below but the theory they extend.
+      binaryPolynomial <- Located.theory(BinaryPolynomial)(BinaryPolynomial.construct(
+        classical, naturals, peano, decision.kit, decision.theory, decision.notation))
     } yield new Chain(
       classical,
       naturals,
@@ -835,7 +848,8 @@ object Chain {
       integral,
       circle,
       complex,
-      decision
+      decision,
+      binaryPolynomial
     )
   }
 }

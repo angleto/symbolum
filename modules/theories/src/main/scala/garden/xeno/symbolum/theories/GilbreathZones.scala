@@ -33,11 +33,12 @@ import garden.xeno.symbolum.logic.*
  *
  * == How the odd case is proved ==
  *
- * Without polynomials over GF(2), which the library does not have. Periodicity passes from a row to
- * the next. If a row below the first were constant, the row above it would be either constant, when
- * the constant is false, or alternating, when it is true; and an alternating row cannot have an odd
- * period, since `f (2 q + 1) = ~f (2 q) = ~f 0` while the period says `f (2 q + 1) = f 0`. So a
- * constant row anywhere makes the first row constant, by induction on the depth.
+ * Without polynomials over GF(2), which are `BinaryPolynomial`'s and sit above this. Periodicity
+ * passes from a row to the next. If a row below the first were constant, the row above it would be
+ * either constant, when the constant is false, or alternating, when it is true; and an alternating
+ * row cannot have an odd period, since `f (2 q + 1) = ~f (2 q) = ~f 0` while the period says
+ * `f (2 q + 1) = f 0`. So a constant row anywhere makes the first row constant, by induction on the
+ * depth.
  *
  * == What they do not say ==
  *

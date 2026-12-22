@@ -93,6 +93,8 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
       // Finite distributions and Blackwell's easy direction, 2026-10-22, in the change that added
       // the link, and added before the run rather than after it caught the sum.
       chain.decision.facts.size +
+      // Polynomials over GF(2), 2026-12-22, in the change that added the link.
+      chain.binaryPolynomial.facts.size +
       // What the construction of the reals proves and a complete ordered field does not,
       // 2026-12-15, `docs/adr/0095`: filed apart from the sixteen and added here in the change that
       // added the filing.
@@ -1001,8 +1003,13 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // and the bit's, so `AGENTS.md`'s figures move by eight, eight and six.
     // 1268 and 1265 merged on integrate-wave-one, 2026-12-22: 7 + 8 entries and names, predicted at
     // the merge.
-    library.entries.size shouldBe 1268
-    library.names.distinct.size shouldBe 1265
+    // 1302 and 1299 with the polynomials over GF(2), 2026-12-22, predicted before the run: the
+    // thirty-four of `BinaryPolynomial.Statements` under thirty-four new names, two of them the
+    // recursion of a sum and two that of a power. Seventeen bind two or more leading quantifiers and
+    // fifteen of those two of one type, so `AGENTS.md`'s figures move by thirty-four, seventeen and
+    // fifteen.
+    library.entries.size shouldBe 1302
+    library.names.distinct.size shouldBe 1299
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

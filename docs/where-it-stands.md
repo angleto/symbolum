@@ -1414,6 +1414,15 @@ polynomials over GF(2). `GILBREATH_ZONE_XOR` carries the rule to the table `d` o
 **What is not here**: a zone of finite width, which is what a zone of the primes' table is, and a
 period `2^a b` with `b > 1` odd.
 
+**Polynomials over GF(2) are `BinaryPolynomial`, a link since 2026-12-22.** `docs/adr/0102` is the
+decision. `gf2poly` is carved out of the sequences `num -> bool` that are false from some index on, and
+what is proved over it is the ring laws, that it has no zero divisors, that `1` is the only polynomial
+with an inverse, that `(p + q)^2 = p^2 + q^2`, that evaluation at either element of the field respects
+sums and products, and that `x^n - 1` is squarefree for odd `n` (`GF2_X_POW_SQUAREFREE`) and not for
+even `n` (`GF2_X_POW_NOT_SQUAREFREE`), with no division. **What is not here**: division with
+remainder, a greatest common divisor, irreducible factors, roots in an extension field, any field but
+GF(2), and the step from these polynomials to the periodic rows above.
+
 **Finite distributions and Blackwell's easy direction are `Decision`, a link since 2026-10-22.**
 `docs/adr/0063` is the decision. A distribution on `n` outcomes is a function on `[0, n)` that
 `DISTRIBUTION` says is one, a channel is a distribution of signals per state, and `VALUE` is the
