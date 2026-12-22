@@ -64,7 +64,7 @@ the rejected option attractive, and they will.
 | [0031](0031-a-price-a-bound-chose-is-not-a-price-the-claim-asked-for.md) | A price a bound chose is not a price the claim asked for | accepted, extends 0023 and 0026 |
 | [0032](0032-the-certificate-gains-a-square-and-the-products-do-not-gain-a-degree.md) | The certificate gains a square, and the products do not gain a degree | accepted, spends 0029 |
 | [0033](0033-the-integers-arrive-as-a-prerequisite-and-not-as-stage-four.md) | The integers arrive as a prerequisite, not as stage four of the construction | accepted, extends 0016 |
-| [0034](0034-a-perturbation-harness-is-versioned-and-a-measurement-probe-is-not.md) | A perturbation harness is versioned and a measurement probe is not | accepted |
+| [0034](0034-a-perturbation-harness-is-versioned-and-a-measurement-probe-is-not.md) | A perturbation harness is versioned and a measurement probe is not | accepted, revision proposed by 0101 |
 | [0035](0035-a-change-is-judged-by-what-it-covers.md) | A change is judged by what it covers, and the module average stays beside it | accepted |
 | [0036](0036-a-rationals-denominator-is-a-successor.md) | A rational's denominator is a successor, so the carrier needs no carving | accepted, extends 0016 and 0033 |
 | [0037](0037-the-rewriter-bounds-the-term-and-not-only-the-steps.md) | The rewriter bounds the term and not only the steps | accepted |
@@ -130,3 +130,4 @@ the rejected option attractive, and they will.
 | [0097](0097-a-document-imports-a-development-beside-the-chain.md) | A document imports a development beside the chain by name | proposed |
 | [0098](0098-a-least-period-is-written-out-as-its-clauses-and-not-named.md) | A least period is written out as its clauses, and not named by a constant | proposed |
 | [0099](0099-a-denied-equation-of-naturals-is-its-two-strict-orders.md) | A denied equation of naturals is spent as its two strict orders, and parity is published once | proposed |
+| [0101](0101-the-perturbation-tool-lives-beside-the-harnesses-that-call-it.md) | The perturbation tool lives beside the harnesses that call it | proposed |

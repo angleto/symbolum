@@ -359,6 +359,12 @@ jobs:
       - name: commit-intent, one push per answer it can give
         run: sh tools/commit-intent-test.sh
 
+      # Nothing in CI runs the harnesses under `tools/verify`, so the tool they all call is checked
+      # here or nowhere. The states that matter are a run killed part way and a run that will not
+      # end, and what they must leave behind is a file identical to the one that was there.
+      - name: perturb, every way a perturbed run can end
+        run: sh tools/perturb-test.sh
+
   # Every commit a push or a pull request adds says what it was for, in a `Change:` trailer the
   # local commit-msg hook checks; a local hook is bypassed by `-c core.hooksPath`, and on 2026-12-07
   # seven commits were. It reads messages and builds nothing, so it costs seconds and is not behind
