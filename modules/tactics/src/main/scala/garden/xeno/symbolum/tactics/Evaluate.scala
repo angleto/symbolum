@@ -1,5 +1,7 @@
 package garden.xeno.symbolum.tactics
 
+import java.util.concurrent.atomic.AtomicLong
+
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.Logic
 import garden.xeno.symbolum.theories.{Chain, Real, RealTheory}
@@ -390,14 +392,10 @@ object Evaluate {
    * around each value of each node.
    */
   private final class Allowance {
-    private var left: Int = Steps
+    private val left: AtomicLong = new AtomicLong(Steps.toLong)
 
     /** Take one step, or say there is none. */
-    def spend(): Boolean = {
-      val granted = left > 0
-      if (granted) left -= 1
-      granted
-    }
+    def spend(): Boolean = left.decrementAndGet() >= 0
   }
 
   /**

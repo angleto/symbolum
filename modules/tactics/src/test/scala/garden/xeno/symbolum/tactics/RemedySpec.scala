@@ -972,6 +972,12 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     // a proposal acts on, and that one is named above for its own reason.
     "Propose.Source",
 
+    // Which source of candidates `Volume` is asked to measure, and which count of residue classes
+    // `Census` is asked to take. Both are arguments a caller supplies, and neither says what became
+    // of anything.
+    "Volume.Source",
+    "Census.Question",
+
     // Which type an expression's variables stand at. It is an argument a caller supplies rather
     // than an answer it receives, and what comes back from translating at a target it cannot meet
     // is an `OutsideFragment`, which is mapped.

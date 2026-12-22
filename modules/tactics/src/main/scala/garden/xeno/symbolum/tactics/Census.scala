@@ -127,6 +127,9 @@ object Census {
     }
   }
 
+  /** The largest parameter a family of questions is asked at, before [[Questions]], which reads it. */
+  val Parameters: Int = 3
+
   /** Every question, each family at the parameters whose counts this can take. */
   val Questions: Vector[Question] = {
     import Question.*
@@ -150,9 +153,6 @@ object Census {
       val k = question.from + at
       Rational.of(BigInt((1 to (1 << k)).count(n => question.holds(map, BigInt(n), k))))
     }
-
-  /** The largest parameter a family of questions is asked at. */
-  val Parameters: Int = 3
 
   /**
    * How many counts are taken: one more than [[Family.Points]] gives the fit, since what is fitted

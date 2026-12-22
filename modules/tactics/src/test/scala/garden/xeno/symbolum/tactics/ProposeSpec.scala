@@ -789,7 +789,12 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // day, so these are proposals the model could not read before. Plus thirty-six.
     // 124 when the tied coordinates took the naturals as well as the reals, 2026-12-08, `docs/adr/0088`,
     // read off the run: two proposals refuted where the naturals coincide. Plus two.
-    decidedFalse shouldBe 124
+    // 157 when the model gained the other developments' constants, 2026-12-22, `docs/adr/0100`. Over
+    // the 1380 proposals a point refutes 366 against 263, none that had one lost it, and the 103 new
+    // ones were read one by one with their points: each is false there. Thirty-three of them are
+    // written only in constants the model computes exactly, `NUM_CONG`, `NUM_FACT`, `COND` and the
+    // integers' first, and those are decided and not only evidence. Plus thirty-three.
+    decidedFalse shouldBe 157
 
     // Most of those come with the point they fail at, and some do not: the claim is decided false
     // by quantifier elimination and the abduction that would name a point comes back with none.
@@ -948,7 +953,8 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 123 when the tied coordinates took the naturals as well as the reals, 2026-12-08, read off
     // the run: both proposals `decidedFalse` gained carry their point. **Not moved in the same pass
     // as `decidedFalse`**, found on the next run, as the paragraph above says it is.
-    withAPoint shouldBe 123
+    // 156 with the thirty-three of 2026-12-22 above, every one of which was decided by its point.
+    withAPoint shouldBe 156
   }
 
   it should "leave the rest in the two buckets that mean different things" taggedAs Corpus in {
@@ -1679,7 +1685,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // `open 931, unreadable 264`. Predicted as the branches' 3 + 2 + 1 + 6 summed, 936, which the run
     // refused. Not decomposed: if the other branches' splits held, five of the zones' six went to
     // `unreadable` below rather than one. Plus seven over 924 at 129f8edd.
-    open shouldBe 931
+    // 913 with the constants of 2026-12-22, `docs/adr/0100`: eighteen of the thirty-three proposals
+    // decided false that day were here and fifteen below. Minus eighteen.
+    open shouldBe 913
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2170,7 +2178,8 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 264 merged on integrate-917b, 2026-12-16, read off the same run. Predicted as the branches'
     // 1 + 2 + 2 + 0 summed, 259, which the run refused; `open` and this bucket together are 1195
     // either way. Plus ten over 254 at 129f8edd.
-    unreadable shouldBe 264
+    // 249 with the constants of 2026-12-22: the fifteen of the thirty-three that were not above.
+    unreadable shouldBe 249
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2728,7 +2737,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 113 merged on integrate-917b, 2026-12-16, read off the info line of the run of the merged
     // tree and not decomposed. Predicted as the branches' 2 + 1 + 1 + 0 summed, 111, which the run
     // refused by two. Plus six over 107 at 129f8edd.
-    after shouldBe 113
+    // 129 with `NUM_FACT`, `NUM_CONG`, `COND` and the others of 2026-12-22, `docs/adr/0100`, read off
+    // the info line. Plus sixteen.
+    after shouldBe 129
   }
 
   /* ------------------------------------------------------ the false positive it produced */

@@ -49,6 +49,14 @@ class CensusSpec extends AnyFlatSpec with Matchers {
     Volume.unchanged(Question.Landing(3, 1)) shouldBe false
   }
 
+  "The questions" should "be asked up to the largest parameter" in {
+    // On 2026-12-22 the list was built before `Parameters` had its value and every family stopped at
+    // nought: 27 questions, of which the only sum fitted was `0`.
+    Parameters should be > 0
+    Questions should contain allOf (Question.Odd(Parameters), Question.Changes(Parameters), Question.Apart(Parameters))
+    Questions.distinct.size shouldBe Questions.size
+  }
+
   "A map that does not halve on the odd numbers" should "be refused" in {
     an[IllegalArgumentException] should be thrownBy Shortcut(4, 1)
   }
