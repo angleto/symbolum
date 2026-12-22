@@ -51,8 +51,8 @@ echo "### exit $? for 1-no-tabulation" >> "$LOG"
 
 echo "################ 2-no-unfolding" >> "$LOG"
 "$P" "$R" \
-  'new Refutation(Evaluate.over(chain.reals, Model.Numbers), Tabulation.unfoldings(chain))' \
-  'new Refutation(Evaluate.over(chain.reals, Model.Numbers), Vector.empty)' \
+  'new Refutation(Evaluate.over(chain), Tabulation.unfoldings(chain))' \
+  'new Refutation(Evaluate.over(chain), Vector.empty)' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 2-no-unfolding" >> "$LOG"
 

@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.Logic
-import garden.xeno.symbolum.theories.{Real, RealTheory}
+import garden.xeno.symbolum.theories.{Chain, Real, RealTheory}
 
 /**
  * A term, in a model, at an assignment: what it denotes, if anything.
@@ -25,8 +25,9 @@ import garden.xeno.symbolum.theories.{Real, RealTheory}
  *
  * == What it interprets, and what it refuses to state twice ==
  *
- * Almost nothing is built in. The theory's undefined constants come from the [[Model]]; every
- * defined constant is unfolded from the equation the kernel proved when it was introduced, so
+ * Almost nothing is built in. The theory's undefined constants, and the defined ones whose
+ * definition does not compute, come from the [[Model]]; every
+ * other defined constant is unfolded from the equation the kernel proved when it was introduced, so
  * `sub`, `div`, `le` and the numeral bits are evaluated by the theory's own account of them rather
  * than by a second one written here. What is built in is equality, which belongs to the kernel and
  * not to any theory, and the eight logical constants.
@@ -78,7 +79,10 @@ final class Evaluate private (
   def unbanded: Evaluate =
     new Evaluate(
       definitions,
-      model.interpreting(Real.Order, Model.binary((left, right) => Some(Model.Truth(left < right)))),
+      model.interpreting(
+        Real.Order,
+        Model.binary((left, right) => Evaluate.compared(left, right, banded = false).map(sign => Model.Truth(sign < 0)))
+      ),
       reals,
       banded = false
     )
@@ -89,9 +93,13 @@ final class Evaluate private (
   def proposition(term: Term, assignment: Map[String, Value]): Option[Boolean] =
     value(term, assignment).collect { case Truth(answer) => answer }
 
-  /** What the term denotes. */
+  /**
+   * What the term denotes, or nothing where finding out would take more than [[Evaluate.Steps]].
+   *
+   * A function among the answers spends from the same allowance when it is applied.
+   */
   def value(term: Term, assignment: Map[String, Value]): Option[Value] =
-    evaluate(term, assignment, Nil)
+    evaluate(term, assignment, Nil, new Evaluate.Allowance)
 
   /**
    * Whether every value this evaluator can produce for the term is exact.
@@ -111,11 +119,14 @@ final class Evaluate private (
   def exact(term: Term): Boolean = term match {
     case Const(name, _) =>
       name == Term.EqualityName || Evaluate.LogicDefinitions.contains(name) ||
-        model.exact.contains(name)
-    case FVar(_, ty) => model.exactTypes.contains(ty)
+        model.exact.contains(name) ||
+        // A constant this evaluates by unfolding is as exact as the body it is unfolded to.
+        (!model.constants.contains(name) && !model.families.contains(name) &&
+          definitions.get(name).exists { case (_, body) => exact(body) })
+    case FVar(_, ty) => model.holdsExactly(ty)
     case BVar(_) => true
     case App(function, argument) => exact(function) && exact(argument)
-    case Abs(binder, body) => model.exactTypes.contains(binder) && exact(body)
+    case Abs(binder, body) => model.holdsExactly(binder) && exact(body)
   }
 
   /** True when every one of them holds at the assignment; `None` if any of them has no value. */
@@ -134,8 +145,9 @@ final class Evaluate private (
   private def evaluate(
     term: Term,
     assignment: Map[String, Value],
-    bound: List[Value]
-  ): Option[Value] = term match {
+    bound: List[Value],
+    allowance: Evaluate.Allowance
+  ): Option[Value] = if (!allowance.spend()) None else term match {
     case BVar(index) => bound.lift(index)
 
     // By name, not by name and type. Two free variables called `x` at different types are
@@ -144,18 +156,18 @@ final class Evaluate private (
     // so the answer is `None` rather than a wrong one; `EvaluateSpec` pins that. Keying an
     // assignment by the pair would fix it and is not worth the interface until such a term exists.
     case FVar(name, _) => assignment.get(name)
-    case Const(name, ty) => constant(name, ty)
+    case Const(name, ty) => constant(name, ty, allowance)
 
     case App(function, argument) =>
       for {
-        applied <- evaluate(function, assignment, bound)
-        supplied <- evaluate(argument, assignment, bound)
+        applied <- evaluate(function, assignment, bound, allowance)
+        supplied <- evaluate(argument, assignment, bound, allowance)
         result <- applyTo(applied, supplied)
       } yield result
 
     // A closure rather than a table: the domain may be `real`, where there is no table.
     case Abs(binder, body) =>
-      Some(Mapping(binder, argument => evaluate(body, assignment, argument :: bound)))
+      Some(Mapping(binder, argument => evaluate(body, assignment, argument :: bound, allowance)))
   }
 
   /**
@@ -172,12 +184,17 @@ final class Evaluate private (
 
   /* ------------------------------------------------------------------- constants */
 
-  private def constant(name: String, ty: Type): Option[Value] =
+  private def constant(name: String, ty: Type, allowance: Evaluate.Allowance): Option[Value] =
     if (name == Term.EqualityName) equality(ty)
     else
       logical(name, ty)
-        .orElse(unfold(name, ty))
+        // The model before the definition, since 2026-12-22, and the order is what lets the whole
+        // chain's definitions be read here. `real_add` is defined as `CUT_ADD` and `CUT_ADD` as a
+        // function on cuts, which unfolds to a function that has no value at any argument; asked
+        // first, it would stand where the model's addition does.
         .orElse(model.constants.get(name))
+        .orElse(model.families.get(name).flatMap(_(ty)))
+        .orElse(unfold(name, ty, allowance))
 
   /**
    * The defining equation, at the type this occurrence uses.
@@ -187,13 +204,13 @@ final class Evaluate private (
    * what makes one equation serve every instance, and it is the same step `Conv.unfold` takes on
    * the proving side.
    */
-  private def unfold(name: String, ty: Type): Option[Value] =
+  private def unfold(name: String, ty: Type, allowance: Evaluate.Allowance): Option[Value] =
     definitions.get(name).flatMap { case (schema, body) =>
       val instantiated =
         if (schema == ty) Some(body)
         else Type.matchType(schema, ty).map(substitution => Term.substituteTypes(substitution, body))
 
-      instantiated.flatMap(term => evaluate(term, Map.empty, Nil))
+      instantiated.flatMap(term => evaluate(term, Map.empty, Nil, allowance))
     }
 
   private def logical(name: String, ty: Type): Option[Value] = name match {
@@ -269,8 +286,7 @@ final class Evaluate private (
    * differently.
    */
   private def equal(left: Value, right: Value): Option[Boolean] = (left, right) match {
-    case (Quantity(first), Quantity(second)) =>
-      Some(if (banded) Evaluate.indistinguishable(first, second) else first == second)
+    case (first: Quantity, second: Quantity) => Evaluate.compared(first, second, banded).map(_ == 0)
     case (Truth(first), Truth(second)) => Some(first == second)
     case (Element(first, at), Element(second, to)) => Some(first == second && at == to)
 
@@ -278,6 +294,15 @@ final class Evaluate private (
     // ulp apart are the same number as far as this file is concerned, and two naturals one apart
     // are two numbers.
     case (Whole(first), Whole(second)) => Some(first == second)
+    case (Signed(first), Signed(second)) => Some(first == second)
+
+    // Two pairs are one pair exactly where their components agree, `PAIR_INJECTIVE`. Both have to
+    // answer, as every point of a function's domain does below.
+    case (Couple(first, second), Couple(third, fourth)) =>
+      for {
+        left <- equal(first, third)
+        right <- equal(second, fourth)
+      } yield left && right
 
     case (Mapping(domain, _), Mapping(_, _)) =>
       carrier(domain).flatMap { points =>
@@ -347,6 +372,35 @@ final class Evaluate private (
 object Evaluate {
 
   /**
+   * How many nodes of terms one evaluation may visit before it has no answer.
+   *
+   * [[Model.Terms]] bounds one sum and not a sum of sums, and since 2026-12-22 the definitions of
+   * the chain are unfolded here, several of which are a sum or a power under another: at a wide
+   * point a single claim took seconds, and the library guard took twenty-five minutes against
+   * thirty-eight seconds. What has to be bounded is the work, so the work is what is counted. It is
+   * a count and not a clock, so that a point has the same answer on a slow machine.
+   */
+  val Steps: Int = 1 << 16
+
+  /**
+   * What is left of [[Steps]] in one evaluation.
+   *
+   * A counter in place, and the one mutable thing here: it is made by [[Evaluate.value]], never
+   * outlives what that returned, and threading it through every result instead would put a pair
+   * around each value of each node.
+   */
+  private final class Allowance {
+    private var left: Int = Steps
+
+    /** Take one step, or say there is none. */
+    def spend(): Boolean = {
+      val granted = left > 0
+      if (granted) left -= 1
+      granted
+    }
+  }
+
+  /**
    * How many functions of a type this will enumerate before declining.
    *
    * Two hundred and fifty-six covers what the logic's own definitions need, which is the sixteen
@@ -370,14 +424,29 @@ object Evaluate {
   }
 
   /**
+   * The order of two computed reals, negative, nought or positive, or `None` where their errors
+   * leave it open.
+   *
+   * `banded` counts two within the tolerance as equal; without it only two of one value are. What
+   * neither calls equal is told apart only where the difference is more than **twice** what the
+   * errors allow, twice because the bounds are themselves computed in `Double`. That is the one
+   * answer here that can make an equation false, and so the one that can refute a theorem.
+   */
+  def compared(left: Model.Quantity, right: Model.Quantity, banded: Boolean): Option[Int] = {
+    val difference = left.value - right.value
+    if (difference == 0.0 || (banded && indistinguishable(left.value, right.value))) Some(0)
+    else Option.when(difference.abs > 2 * (left.error + right.error))(difference.sign.toInt)
+  }
+
+  /**
    * Strictly less, by more than the tolerance.
    *
-   * Stated through [[indistinguishable]] rather than beside it so that the order and the equality
-   * cannot disagree: within the tolerance two values are equal and neither is below the other,
-   * which is what keeps trichotomy true of this model.
+   * Stated through [[compared]] rather than beside it so that the order and the equality cannot
+   * disagree: within the tolerance two values are equal and neither is below the other, which is
+   * what keeps trichotomy true of this model.
    */
-  def strictlyLess(left: Double, right: Double): Boolean =
-    left < right && !indistinguishable(left, right)
+  def strictlyLess(left: Model.Quantity, right: Model.Quantity): Option[Boolean] =
+    compared(left, right, banded = true).map(_ < 0)
 
   /**
    * Over a theory, with a model of the constants it leaves undefined.
@@ -386,7 +455,27 @@ object Evaluate {
    * proved when each constant was introduced. Nothing is copied: if a definition changes, this
    * changes with it.
    */
-  def over(reals: RealTheory, model: Model): Evaluate = {
+  def over(reals: RealTheory, model: Model): Evaluate = reading(reals, model, Map.empty)
+
+  /**
+   * Over the whole chain, under the model of its numbers: what [[over]] gives over the chain's
+   * reals, and beside it every definition the chain makes.
+   *
+   * Every one rather than a list of the ones that compute, because which ones do is not something
+   * to state twice: a definition that is a choice or a limit unfolds to a constant nobody
+   * interprets, and has no value, which is what it had before.
+   */
+  def over(chain: Chain): Evaluate = over(chain, Model.Numbers)
+
+  /** The same, under a model of one's own. */
+  def over(chain: Chain, model: Model): Evaluate =
+    reading(
+      chain.reals,
+      model,
+      chain.widest.theory.definitions.map { case (name, body) => name -> (Term.typeOf(body) -> body) }
+    )
+
+  private def reading(reals: RealTheory, model: Model, further: Map[String, (Type, Term)]): Evaluate = {
     val fromTheory = reals.definitions.toVector.flatMap { case (name, theorem) =>
       equationOf(name, theorem)
     }
@@ -395,7 +484,7 @@ object Evaluate {
       reals.logic.definitionOf(name).toOption.flatMap(theorem => equationOf(name, theorem))
     }
 
-    new Evaluate((fromLogic ++ fromTheory).toMap, model, reals)
+    new Evaluate(further ++ fromLogic ++ fromTheory, model, reals)
   }
 
   /** The standard theory of the reals under its intended model. */

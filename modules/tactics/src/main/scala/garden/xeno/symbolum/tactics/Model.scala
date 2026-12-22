@@ -1,7 +1,8 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.{Type, TyApp}
-import garden.xeno.symbolum.theories.{Circle, Magnitude, Modular, Natural, Peano, Real, Series, Transcendental}
+import garden.xeno.symbolum.logic.Classical
+import garden.xeno.symbolum.theories.{Circle, Coding, Complex, Inclusion, Integer, Magnitude, Modular, Natural, Numbering, Peano, Product as Pairs, Real, Root, Series, Transcendental}
 
 /**
  * What a theory's undefined constants denote, and how many things each declared type holds.
@@ -43,8 +44,22 @@ final case class Model(
    */
   exact: Set[String] = Set.empty,
   /** The types whose values this model holds exactly, for the same reading. */
-  exactTypes: Set[Type] = Set.empty
+  exactTypes: Set[Type] = Set.empty,
+  /**
+   * The constants whose value depends on the type they are used at, as a function of that type.
+   *
+   * `COND`, `PAIR`, `FST` and `SND` are each one constant at every type, and a [[Model.Mapping]]
+   * carries the type of its argument, so none of the four is a value until the type is known.
+   * Nothing where the type is not one the constant has.
+   */
+  families: Map[String, Type => Option[Model.Value]] = Map.empty
 ) {
+
+  /** Whether every value of the type is held exactly: a type listed, or a pair of such types. */
+  def holdsExactly(ty: Type): Boolean = ty match {
+    case TyApp(Pairs.TypeName, components) => components.forall(holdsExactly)
+    case other => exactTypes.contains(other)
+  }
 
   /** The elements of a declared type, or `None` when the model does not bound it. */
   def carrierOf(name: String): Option[Vector[Model.Value]] =
@@ -90,17 +105,46 @@ object Model {
    *
    * Until then `Power`, `Sum`, `Prod` and `real_of_num` checked for this one by one and addition,
    * multiplication and `inv` did not, which is how a guard written per operation ends.
+   *
+   * == How far it may be from the real it stands for ==
+   *
+   * `error` bounds the distance between `value` and the real the term denotes at the sampled
+   * point. A sample is the real it is, so its error is nought; every operation of [[Model.Reals]]
+   * and [[Model.Numbers]] adds what it inherits from its arguments to its own rounding. Two reals
+   * nearer than their errors allow are not told apart, whatever their magnitude, and
+   * `Evaluate.compared` has no answer about them.
+   *
+   * It exists since 2026-12-22, and a tolerance does not replace it. On that day the definitions of
+   * the chain began to be unfolded here, and the library guard came back with two theorems refuted:
+   * `cosh x * cosh x - sinh x * sinh x = 1` at `x = 93.4`, where two numbers near `1e80` are
+   * subtracted, and `EXP_CONVOLUTION` at `x = 39.1, y = -5.7`, an alternating sum of large terms.
+   * What is lost there is proportional to the size of what was subtracted, which the result no
+   * longer shows, so no tolerance read off the result can cover it.
+   *
+   * It is a second parameter list so that it is no part of what a quantity **is**: two of one value
+   * are equal, and a pattern reads the value alone.
    */
-  final case class Quantity private (value: Double) extends Value
+  final case class Quantity private (value: Double)(val error: Double) extends Value {
+
+    /** Exact: a `Double` holds the negation of every value it holds. */
+    def unary_- : Quantity = new Quantity(-value)(error)
+  }
 
   object Quantity {
 
-    /** The real `value` is, or `None` when it is an infinity or a NaN. */
-    def of(value: Double): Option[Quantity] =
-      if (value.isNaN || value.isInfinite) None else Some(new Quantity(value))
+    /** The real `value` is, exactly, or `None` when it is an infinity or a NaN. */
+    def of(value: Double): Option[Quantity] = within(value, 0.0)
 
-    val Zero: Quantity = new Quantity(0.0)
-    val One: Quantity = new Quantity(1.0)
+    /** A real no farther than `error` from `value`; an error that is not a number bounds nothing. */
+    def within(value: Double, error: Double): Option[Quantity] =
+      if (value.isNaN || value.isInfinite) None
+      else Some(new Quantity(value)(if (error.isNaN) Double.PositiveInfinity else error))
+
+    /** The nearest `Double` to a real that need not be one. */
+    def rounded(value: Double): Option[Quantity] = within(value, rounding(value))
+
+    val Zero: Quantity = new Quantity(0.0)(0.0)
+    val One: Quantity = new Quantity(1.0)(0.0)
 
     /** Public whatever the constructor is, as `kernel.TyApp` says, so it checks as well. */
     def fromProduct(product: Product): Quantity = product.productIterator.toList match {
@@ -126,11 +170,33 @@ object Model {
    */
   final case class Whole(value: BigInt) extends Value
 
+  /**
+   * An integer, exactly, and not the pair of naturals that stands for it.
+   *
+   * `int` is a quotient: an integer **is** the class of the pairs `(a, b)` with one difference
+   * `a - b`, and `INT_OF_PAIR_repr` is a choice among the pairs of a class. Holding a pair here
+   * would give that choice a value, and `FST (INT_OF_PAIR_repr 0) = 0` would come back true or false
+   * where the chain proves neither. So the class is held, as its difference, and the
+   * representative has no value.
+   */
+  final case class Signed(value: BigInt) extends Value
+
+  /**
+   * A pair, by its two components, which `PAIR_INJECTIVE` and `PAIR_SURJECTIVE` say is all it is.
+   *
+   * A complex number is held as the pair of reals it is carved from: `mk_complex` and
+   * `dest_complex` are inverse bijections on **every** pair, the predicate the type is carved by
+   * being `\p. T`. A two by two matrix is a pair of pairs by its own definition.
+   */
+  final case class Couple(first: Value, second: Value) extends Value
+
   /** A function, with the type of its argument, which is what makes it comparable. */
   final case class Mapping(domain: Type, apply: Value => Option[Value]) extends Value
 
   private val real: Type = TyApp(Real.TypeName, Nil)
   private val natural: Type = TyApp(Natural.TypeName, Nil)
+  private val integer: Type = TyApp(Integer.TypeName, Nil)
+  private val complex: Type = TyApp(Complex.TypeName, Nil)
 
   /**
    * How many terms of a sum, a product or a power this model will compute before declining.
@@ -143,22 +209,42 @@ object Model {
   val Terms: Int = 2000
 
   /** A one-argument function on reals, undefined where `operation` says so. */
-  def unary(operation: Double => Option[Double]): Value =
+  private def unary(operation: Quantity => Option[Value]): Value =
     Mapping(real, {
-      case Quantity(argument) => operation(argument).flatMap(Quantity.of)
+      case argument: Quantity => operation(argument)
       case _ => None
     })
 
   /** A two-argument function on reals, curried as the logic curries it. */
-  def binary(operation: (Double, Double) => Option[Value]): Value =
-    Mapping(real, {
-      case Quantity(left) =>
-        Some(Mapping(real, {
-          case Quantity(right) => operation(left, right)
-          case _ => None
-        }))
-      case _ => None
-    })
+  def binary(operation: (Quantity, Quantity) => Option[Value]): Value =
+    unary(left => Some(unary(right => operation(left, right))))
+
+  /**
+   * The rounding of one correctly rounded operation, half a unit in the last place. A whole unit is
+   * charged for the functions of `math`, which promise no better than that.
+   */
+  private def rounding(value: Double): Double = math.ulp(value) / 2
+
+  /** A sum. A sum that is nought was not rounded, which is what keeps `x - x` exact. */
+  private def added(left: Quantity, right: Quantity): Option[Quantity] = {
+    val sum = left.value + right.value
+    Quantity.within(sum, left.error + right.error + (if (sum == 0.0) 0.0 else rounding(sum)))
+  }
+
+  /** `1 / x`, with no value where the argument is not told apart from nought. */
+  private def inverted(argument: Quantity): Option[Quantity] = {
+    val size = argument.value.abs
+    if (size == 0.0 && argument.error == 0.0) Some(Quantity.Zero)
+    else if (size <= argument.error) None
+    else {
+      val inverse = 1.0 / argument.value
+      Quantity.within(inverse, argument.error / (size * (size - argument.error)) + rounding(inverse))
+    }
+  }
+
+  /** A function of `math` of a real, whose value moves by at most `moved` over the argument's error. */
+  private def computed(value: Double, moved: Double): Option[Quantity] =
+    Quantity.within(value, moved + math.ulp(value))
 
   /**
    * A value as a reader checks it, which is the last place a constructor name belongs.
@@ -173,6 +259,8 @@ object Model {
     case Quantity(quantity) => quantity.toString
     case Whole(whole) => whole.toString
     case Truth(truth) => truth.toString
+    case Signed(integer) => integer.toString
+    case Couple(first, second) => s"(${show(first)}, ${show(second)})"
     case Element(carrier, index) => s"$carrier#$index"
     case Mapping(domain, apply) if domain == natural =>
       (0 until Shown)
@@ -199,6 +287,24 @@ object Model {
           case Whole(right) => operation(left, right)
           case _ => None
         }))
+      case _ => None
+    })
+
+  /** A one-argument function on the integers, undefined where `operation` says so. */
+  private def onSigned(operation: BigInt => Option[Value]): Value =
+    Mapping(integer, {
+      case Signed(argument) => operation(argument)
+      case _ => None
+    })
+
+  /** A two-argument function on the integers, curried as the logic curries it. */
+  private def onSignedPair(operation: (BigInt, BigInt) => Option[Value]): Value =
+    onSigned(left => Some(onSigned(right => operation(left, right))))
+
+  /** A one-argument function on the complex numbers, given the two parts. */
+  private def onComplex(operation: (Quantity, Quantity) => Option[Value]): Value =
+    Mapping(complex, {
+      case Couple(re: Quantity, im: Quantity) => operation(re, im)
       case _ => None
     })
 
@@ -239,8 +345,9 @@ object Model {
    * **What it does not cover is the arithmetic, and the limit is the one `Double` always had.** The
    * test is on the computed argument, so a value that is exactly `0.0` by underflow while the exact
    * one is not gets zero here, and a value that should be zero and is a rounding residue gets its
-   * huge reciprocal. The second was already true before this changed. The first is new: before, it
-   * was a skipped point. Neither arises from the samples [[Discovery.coordinate]] draws, which lie
+   * huge reciprocal. The second was already true before this changed, and ended on 2026-12-22: such
+   * a residue is no larger than its own [[Quantity.error]], and a reciprocal of what is not told
+   * apart from nought has no value. The first is new: before, it was a skipped point. Neither arises from the samples [[Discovery.coordinate]] draws, which lie
    * in `[-3, 3]` and are never exactly zero, so a point reaches `inv 0` only through a term that
    * computes zero exactly, such as `x - x`, or a written `0`. The refutation search draws farther
    * since 2026-12-11, and a product, a power or an exponential that underflows has no value rather
@@ -251,15 +358,15 @@ object Model {
     constants = Map(
       Real.Zero -> Quantity.Zero,
       Real.One -> Quantity.One,
-      Real.Addition -> binary((left, right) => Quantity.of(left + right)),
-      Real.Multiplication -> binary((left, right) => multiplied(left, right).flatMap(Quantity.of)),
+      Real.Addition -> binary(added),
+      Real.Multiplication -> binary(multiplied),
       Real.Negation -> unary(argument => Some(-argument)),
-      // Exact comparison on purpose: within the tolerance and away from zero the reciprocal is the
-      // answer, and the tolerance belongs to equality between values, not to which branch runs.
-      Real.Inverse -> unary(argument => Some(if (argument == 0.0) 0.0 else 1.0 / argument)),
+      // The test for nought is on the computed argument and is exact, so a value a rounding away
+      // from nought has its large reciprocal or, where its error reaches nought, none.
+      Real.Inverse -> unary(inverted),
       // Strict below the tolerance the screening uses everywhere else, so that `<` and `=` cannot
       // both be true of one pair: within the tolerance the two are equal and neither is less.
-      Real.Order -> binary((left, right) => Some(Truth(Evaluate.strictlyLess(left, right))))
+      Real.Order -> binary((left, right) => Evaluate.strictlyLess(left, right).map(Truth.apply))
     )
   )
 
@@ -306,6 +413,11 @@ object Model {
    * shape computes. Measured before this was written: `Evaluate.over(chain.reals, ...)` holds five
    * definitions, `BIT0`, `BIT1`, `div`, `le` and `sub`, so every name below falls through to the
    * model rather than being shadowed by an unfolding that cannot finish.
+   *
+   * **The definitions that do compute are unfolded, since 2026-12-22, and none of them is written
+   * here.** `MAT_MUL` is written with `FST` and `SND`, `complex_mul` with `Re` and `Im`, `NUM_CODE`
+   * with `NUM_TRI`: given the few constants under them that are choices, the chain's own equations
+   * are the interpretation, and `Evaluate.over(chain)` reads them where this model has no value.
    */
   val Numbers: Model = Model(
     // The operations on `num` and the numeral encoding, and nothing else: `real_of_num`, `Sum`,
@@ -329,9 +441,50 @@ object Model {
       Modular.DividesName,
       Modular.GcdName,
       Modular.PrimeName,
-      Modular.ValuationName
+      Modular.ValuationName,
+      Modular.CongruenceName,
+      Coding.FactorialName,
+      Numbering.TriangleName,
+      Numbering.FirstName,
+      Numbering.SecondName,
+      Numbering.TagName,
+      Numbering.PayloadName,
+      Integer.Projection,
+      Integer.Addition,
+      Integer.Negation,
+      Integer.Multiplication,
+      Integer.AtMost,
+      Integer.Divides,
+      Classical.Conditional,
+      Pairs.Pairing,
+      Pairs.First,
+      Pairs.Second
     ),
-    exactTypes = Set(natural, Type.Bool),
+    exactTypes = Set(natural, integer, Type.Bool),
+    families = Map(
+      // `COND p a b` is chosen by a predicate exactly one value satisfies, whichever `p` is, so it
+      // is total at every type. Both branches are evaluated before this is asked, as every
+      // argument is, so a condition or a branch without a value leaves the whole without one.
+      Classical.Conditional -> (ty =>
+        Type.destFun(ty).flatMap { case (_, branches) => Type.destFun(branches) }.map { case (branch, _) =>
+          Mapping(Type.Bool, {
+            case Truth(holds) =>
+              Some(Mapping(branch, first => Some(Mapping(branch, second => Some(if (holds) first else second)))))
+            case _ => None
+          })
+        }
+      ),
+      Pairs.Pairing -> (ty =>
+        for {
+          (first, rest) <- Type.destFun(ty)
+          (second, _) <- Type.destFun(rest)
+        } yield Mapping(first, left => Some(Mapping(second, right => Some(Couple(left, right)))))
+      ),
+      // Each a choice whose predicate one value satisfies, since every pair is a `PAIR` of its two
+      // components and of nothing else: total on every pair.
+      Pairs.First -> projected(_.first),
+      Pairs.Second -> projected(_.second)
+    ),
     carriers = Reals.carriers,
     constants = Reals.constants ++ Map(
       Natural.NumberZero -> Whole(0),
@@ -382,29 +535,99 @@ object Model {
       Modular.ValuationName -> onWholePair((p, n) =>
         Option.when(p > 1 && n > 0)(Whole(Iterator.iterate(n)(_ / p).takeWhile(_ % p == 0).size))
       ),
+      // `m` and `k` are congruent when `m + n i = k + n j` for some naturals `i` and `j`, which at
+      // a zero modulus says `m = k`. Total.
+      Modular.CongruenceName -> Mapping(natural, {
+        case Whole(n) => Some(onWholePair((m, k) => Some(Truth(if (n == 0) m == k else (m - k) % n == 0))))
+        case _ => None
+      }),
+      // A recurrence with one solution, `0! = 1` and `(n+1)! = n! (n+1)`, declining past [[Terms]].
+      Coding.FactorialName ->
+        onWhole(n => Option.when(n <= Terms)(Whole(Factorials(n.toInt)))),
+      // The pairing `T(a + b) + a` and its inverses. `NUM_PAIR` and `NUM_CODE` are unfolded and
+      // only the triangle under them is computed here, declining past the size a power declines
+      // at: a code nested ten deep has a thousand times the bits of its leaves. Every natural is a
+      // pair (`NUM_PAIR_ONTO`), so its two projections are total; nought is **not** a code, so its
+      // tag and its payload are a choice over an empty set and have no value.
+      Numbering.TriangleName ->
+        onWhole(n => Option.when(n.bitLength.toLong * 2 <= Bits)(Whole(n * (n + 1) / 2))),
+      Numbering.FirstName -> onWhole(n => Some(Whole(unpaired(n)._1))),
+      Numbering.SecondName -> onWhole(n => Some(Whole(unpaired(n)._2))),
+      Numbering.TagName -> onWhole(n => Option.when(n > 0)(Whole(unpaired(n - 1)._1))),
+      Numbering.PayloadName -> onWhole(n => Option.when(n > 0)(Whole(unpaired(n - 1)._2))),
+      // The integers as differences: `INT_OF_PAIR` sends a pair to its class, and each operation
+      // below is defined through a chosen representative of each argument and does not depend on
+      // the choice, which is what `INT_ADD_PAIRS`, `INT_NEG_PAIR`, `INT_MUL_PAIRS`, `INT_LE_PAIRS`
+      // and `INT_REAL_PAIR` prove. The choice itself, `INT_OF_PAIR_repr`, is absent on purpose:
+      // see [[Signed]]. `INT_ZERO`, `INT_ONE` and `INT_OF_NUM` unfold.
+      Integer.Projection -> Mapping(TyApp(Pairs.TypeName, List(natural, natural)), {
+        case Couple(Whole(left), Whole(right)) => Some(Signed(left - right))
+        case _ => None
+      }),
+      Integer.Addition -> onSignedPair((left, right) => Some(Signed(left + right))),
+      Integer.Negation -> onSigned(argument => Some(Signed(-argument))),
+      Integer.Multiplication -> onSignedPair((left, right) => Some(Signed(left * right))),
+      Integer.AtMost -> onSignedPair((left, right) => Some(Truth(left <= right))),
+      Integer.Divides ->
+        onSignedPair((left, right) => Some(Truth(if (left == 0) right == 0 else right % left == 0))),
+      Inclusion.Name -> onSigned(embedded),
+      // The complex numbers: the bijection with the pairs of reals, and the two constants whose
+      // definitions do not compute. Everything else about them, `COMPLEX`, `Re`, `Im` and the
+      // arithmetic, unfolds to these. The argument of nought is **any** angle, since nought is
+      // `0 * cis y` whatever `y` is, so it is a choice the chain does not pin down and has no value
+      // here; and an angle a rounding away from a whole turn has none either, `2 * pi` being
+      // outside the interval the definition chooses from.
+      Complex.Abstraction -> Mapping(TyApp(Pairs.TypeName, List(real, real)), Some(_)),
+      Complex.Representation -> Mapping(complex, Some(_)),
+      Complex.Power -> onComplex((re, im) => Some(onWhole(exponent => raised(re, im, exponent)))),
+      Complex.Argument -> onComplex { (re, im) =>
+        val angle = math.atan2(im.value, re.value)
+        val turned = if (angle < 0) angle + 2 * math.Pi else angle
+        val size = math.hypot(re.value, im.value)
+        val slack = re.error + im.error
+        // The angle jumps by a whole turn across the positive axis, so a point not told apart from
+        // it has no value unless it is exactly on it.
+        val jump = re.value > 0 && im.value.abs <= im.error && im.error > 0
+        Option.when(size > slack && !jump && turned < 2 * math.Pi)(turned)
+          .flatMap(computed(_, 2 * slack / (size - slack) + math.ulp(2 * math.Pi)))
+      },
+      // The root that is not negative, where there is one; `complex_norm` unfolds to it.
+      Root.SquareRoot -> unary { argument =>
+        val root = math.sqrt(argument.value)
+        if (argument.error == 0.0) Option.when(argument.value >= 0)(root).flatMap(Quantity.rounded)
+        else Option.when(argument.value > argument.error)(root).flatMap(computed(_, argument.error / root))
+      },
       // The magnitudes and the transcendental functions, as good as a `Double` and no better,
       // which is the bargain every other real here makes. `max` is a choice in its definition and
       // `min` and `abs` are written through it, so none of the three unfolds; `pi`, `sin`, `cos`
       // and `exp` are limits. `ln` is the real whose exponential is its argument **where there is
       // one**, and at a non-positive argument there is none and nothing is provable, so it has no
       // value there.
-      Magnitude.MaxName -> binary((left, right) => Quantity.of(left max right)),
-      Magnitude.MinName -> binary((left, right) => Quantity.of(left min right)),
-      Magnitude.AbsName -> unary(argument => Some(argument.abs)),
-      Circle.PiName -> Quantity.of(math.Pi).get,
-      Transcendental.Sine -> unary(argument => Some(math.sin(argument))),
-      Transcendental.Cosine -> unary(argument => Some(math.cos(argument))),
+      Magnitude.MaxName -> binary((left, right) =>
+        Quantity.within(left.value max right.value, left.error max right.error)),
+      Magnitude.MinName -> binary((left, right) =>
+        Quantity.within(left.value min right.value, left.error max right.error)),
+      Magnitude.AbsName -> unary(argument => Quantity.within(argument.value.abs, argument.error)),
+      Circle.PiName -> Quantity.rounded(math.Pi).get,
+      Transcendental.Sine -> unary(argument => computed(math.sin(argument.value), argument.error)),
+      Transcendental.Cosine -> unary(argument => computed(math.cos(argument.value), argument.error)),
       // Never nought, so a nought is an underflow and not the exponential: `exp (-845)` is `0.0`
       // in a `Double`, and a model answering with it refuted `EXP_POSITIVE` on 2026-12-11.
-      Transcendental.Exponential -> unary(argument => Some(math.exp(argument)).filter(_ != 0.0)),
-      Transcendental.Logarithm -> unary(argument => Option.when(argument > 0)(math.log(argument))),
-      Peano.EmbeddingName -> onWhole(n => Quantity.of(n.toDouble)),
+      Transcendental.Exponential -> unary { argument =>
+        val power = math.exp(argument.value)
+        Option.when(power != 0.0)(power).flatMap(computed(_, power * math.expm1(argument.error)))
+      },
+      Transcendental.Logarithm -> unary(argument =>
+        Option.when(argument.value > argument.error)(math.log(argument.value))
+          .flatMap(computed(_, argument.error / (argument.value - argument.error)))
+      ),
+      Peano.EmbeddingName -> onWhole(embedded),
       Series.PowerName -> Mapping(real, {
-        case Quantity(base) => Some(onWhole(exponent => raised(base, exponent)))
+        case base: Quantity => Some(onWhole(exponent => raised(base, exponent)))
         case _ => None
       }),
-      Series.SumName -> folded(0.0, (left, right) => Some(left + right)),
-      Series.ProdName -> folded(1.0, multiplied)
+      Series.SumName -> folded(Quantity.Zero, added),
+      Series.ProdName -> folded(Quantity.One, multiplied)
     )
   )
 
@@ -422,6 +645,30 @@ object Model {
    */
   private val Trial: BigInt = BigInt(1) << 20
 
+  /** The factorials up to [[Terms]], once: a series at `n` asks for each of them at every point. */
+  private lazy val Factorials: Vector[BigInt] =
+    (1 to Terms).scanLeft(BigInt(1))(_ * _).toVector
+
+  /** A whole number as a real, rounded only where a `Double` does not hold it. */
+  private def embedded(n: BigInt): Option[Quantity] =
+    if (n.isValidLong && n.toLong.abs <= (1L << 53)) Quantity.of(n.toDouble) else Quantity.rounded(n.toDouble)
+
+  /** The `a` and the `b` with `T(a + b) + a = n`, where `T` is the triangular number. */
+  private def unpaired(n: BigInt): (BigInt, BigInt) = {
+    val sum = (BigInt((n * 8 + 1).bigInteger.sqrt) - 1) / 2
+    val first = n - sum * (sum + 1) / 2
+    (first, sum - first)
+  }
+
+  /** A projection of a pair, at whatever type of pair it is used. */
+  private def projected(component: Couple => Value): Type => Option[Value] = ty =>
+    Type.destFun(ty).map { case (pair, _) =>
+      Mapping(pair, {
+        case couple: Couple => Some(component(couple))
+        case _ => None
+      })
+    }
+
   private def prime(n: BigInt): Boolean =
     n > 1 && Iterator.iterate(BigInt(2))(_ + 1).takeWhile(d => d * d <= n).forall(n % _ != 0)
 
@@ -437,13 +684,49 @@ object Model {
    * reaches it. The same reading is applied by `exp` and by [[raised]], which are the other two
    * operations here whose exact result is never nought from arguments that are not.
    */
-  private def multiplied(left: Double, right: Double): Option[Double] =
-    Some(left * right).filter(product => product != 0.0 || left == 0.0 || right == 0.0)
+  private def multiplied(left: Quantity, right: Quantity): Option[Quantity] = {
+    val product = left.value * right.value
+    // A nought known exactly makes the product exactly nought, whatever the other factor's error.
+    if ((left.value == 0.0 && left.error == 0.0) || (right.value == 0.0 && right.error == 0.0)) Some(Quantity.Zero)
+    else if (product == 0.0 && left.value != 0.0 && right.value != 0.0) None
+    else
+      Quantity.within(
+        product,
+        left.value.abs * right.error + right.value.abs * left.error + left.error * right.error + rounding(product)
+      )
+  }
 
   /** `base ^ exponent`, declining where the exponent is unreasonable or the answer is not a number. */
-  private def raised(base: Double, exponent: BigInt): Option[Value] =
+  private def raised(base: Quantity, exponent: BigInt): Option[Value] =
     if (exponent < 0 || exponent > Terms) None
-    else Quantity.of(math.pow(base, exponent.toDouble)).filter(power => power.value != 0.0 || base == 0.0)
+    else if (exponent == 0) Some(Quantity.One)
+    else {
+      val power = math.pow(base.value, exponent.toDouble)
+      if (base.value == 0.0) Quantity.within(0.0, math.pow(base.error, exponent.toDouble))
+      else if (power == 0.0) None
+      else computed(power, power.abs * math.expm1(exponent.toDouble * math.log1p(base.error / base.value.abs)))
+    }
+
+  /**
+   * `z ^ exponent` by its recurrence, `z ^ 0 = 1` and `z ^ (n + 1) = z z ^ n`, declining past
+   * [[Terms]] and where a product under- or overflows.
+   */
+  private def raised(re: Quantity, im: Quantity, exponent: BigInt): Option[Value] =
+    if (exponent > Terms) None
+    else
+      (BigInt(0) until exponent)
+        .foldLeft(Option((Quantity.One, Quantity.Zero))) { (running, _) =>
+          for {
+            (x, y) <- running
+            direct <- multiplied(re, x)
+            turned <- multiplied(im, y)
+            crossed <- multiplied(re, y)
+            swapped <- multiplied(im, x)
+            real <- added(direct, -turned)
+            imaginary <- added(crossed, swapped)
+          } yield (real, imaginary)
+        }
+        .map { case (x, y) => Couple(x, y) }
 
   /**
    * `Sum` and `Prod`, which are the same fold over the same recurrence with a different unit.
@@ -454,7 +737,7 @@ object Model {
    * passing over the one point where something fails is how a model comes back true about a claim
    * that is false.
    */
-  private def folded(unit: Double, combine: (Double, Double) => Option[Double]): Value =
+  private def folded(unit: Quantity, combine: (Quantity, Quantity) => Option[Quantity]): Value =
     Mapping(Type.fun(natural, real), {
       case Mapping(_, summand) =>
         Some(onWhole { length =>
@@ -466,13 +749,12 @@ object Model {
                   total <- running
                   value <- summand(Whole(index))
                   quantity <- value match {
-                    case Quantity(number) => Some(number)
+                    case number: Quantity => Some(number)
                     case _ => None
                   }
                   combined <- combine(total, quantity)
                 } yield combined
               }
-              .flatMap(Quantity.of)
         })
       case _ => None
     })

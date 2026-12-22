@@ -99,8 +99,8 @@ M=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Model.scala
 
 echo "################ 7-underflow-is-zero" >> "$LOG"
 "$P" "$M" \
-  'unary(argument => Some(math.exp(argument)).filter(_ != 0.0))' \
-  'unary(argument => Some(math.exp(argument)))' \
+  'Option.when(power != 0.0)(power).flatMap(computed(_, power * math.expm1(argument.error)))' \
+  'Some(power).flatMap(computed(_, power * math.expm1(argument.error)))' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 7-underflow-is-zero" >> "$LOG"
 
