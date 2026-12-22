@@ -133,10 +133,11 @@ green (6 of 6), then each perturbation red at the step that needed what it took 
 
 The log is `scratch/verify/out/terras-triangular.log` of the run, not kept.
 
-**What is still not here**: the equivalence written as one statement, `m` and `n` agree modulo
-`2^t` exactly when their first `t` parities agree, which is these two theorems together and a lemma
-reading agreement modulo `2^t` bit by bit that the library does not have; the stopping-time density
-Terras derives from it; and anything about a single orbit.
+**What is still not here**: the stopping-time density Terras derives from it, and anything about a
+single orbit. The equivalence as one statement, `m` and `n` agree modulo `2^t` exactly when their
+first `t` parities agree, was listed here too until 2026-12-22, for want of a lemma reading agreement
+modulo `2^t` bit by bit. That lemma is `NUM_MOD_POW_BITS` now, and the equivalence is
+`TERRAS_PARITIES`: these two theorems, that lemma, and no parity vector in the statement.
 
 ## 2026-12-15: the least period of an orbit, and Rule 30's bits
 

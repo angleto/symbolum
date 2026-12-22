@@ -1341,8 +1341,10 @@ Terras' theorem; bit `j < t` of it is the parity of `T^j(n)` (`TERRAS_BITS`, thr
 `COLLATZ_ITERATE_FIRST`); `TERRAS_EXISTS` builds it for every map; and `TRIANGULAR_BALANCED` read
 through it says `T^j(n)` is odd for exactly half of `n < 2^(j + 1)` (`TERRAS_BALANCED`). **What is
 not here**: Collatz's own map, which halves and so is not triangular; the vector alone, which is
-not triangular and has no untruncated form over `num`; the equivalence of agreeing modulo `2^t` and
-sharing the first `t` parities as one statement; and Terras' density of stopping times.
+not triangular and has no untruncated form over `num`; and Terras' density of stopping times. That
+agreeing modulo `2^t` and sharing the first `t` parities are the same thing is one statement since
+2026-12-22, `TERRAS_PARITIES`, over the lemma that reads agreement modulo `2^t` bit by bit,
+`NUM_MOD_POW_BITS`.
 
 **The rules `l XOR h(c, r)` are one family since 2026-10-24, with Rule 30 and the Pascal map
 `n XOR 2n` as instances.** `docs/adr/0067` is the decision and `RuleFamily.scala` the derivation,

@@ -58,11 +58,12 @@ import garden.xeno.symbolum.logic.*
  * reading writes the `t`-th iterate of the shortcut Collatz map as a series over the residues modulo
  * `2^t` whose coefficients are the transforms of each class's slope and offset.
  *
- * == Parity ==
+ * == Parity and bits ==
  *
  * Published here and derived in [[Parity]], as `docs/adr/0099` records: the parity of a sum and of
- * an absolute difference. None of it is about the complex numbers: it is here because
- * [[GilbreathPascal]] reads it and the steps it is written in are the ones they share.
+ * an absolute difference; and agreement modulo `2^t` as agreement of the bits below `t`. None of it is
+ * about the complex numbers: it is here because [[Terras]] and [[GilbreathPascal]] read it and the
+ * steps it is written in are the ones they share.
  *
  * == Triangular maps ==
  *
@@ -409,7 +410,7 @@ object Complex {
       collatz <- Located.theory(CollatzFourier)(CollatzFourier.prove(kit, semiring, recursion, base ++ fundamental ++ fourier))
       parity <- Located.theory(Parity)(Parity.prove(kit, semiring, base))
       triangular <- Located.theory(Triangular)(Triangular.prove(kit, semiring, base))
-      terras <- Located.theory(Terras)(Terras.prove(kit, semiring, recursion, base ++ collatz ++ triangular))
+      terras <- Located.theory(Terras)(Terras.prove(kit, semiring, recursion, base ++ collatz ++ parity ++ triangular))
       family <- Located.theory(RuleFamily)(RuleFamily.prove(kit, semiring, recursion, base ++ triangular))
       ruleThirty <- Located.theory(RuleThirty)(RuleThirty.prove(kit, semiring, recursion, base ++ fundamental ++ fourier ++ triangular ++ family))
       gilbreath <- Located.theory(Gilbreath)(Gilbreath.prove(kit, semiring, recursion, base))

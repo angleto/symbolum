@@ -35,12 +35,13 @@ import garden.xeno.symbolum.logic.*
  * `T^j(n)`, through `COLLATZ_ITERATE_FIRST`. `TERRAS_BALANCED` is `TRIANGULAR_BALANCED` read through
  * the two: over `n < 2^(j + 1)`, `T^j(n)` is odd as often as even. It assumes only the shortcut map
  * and its iterate; the parity vector is taken from `TERRAS_EXISTS` inside the proof.
+ * `TERRAS_PARITIES` is the theorem as Terras states it and mentions no vector: `m` and `n` agree
+ * modulo `2^t` exactly when `T^j(m)` and `T^j(n)` have the same parity for every `j < t`. It is
+ * `TERRAS_TRIANGULAR`, `TERRAS_BITS` and [[Parity]]'s `NUM_MOD_POW_BITS` together.
  *
  * == What they do not say ==
  *
- * Nothing about a single orbit, stopping times or the density statement Terras derives from this;
- * and the statement as the equivalence "agree modulo `2^t` exactly when the first `t` parities
- * agree" is not written, though it is `TERRAS_TRIANGULAR` and `TERRAS_BITS` together.
+ * Nothing about a single orbit, stopping times or the density statement Terras derives from this.
  */
 private[theories] object Terras {
 
@@ -63,6 +64,10 @@ private[theories] object Terras {
   private val Step = "(step:num->num)"
   private val It = "(iterate:num->num->num)"
 
+  /** `T^j(x)` and `T^j(y)` have the same parity for every `j` below `t`. `j` is bound here. */
+  private def sameParities(x: String, y: String, t: String): String =
+    s"!j:num. j < $t ==> ((NUM_MOD ($It $x j) 2 = 1) = (NUM_MOD ($It $y j) 2 = 1))"
+
   /** What `Complex` publishes from here, as the text a person checks it by. */
   val Statements: Vector[(String, String)] = Vector(
     "TERRAS_EXISTS" -> s"!step:num->num. ?parity:num->num->num. $Parity",
@@ -73,7 +78,10 @@ private[theories] object Terras {
         s"!j:num. !t:num. !n:num. j < t ==> (${bit("j", vector("t")("n"))}) = (NUM_MOD ($It n j) 2 = 1)"),
     "TERRAS_BALANCED" ->
       (s"!step:num->num. !iterate:num->num->num. ${CollatzFourier.Shortcut} ==> " +
-        s"!j:num. Sum (\\n:num. ${sign(s"NUM_MOD ($It n j) 2 = 1")}) (NUM_POW 2 (SUC j)) = 0")
+        s"!j:num. Sum (\\n:num. ${sign(s"NUM_MOD ($It n j) 2 = 1")}) (NUM_POW 2 (SUC j)) = 0"),
+    "TERRAS_PARITIES" ->
+      (s"!step:num->num. !iterate:num->num->num. ${CollatzFourier.Shortcut} ==> " +
+        s"!t:num. !m:num. !n:num. (${agree("m", "n", "t")}) = (${sameParities("m", "n", "t")})")
   )
 
   private val Order: Vector[(String, Proofs => R[Kernel.Thm])] = Vector(
@@ -82,12 +90,13 @@ private[theories] object Terras {
     "TERRAS_EXISTS" -> (_.exists),
     "TERRAS_TRIANGULAR" -> (_.triangularVector),
     "TERRAS_BITS" -> (_.bits),
-    "TERRAS_BALANCED" -> (_.balanced)
+    "TERRAS_BALANCED" -> (_.balanced),
+    "TERRAS_PARITIES" -> (_.parities)
   )
 
   /**
-   * The facts [[Statements]] names, derived with `kit`; `held` must carry `Triangular`'s facts and
-   * `COLLATZ_ITERATE_FIRST`.
+   * The facts [[Statements]] names, derived with `kit`; `held` must carry `Triangular`'s facts,
+   * [[Parity]]'s and `COLLATZ_ITERATE_FIRST`.
    */
   def prove(kit: ComplexKit, semiring: Semiring, recursion: Kernel.Thm, held: Map[String, Kernel.Thm]): R[Map[String, Kernel.Thm]] = {
     val steps = new NumberSteps(kit, semiring)
@@ -446,6 +455,56 @@ private[theories] object Terras {
           } yield out
         }
         out <- gen(proved, jv).flatMap(rules.disch(hT, _)).flatMap(gen(_, stepV, iterateV))
+      } yield out
+    }
+
+    /**
+     * Agreeing modulo `2^t` is agreeing on the parity vectors modulo `2^t`, one way because the
+     * vector is triangular and the other because a triangular map is injective there; that is
+     * agreeing on their bits below `t`, which `TERRAS_BITS` reads as the parities.
+     */
+    def parities: R[Kernel.Thm] = {
+      val T = "(t:num)"; val J = "(j:num)"
+      def vectorAt(z: String): String = vector(T)(z)
+      def odd(z: String): String = s"NUM_MOD ($It $z $J) 2 = 1"
+      for {
+        held <- assumed(CollatzFourier.Shortcut)
+        (hT, h) = held
+        hs <- split(h)
+        exists <- spec(known("TERRAS_EXISTS"), stepV)
+        proved <- choose(exists, "parity") { (_, eqs) =>
+          for {
+            pe <- split(eqs)
+            mapEqs <- conjs(hs(0), hs(1), pe(0), pe(1))
+            allEqs <- conjs(hs(0), hs(1), hs(2), hs(3), pe(0), pe(1))
+            triangularAt <- spec(known("TERRAS_TRIANGULAR"), stepV, parityV).flatMap(mp(_, mapEqs)).flatMap(spec(_, tv))
+            keeps <- rules.conjElim1(triangularAt).flatMap(at(_, s"${agree(M, N, T)} ==> ${agree(vectorAt(M), vectorAt(N), T)}"))
+            map <- term(s"(parity:num->num->num) $T", Maps)
+            separates <- spec(known("TRIANGULAR_INJECTIVE"), map).flatMap(mp(_, triangularAt))
+              .flatMap(at(_, s"${agree(vectorAt(M), vectorAt(N), T)} ==> ${agree(M, N, T)}"))
+            onBits <- at(known("NUM_MOD_POW_BITS"), s"(${agree(vectorAt(M), vectorAt(N), T)}) = " +
+              s"(!j:num. j < $T ==> ((${bit("j", vectorAt(M))}) = (${bit("j", vectorAt(N))})))")
+
+            // under `j < t`, bit `j` of either vector is the parity of the orbit's `j`-th point
+            everyBit <- spec(known("TERRAS_BITS"), stepV, iterateV, parityV).flatMap(mp(_, allEqs))
+            below <- assumed(s"$J < $T")
+            bitOf = (z: String) => at(everyBit, s"$J < $T ==> (${bit(J, vectorAt(z))}) = (${odd(z)})").flatMap(mp(_, below._2))
+            bitM <- bitOf(M); bitN <- bitOf(N)
+            sameBit <- prop(s"(${bit(J, vectorAt(M))}) = (${bit(J, vectorAt(N))})")
+            sameOdd <- prop(s"(${odd(M)}) = (${odd(N)})")
+            onParities <- assumed(s"!j:num. j < $T ==> ((${bit("j", vectorAt(M))}) = (${bit("j", vectorAt(N))}))")
+            toParities <- at(onParities._2, s"$J < $T ==> ((${bit(J, vectorAt(M))}) = (${bit(J, vectorAt(N))}))").flatMap(mp(_, below._2))
+              .flatMap(e => tauto(Seq(e, bitM, bitN), sameOdd)).flatMap(rules.disch(below._1, _)).flatMap(gen(_, jv))
+            onOrbits <- assumed(sameParities(M, N, T))
+            toBits <- at(onOrbits._2, s"$J < $T ==> ((${odd(M)}) = (${odd(N)}))").flatMap(mp(_, below._2))
+              .flatMap(e => tauto(Seq(e, bitM, bitN), sameBit)).flatMap(rules.disch(below._1, _)).flatMap(gen(_, jv))
+            read = Kernel.deductAntisym(toBits, toParities)
+
+            goal <- prop(s"(${agree(M, N, T)}) = (${sameParities(M, N, T)})")
+            out <- tauto(Seq(keeps, separates, onBits, read), goal)
+          } yield out
+        }
+        out <- gen(proved, tv, mv, nv).flatMap(rules.disch(hT, _)).flatMap(gen(_, stepV, iterateV))
       } yield out
     }
   }

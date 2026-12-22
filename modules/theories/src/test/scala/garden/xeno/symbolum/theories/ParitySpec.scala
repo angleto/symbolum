@@ -148,4 +148,14 @@ class ParitySpec extends AnyFlatSpec with Matchers {
     fact("NUM_SUM_FRONT").hypotheses shouldBe empty
     Derivation.axiomsOf(fact("NUM_SUM_FRONT")) shouldBe Derivation.axiomsOf(fact("NUM_SUM_SPLIT"))
   }
+
+  "Agreement modulo a power of two" should "read as agreement of the bits below it, and as nothing one bit off" in {
+    def bit(j: String, y: String): String = s"NUM_MOD (NUM_DIV $y (NUM_POW 2 $j)) 2 = 1"
+    // Past `t = 5` the residue is the number itself, every number read being below 20.
+    reads("NUM_MOD_POW_BITS", new Reading(20))(
+      // one bit too many, which agreement modulo `2^t` does not give
+      s"!t:num. !m:num. !n:num. (NUM_MOD m (NUM_POW 2 t) = NUM_MOD n (NUM_POW 2 t)) = (!j:num. j <= t ==> ((${bit("j", "m")}) = (${bit("j", "n")})))",
+      // one bit too few to give agreement modulo `2^(t + 1)`
+      s"!t:num. !m:num. !n:num. (NUM_MOD m (NUM_POW 2 (SUC t)) = NUM_MOD n (NUM_POW 2 (SUC t))) = (!j:num. j < t ==> ((${bit("j", "m")}) = (${bit("j", "n")})))")
+  }
 }

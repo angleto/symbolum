@@ -63,3 +63,20 @@ of an absolute difference, and the first term taken off a `NUM_SUM`.
   derivation and a new price for every goal that does not.
 - **Publishing `x mod 2 = 0 \/ x mod 2 = 1` as a lemma and leaving the procedure alone.** It repairs
   the instance that was met. The next one is `x mod 3`.
+
+## 2026-12-22: the bits below a power of two
+
+`NUM_MOD_POW_BITS`, published by `Complex` from `Parity.Statements`: `m` and `n` agree modulo `2^t`
+exactly when bit `j` of `m` is bit `j` of `n` for every `j < t`. Bit `j` is written as it is everywhere
+here, `NUM_MOD (NUM_DIV y (NUM_POW 2 j)) 2 = 1`, and no constant is declared for it. By induction on
+`t`: modulo 1 every number agrees and there is no bit below 0, and one bit more is
+`NumberSteps.modEqSplitTheorem` on the left and the last index of the quantifier on the right.
+
+`TERRAS_PARITIES` is what asked for it, `docs/adr/0066` having listed it as missing: under the
+shortcut map's equations, `m` and `n` agree modulo `2^t` exactly when the first `t` parities of their
+orbits agree. `TERRAS_TRIANGULAR` gives the agreement of the two parity vectors one way and
+`TRIANGULAR_INJECTIVE` the other, `NUM_MOD_POW_BITS` reads it on their bits, and `TERRAS_BITS` reads
+those as parities. The statement names no vector: it is taken from `TERRAS_EXISTS` inside the proof.
+
+`tools/verify/perturb-the-bits-below-a-power.sh` puts `j <= t` for `j < t` in each; the proof stops
+both times, and the file has where.
