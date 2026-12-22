@@ -64,7 +64,7 @@ the rejected option attractive, and they will.
 | [0031](0031-a-price-a-bound-chose-is-not-a-price-the-claim-asked-for.md) | A price a bound chose is not a price the claim asked for | accepted, extends 0023 and 0026 |
 | [0032](0032-the-certificate-gains-a-square-and-the-products-do-not-gain-a-degree.md) | The certificate gains a square, and the products do not gain a degree | accepted, spends 0029 |
 | [0033](0033-the-integers-arrive-as-a-prerequisite-and-not-as-stage-four.md) | The integers arrive as a prerequisite, not as stage four of the construction | accepted, extends 0016 |
-| [0034](0034-a-perturbation-harness-is-versioned-and-a-measurement-probe-is-not.md) | A perturbation harness is versioned and a measurement probe is not | accepted |
+| [0034](0034-a-perturbation-harness-is-versioned-and-a-measurement-probe-is-not.md) | A perturbation harness is versioned and a measurement probe is not | accepted, revision proposed by 0101 |
 | [0035](0035-a-change-is-judged-by-what-it-covers.md) | A change is judged by what it covers, and the module average stays beside it | accepted |
 | [0036](0036-a-rationals-denominator-is-a-successor.md) | A rational's denominator is a successor, so the carrier needs no carving | accepted, extends 0016 and 0033 |
 | [0037](0037-the-rewriter-bounds-the-term-and-not-only-the-steps.md) | The rewriter bounds the term and not only the steps | accepted |
@@ -128,3 +128,4 @@ the rejected option attractive, and they will.
 | [0095](0095-inv-zero-is-a-fact-of-the-reals-and-not-a-law.md) | `inv 0 = 0` is a fact of the reals, and not a seventeenth law | accepted |
 | [0096](0096-a-chain-kept-in-one-jvm-is-replayed-from-the-first-edited-development.md) | A chain kept in one JVM is replayed from the first edited development | proposed |
 | [0097](0097-a-document-imports-a-development-beside-the-chain.md) | A document imports a development beside the chain by name | proposed |
+| [0101](0101-the-perturbation-tool-lives-beside-the-harnesses-that-call-it.md) | The perturbation tool lives beside the harnesses that call it | proposed |
