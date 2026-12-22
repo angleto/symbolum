@@ -707,6 +707,8 @@ class DocumentationSpec extends AnyFlatSpec with Matchers {
       "garden.xeno.symbolum.tactics.Find",
       "garden.xeno.symbolum.published.Notebook",
       "garden.xeno.symbolum.published.Check",
+      "garden.xeno.symbolum.lsp.LanguageServer",
+      "garden.xeno.symbolum.temporal.Worker",
       "garden.xeno.symbolum.examples.WhatAClaimCosts",
       "garden.xeno.symbolum.dist.Repl"
     )

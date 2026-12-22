@@ -14,8 +14,8 @@ pays it every time, which makes Symbolum unusable from such a process.
 
 **This is one of three ways Symbolum is packaged, decided by the owner on 2026-12-14, and the
 other two are not affected by it.** The libraries reach a JVM as Maven coordinates, and a long-lived
-JVM process holding them pays the theory once. A Docker image runs Symbolum as a service on a JVM,
-for a caller that wants it over the network, and pays it once per container. The native image is
+JVM process holding them pays the theory once. A Temporal worker on a JVM answers a workflow in any
+language, and pays it once per worker (`docs/adr/0094`). The native image is
 installed directly, not shipped in a container, and is for the caller that neither of those
 serves: a process created for one call, or a program in another language that wants the prover
 inside its own process. This record is about the third, and only a certificate the third issues

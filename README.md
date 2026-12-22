@@ -223,6 +223,7 @@ bin/symbolum-language-server             # for an editor to start: docs/language
 bin/symbolum-notebook                    # a theory and its proofs interactively, at http://127.0.0.1:8642
 bin/symbolum-repl                        # a Scala REPL with the system on the classpath
 bin/symbolum-what-a-claim-costs          # the demonstration of the proof half
+bin/symbolum-worker                      # for a Temporal workflow to ask: docs/temporal-worker.md says how
 
 bin/symbolum -main <class>               # anything else in the jars
 ```
@@ -445,6 +446,7 @@ modules/core        the computer algebra system, published as garden.xeno:symbol
 modules/tactics     the bridge: the algebra system as an oracle whose answers the kernel checks
 modules/published   the proof documents this repository publishes, the checker and the notebook
 modules/lsp         the language server an editor starts, not published
+modules/temporal    the Temporal worker a workflow in any language asks, not published
 modules/examples    runnable demonstrations, not published
 modules/lean        a proof in Lean's export format for two kernels to check, not published
 modules/warm        the chain kept in one process and replayed after an edit, not published
@@ -723,6 +725,7 @@ Test coverage includes:
 | [docs/examples.md](docs/examples.md) | A dozen results the system has proved, each as a page carrying its statement, what it rests on and what it cost; and a table of the areas that have been asked for, with the distance to each measured rather than estimated |
 | [docs/proving.md](docs/proving.md) | The guide to the proof assistant: stating something, proving it, and what the tactics decide |
 | [docs/language.md](docs/language.md) | The proof language: a document of definitions and theorems with structured proofs, checked by the kernel, written without Scala. Every step and method, what a report says, importing and publishing a document, and what it does not do yet. Every example in it is checked by `LanguageSpec` |
+| [docs/temporal-worker.md](docs/temporal-worker.md) | The Temporal worker: starting it, calling it from a workflow in any language, what a failure means, and what happens to a search that outlives its limit |
 | [docs/architecture.md](docs/architecture.md) | The trust boundary, the module graph, the kernel's ten rules, and where a change is dangerous |
 | [docs/evaluation.md](docs/evaluation.md) | Where the system stands against the benchmarks, what can be measured today, where a language model fits and where it must not, and the order to build in |
 | [docs/numerics.md](docs/numerics.md) | The Fourier transform and the Perron eigenvalue: which library they rest on, what it costs a consumer of the published artifact, what stays exact, and why a number from them is never a theorem |

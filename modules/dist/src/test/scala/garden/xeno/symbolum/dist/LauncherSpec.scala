@@ -87,6 +87,11 @@ final class LauncherSpec extends AnyFlatSpec with Matchers {
       ("`main` serves the protocol on the process's own standard streams until the editor closes " +
         "them, so a spec that called it would hang the suite on its stdin; the protocol itself is " +
         "`Server`, which `ServerSpec` speaks to over pipes from `initialize` to `exit`"),
+    "garden.xeno.symbolum.temporal.Worker" ->
+      ("`main` ends the process on a configuration it refuses and otherwise serves a Temporal server " +
+        "until the process is asked to stop, so a spec that called it would end the suite or hang " +
+        "it; the configuration is `Settings`, which `SettingsSpec` enters, and what it serves is " +
+        "`Serving`, which `WorkerSpec` and `AnswersSpec` put requests to over a task queue"),
     "garden.xeno.symbolum.dist.Repl" ->
       ("`main` delegates to the Scala REPL, which reads stdin and does not return, so a spec that " +
         "called it would hang the suite rather than fail it")

@@ -78,9 +78,12 @@ The libraries go to Maven Central from 7.0.13, signed, under the verified namesp
 a project that has never seen this repository resolves them with no token. The releases before it
 are on GitHub Packages only, which asks every reader for a token and is no longer published to.
 
-Two packagings are still to come beside the libraries and the tarball, `docs/adr/0092` being the
-decision that places them: Symbolum as a service in a Docker image on a JVM, and a native image
-installed directly, for a process created for one call or a program in another language.
+A workflow in any language reaches the prover through a Temporal worker, `bin/symbolum-worker` in the
+tarball (`docs/adr/0094`). What it still lacks is a way to stop a search nobody waits for any more: no
+procedure looks at a deadline, so an abandoned one holds its slot until it ends.
+
+One packaging is still to come, `docs/adr/0092`: a native image installed directly, for a process
+created for one call or a program in another language.
 
 ## 6. The build
 
