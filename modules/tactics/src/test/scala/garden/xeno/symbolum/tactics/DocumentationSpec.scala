@@ -676,8 +676,8 @@ class DocumentationSpec extends AnyFlatSpec with Matchers {
       .codeLines(build)
       .count(_.code.contains("publish / skip := true"))
     withClue(
-      "`root`, `examples`, `mark`, `draw`, `dist`, `scan`, `lsp`, `lean`, `warm` and the two fatal-warnings probes " +
-        "are the eleven that do not publish: "
+      "`root`, `examples`, `mark`, `draw`, `dist`, `scan`, `lsp`, `temporal`, `lean`, `warm` and the two fatal-warnings probes " +
+        "are the ones that do not publish: "
     ) {
       // Seven since 2026-09-18, when the two probe projects landed: a source that must not compile
       // and the control that compiles the same source without `-Xfatal-warnings`. Neither is a
@@ -690,7 +690,9 @@ class DocumentationSpec extends AnyFlatSpec with Matchers {
       // landed: it writes a proof as a file for Lean to check, which is a tool run over this
       // repository's library rather than a library anybody builds against. Eleven since 2026-12-19,
       // when `warm` landed: it compiles this checkout's sources and holds the compiler to do it.
-      skipped shouldBe 11
+      // One more since 2026-12-22, when `temporal` landed: a worker started as a program, whose SDK
+      // has no business in a consumer's build either.
+      skipped shouldBe 12
     }
   }
 
