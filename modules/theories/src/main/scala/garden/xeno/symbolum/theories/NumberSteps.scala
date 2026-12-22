@@ -5,7 +5,7 @@ import garden.xeno.symbolum.logic.*
 
 /**
  * Steps over the naturals and over propositions that the derivations beside `Complex` share:
- * `RuleThirty`, `RuleFamily`, `Gilbreath`, `GilbreathPascal` and `Triangular`. Each is a line or two over `ComplexKit` and decides nothing a
+ * `RuleThirty`, `RuleFamily`, `Gilbreath`, `GilbreathPascal`, `Triangular` and `Periods`. Each is a line or two over `ComplexKit` and decides nothing a
  * reader has to trust; what comes out is a theorem the kernel built or a refusal.
  *
  * `numLin` settles a comparison of naturals by carrying it to the reals, where `Linarith` reads it,

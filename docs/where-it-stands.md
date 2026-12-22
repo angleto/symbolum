@@ -1330,10 +1330,11 @@ orbit modulo `2^k` is periodic from its start with least period `2^e` (`TRIANGUL
 `TRIANGULAR_AFFINE` makes `n -> a n + b` an instance for odd `a`, and `RULE_THIRTY_MAP_TRIANGULAR`
 makes Rule 30's map one; the map's residues, injectivity and balance are now read off it, and so is
 the corollary that bit `j` of `F^t(n)` is periodic in `t` with a power of two at most
-`2^(j + 1)` for period, from every start `n` (`RULE_THIRTY_MAP_BIT_PERIOD`). That the **least**
-period of a bit is a power of two is not stated: it needs the least period of a sequence to divide
-every period and a divisor of `2^e` to be a power of two, and `docs/adr/0066` says how far the
-library is from both. Since 2026-12-15 the Collatz parity vector is an instance too,
+`2^(j + 1)` for period, from every start `n` (`RULE_THIRTY_MAP_BIT_PERIOD`). Since
+2026-12-22 the **least** period of a bit is known to be a power of two as well, with the same bound
+(`RULE_THIRTY_MAP_BIT_LEAST_PERIOD`): the least period of a sequence divides every period
+(`LEAST_PERIOD_DIVIDES`), and a divisor of a prime power is a power of that prime
+(`NUM_DIVIDES_PRIME_POW`). `docs/adr/0098` is the decision. Since 2026-12-15 the Collatz parity vector is an instance too,
 in `Terras.scala`: over the shortcut map's two equations, `parity 0 n = n` and
 `parity (t + 1) n = (n mod 2) + 2 parity t (T n)` give the vector of the first `t` parities with the
 orbit's position above it, and every `parity t` is triangular (`TERRAS_TRIANGULAR`), which is

@@ -925,6 +925,24 @@ object Modular {
    */
   val PrimePowCancel: String = "NUM_PRIME_POW_CANCEL"
 
+  /**
+   * `|- !p e d. NUM_PRIME p /\ NUM_DIVIDES d (NUM_POW p e) ==>
+   * ?i. NUM_LE i e /\ d = NUM_POW p i`
+   *
+   * The divisors of a prime power are the powers of that prime up to it, and nothing else. The
+   * converse is [[DividesIntro]] at `NUM_POW_ADD`, and is not stated here.
+   *
+   * **Primality is the whole of it**: `2` divides `4 = 4^1` and is no power of `4`, and `4` divides
+   * `12 = 12^1` and is no power of `12`. It is spent twice, once in [[PrimePowCancel]] and once for
+   * `p` being positive, so that a factor of `p` can be cancelled.
+   *
+   * The induction is on `e` with `d` quantified inside, because the step moves to another divisor.
+   * Where `p` divides `d`, write `d = p * c`: `c` divides `NUM_POW p e` and the hypothesis is asked
+   * about `c`. Where it does not, [[PrimePowCancel]] puts the whole power into the cofactor of `d`,
+   * and what is left for `d` is a divisor of one.
+   */
+  val DividesPrimePow: String = "NUM_DIVIDES_PRIME_POW"
+
   val GcdSym: String = "NUM_GCD_SYM"
 
   /**
@@ -1038,6 +1056,9 @@ object Modular {
     PrimePowCancel ->
       ("!p:num x:num y:num t:num. NUM_PRIME p ==> ~(NUM_DIVIDES p x) ==> " +
         "NUM_DIVIDES (NUM_POW p t) (NUM_MUL x y) ==> NUM_DIVIDES (NUM_POW p t) y"),
+    DividesPrimePow ->
+      ("!p:num e:num d:num. NUM_PRIME p /\\ NUM_DIVIDES d (NUM_POW p e) ==> " +
+        "(?i:num. NUM_LE i e /\\ d = NUM_POW p i)"),
     GcdSym -> "!a:num b:num. NUM_GCD a b = NUM_GCD b a",
     ModOfCong ->
       "!m:num a:num s:num. NUM_CONG m a s ==> NUM_LT s m ==> NUM_MOD a m = s"
@@ -1284,6 +1305,8 @@ object Modular {
       primeTwo <- twoIsPrime(vocabulary, primeDefinition, bound, byZero)
       primePowCancel <- aPrimePowerCancelsACoprimeFactor(
         vocabulary, euclid, primeAbove, introduction, elimination, transitivity, byOne)
+      dividesPrimePow <- aDivisorOfAPrimePowerIsAPower(
+        vocabulary, primeAbove, primePowCancel, introduction, elimination, dividesUnit)
 
       // The connectives against the finished signature, which is also the assertion that nothing
       // was defined into a side branch: `Logic.over` checks the extension rather than assuming it.
@@ -1348,6 +1371,7 @@ object Modular {
         PrimeTwo -> primeTwo,
         Euclid -> euclid,
         PrimePowCancel -> primePowCancel,
+        DividesPrimePow -> dividesPrimePow,
         GcdSym -> gcdSymmetric,
         ModOfCong -> modOfCong
       )
@@ -2158,6 +2182,189 @@ object Modular {
       general <- vocabulary.rules.gen(a, related)
       result <- vocabulary.checked(DividesZero, general)
     } yield result
+  }
+
+  /**
+   * [[DividesPrimePow]]: one induction on the exponent, with the divisor quantified inside.
+   *
+   * Written over the statements as text, each instance of a lemma found by matching it against the
+   * text of the instance wanted, so no step depends on the order a lemma's quantifiers are in.
+   */
+  private def aDivisorOfAPrimePowerIsAPower(
+    vocabulary: Vocabulary,
+    primeAbove: Kernel.Thm,
+    primePowCancel: Kernel.Thm,
+    introduction: Kernel.Thm,
+    elimination: Kernel.Thm,
+    dividesUnit: Kernel.Thm
+  ): Either[LogicError, Kernel.Thm] = {
+    val logic = vocabulary.logic
+    val rules = logic.rules
+    val (p, e, d) = (variable("p"), variable("e"), variable("d"))
+    val (n, i, c, k, j) = (variable("n"), variable("i"), variable("c"), variable("k"), variable("j"))
+
+    def prop(text: String): Either[LogicError, Term] = Parser.proposition(vocabulary.theory, vocabulary.notation, text)
+    def assume(text: String): Either[LogicError, Kernel.Thm] = prop(text).flatMap(t => LogicError.lift(Kernel.assume(t)))
+    def at(lemma: Kernel.Thm, instance: String, premises: Kernel.Thm*): Either[LogicError, Kernel.Thm] =
+      premises.foldLeft(prop(instance).flatMap(rules.specTo(lemma, _)))((acc, q) => acc.flatMap(rules.mp(_, q)))
+    def fact(name: String, instance: String, premises: Kernel.Thm*): Either[LogicError, Kernel.Thm] =
+      vocabulary.fact(name).flatMap(at(_, instance, premises*))
+    def identity(text: String): Either[LogicError, Kernel.Thm] = prop(text).flatMap(vocabulary.semiring.prove)
+    def predicateOf(text: String): Either[LogicError, Term] =
+      prop(text).flatMap(t => logic.destExistsPredicate(t).toRight(NotOfForm("an existential", t)))
+    def chained(first: Kernel.Thm, rest: Kernel.Thm*): Either[LogicError, Kernel.Thm] =
+      rest.foldLeft[Either[LogicError, Kernel.Thm]](Right(first))((acc, q) => acc.flatMap(Conv.trans(_, q)))
+
+    /** `?k. b = a * k` from `NUM_DIVIDES a b`, both given as text. */
+    def witnessOf(a: String, b: String, holds: Kernel.Thm): Either[LogicError, Kernel.Thm] =
+      at(elimination, s"NUM_DIVIDES ($a) ($b) ==> (?w:num. $b = NUM_MUL ($a) w)", holds)
+
+    /** `NUM_DIVIDES a b` from `b = a * w`, all given as text. */
+    def dividing(a: String, b: String, w: String, equation: Kernel.Thm): Either[LogicError, Kernel.Thm] =
+      at(introduction, s"$b = NUM_MUL ($a) ($w) ==> NUM_DIVIDES ($a) ($b)", equation)
+
+    def power(exponent: String): String = s"NUM_POW p ($exponent)"
+    def claimed(divisor: String, exponent: String): String =
+      s"?i:num. NUM_LE i ($exponent) /\\ $divisor = NUM_POW (p:num) i"
+
+    /** The claim at an exponent, from the bound on it and the equation. */
+    def exhibited(divisor: String, exponent: String, witness: Term, bound: Kernel.Thm, equal: Kernel.Thm): Either[LogicError, Kernel.Thm] =
+      for {
+        predicate <- predicateOf(claimed(divisor, exponent))
+        both <- rules.conjIntro(bound, equal)
+        out <- rules.existsIntro(predicate, witness, both)
+      } yield out
+
+    /** `d = NUM_POW p ZERO` with its bound, from `d = SUC ZERO`. */
+    def theUnit(exponent: String, isOne: Kernel.Thm): Either[LogicError, Kernel.Thm] =
+      for {
+        atZero <- fact(Peano.PowAtZero, "NUM_POW p ZERO = SUC ZERO").flatMap(Conv.sym)
+        equal <- Conv.trans(isOne, atZero)
+        padded <- identity(s"NUM_ADD ZERO ($exponent) = $exponent")
+        below <- fact(Peano.AtMostSum, s"NUM_LE ZERO (NUM_ADD ZERO ($exponent))")
+        rule <- Rewrite.Rule.of(logic, padded)
+        bound <- Rewrite.inTheorem(Vector(rule), below)
+        out <- exhibited("d", exponent, vocabulary.zeroTerm, bound, equal)
+      } yield out
+
+    for {
+      prime <- assume("NUM_PRIME p")
+      above <- at(primeAbove, "NUM_PRIME p ==> NUM_LT (SUC ZERO) p", prime)
+      oneIsPositive <- fact(Peano.SuccessorPositive, "NUM_LT ZERO (SUC ZERO)")
+      positive <- rules.conjIntro(oneIsPositive, above).flatMap(
+        fact(Peano.StrictTransitive, "NUM_LT ZERO (SUC ZERO) /\\ NUM_LT (SUC ZERO) p ==> NUM_LT ZERO p", _))
+      middle <- vocabulary.peano.naturals.classical.fact(Classical.ExcludedMiddle)
+
+      base <- for {
+        divides <- assume("NUM_DIVIDES d (NUM_POW p ZERO)")
+        atZero <- fact(Peano.PowAtZero, "NUM_POW p ZERO = SUC ZERO")
+        rule <- Rewrite.Rule.of(logic, atZero)
+        dividesOne <- Rewrite.inTheorem(Vector(rule), divides)
+        isOne <- at(dividesUnit, "NUM_DIVIDES d (SUC ZERO) ==> d = SUC ZERO", dividesOne)
+        found <- theUnit("ZERO", isOne)
+        out <- rules.disch(divides.conclusion, found).flatMap(rules.gen(d, _))
+      } yield out
+
+      step <- for {
+        hypothesis <- assume(s"!d:num. NUM_DIVIDES d (${power("n")}) ==> (${claimed("d", "n")})")
+        divides <- assume(s"NUM_DIVIDES d (${power("SUC n")})")
+        opened <- witnessOf("d", power("SUC n"), divides)
+        cofactor <- assume(s"${power("SUC n")} = NUM_MUL d k")
+        powerPositive <- fact(Peano.PowPositive, s"NUM_LT ZERO p ==> NUM_LT ZERO (${power("n")})", positive)
+        biggerPositive <- fact(Peano.PowPositive, s"NUM_LT ZERO p ==> NUM_LT ZERO (${power("SUC n")})", positive)
+        split <- prop("NUM_DIVIDES p d")
+
+        /* p divides d, so d = p * c and c divides the smaller power */
+        whenItDivides <- for {
+          held <- LogicError.lift(Kernel.assume(split))
+          factored <- witnessOf("p", "d", held)
+          factor <- assume("d = NUM_MUL p c")
+          atSuccessor <- fact(Peano.PowAtSuccessor, s"${power("SUC n")} = NUM_MUL (${power("n")}) p")
+          turned <- identity(s"NUM_MUL p (${power("n")}) = NUM_MUL (${power("n")}) p")
+          backwards <- Conv.sym(atSuccessor)
+          rule <- Rewrite.Rule.of(logic, factor)
+          opened <- Rewrite.inTheorem(Vector(rule), cofactor)
+          regrouped <- identity("NUM_MUL (NUM_MUL p c) k = NUM_MUL p (NUM_MUL c k)")
+          scaled <- chained(turned, backwards, opened, regrouped)
+          smaller <- fact(Peano.MulCancelsLeft,
+            s"NUM_LT ZERO p ==> NUM_MUL p (${power("n")}) = NUM_MUL p (NUM_MUL c k) ==> ${power("n")} = NUM_MUL c k", positive, scaled)
+          partDivides <- dividing("c", power("n"), "k", smaller)
+          reached <- at(hypothesis, s"NUM_DIVIDES c (${power("n")}) ==> (${claimed("c", "n")})", partDivides)
+          instance <- assume(s"NUM_LE i n /\\ c = ${power("i")}")
+          within <- rules.conjElim1(instance)
+          isPower <- rules.conjElim2(instance)
+          powerRule <- Rewrite.Rule.of(logic, isPower)
+          asPower <- Rewrite.inTheorem(Vector(powerRule), factor)
+          turnedBack <- identity(s"NUM_MUL p (${power("i")}) = NUM_MUL (${power("i")}) p")
+          grown <- fact(Peano.PowAtSuccessor, s"${power("SUC i")} = NUM_MUL (${power("i")}) p").flatMap(Conv.sym)
+          equal <- chained(asPower, turnedBack, grown)
+          bound <- successorsKeepAtMost(vocabulary, i, n, within)
+          next <- vocabulary.next(i)
+          found <- exhibited("d", "SUC n", next, bound, equal)
+          withoutIndex <- rules.existsElim(reached, i, found)
+          out <- rules.existsElim(factored, c, withoutIndex)
+        } yield out
+
+        /* p does not divide d, so the whole power divides the cofactor and d divides one */
+        whenItDoesNot <- for {
+          held <- logic.mkNot(split).flatMap(t => LogicError.lift(Kernel.assume(t)))
+          back <- Conv.sym(cofactor)
+          multiple <- identity(s"${power("SUC n")} = NUM_MUL (${power("SUC n")}) (SUC ZERO)")
+          onProduct <- chained(back, multiple)
+          powerDivides <- dividing(power("SUC n"), "NUM_MUL d k", "SUC ZERO", onProduct)
+          cancelled <- at(primePowCancel,
+            s"NUM_PRIME p ==> ~(NUM_DIVIDES p d) ==> NUM_DIVIDES (${power("SUC n")}) (NUM_MUL d k) ==> NUM_DIVIDES (${power("SUC n")}) k",
+            prime, held, powerDivides)
+          remaining <- witnessOf(power("SUC n"), "k", cancelled)
+          rest <- assume(s"k = NUM_MUL (${power("SUC n")}) j")
+          atRest <- LogicError.lift(Term.app(vocabulary.times, d)).flatMap(Conv.apTerm(_, rest))
+          gathered <- identity(s"NUM_MUL d (NUM_MUL (${power("SUC n")}) j) = NUM_MUL (${power("SUC n")}) (NUM_MUL d j)")
+          multipleBack <- Conv.sym(multiple)
+          both <- chained(multipleBack, cofactor, atRest, gathered)
+          one <- fact(Peano.MulCancelsLeft,
+            s"NUM_LT ZERO (${power("SUC n")}) ==> NUM_MUL (${power("SUC n")}) (SUC ZERO) = NUM_MUL (${power("SUC n")}) (NUM_MUL d j) ==> " +
+              "SUC ZERO = NUM_MUL d j", biggerPositive, both)
+          dividesOne <- dividing("d", "SUC ZERO", "j", one)
+          isOne <- at(dividesUnit, "NUM_DIVIDES d (SUC ZERO) ==> d = SUC ZERO", dividesOne)
+          found <- theUnit("SUC n", isOne)
+          out <- rules.existsElim(remaining, j, found)
+        } yield out
+
+        either <- rules.spec(split, middle)
+        found <- rules.disjElim(either, whenItDivides, whenItDoesNot)
+        closed <- rules.existsElim(opened, k, found)
+        discharged <- rules.disch(divides.conclusion, closed).flatMap(rules.gen(d, _))
+        out <- rules.disch(hypothesis.conclusion, discharged).flatMap(rules.gen(n, _))
+      } yield out
+
+      body <- prop(s"!d:num. NUM_DIVIDES d (${power("e")}) ==> (${claimed("d", "e")})")
+      predicate <- LogicError.lift(Term.abs(e, body))
+      induction <- vocabulary.naturalFact(Natural.Induction).flatMap(rules.spec(predicate, _))
+      normal <- Conv.betaNormalise(induction.conclusion)
+      ready <- LogicError.lift(Kernel.eqMp(normal, induction))
+      every <- rules.conjIntro(base, step).flatMap(rules.mp(ready, _)).flatMap(rules.spec(e, _)).flatMap(rules.spec(d, _))
+      both <- assume(s"NUM_PRIME p /\\ NUM_DIVIDES d (${power("e")})")
+      primeHalf <- rules.conjElim1(both)
+      dividesHalf <- rules.conjElim2(both)
+      underPrime <- rules.disch(prime.conclusion, every)
+      out <- rules.mp(underPrime, primeHalf).flatMap(rules.mp(_, dividesHalf)).flatMap(rules.disch(both.conclusion, _))
+      general <- rules.genAll(out, List(p, e, d))
+      result <- vocabulary.checked(DividesPrimePow, general)
+    } yield result
+  }
+
+  /** `NUM_LE (SUC a) (SUC b)` from `NUM_LE a b`: `a` is below `SUC b`, and strictly below is that by definition. */
+  private def successorsKeepAtMost(vocabulary: Vocabulary, a: Term, b: Term, within: Kernel.Thm): Either[LogicError, Kernel.Thm] = {
+    val rules = vocabulary.rules
+    for {
+      above <- vocabulary.fact(Peano.BelowSuccessor).flatMap(rules.spec(b, _))
+      next <- vocabulary.next(b)
+      chain <- vocabulary.fact(Peano.AtMostThenBelow).flatMap(rules.specAll(_, List(a, b, next)))
+      strictly <- rules.conjIntro(within, above).flatMap(rules.mp(chain, _))
+      definition <- vocabulary.peano.definition(Peano.StrictOrder)
+      unfolded <- Conv.unfold(definition, List(a, next))
+      out <- LogicError.lift(Kernel.eqMp(unfolded, strictly))
+    } yield out
   }
 
   /** `|- !a. NUM_DIVIDES (SUC ZERO) a`, with `a` itself as the witness. */

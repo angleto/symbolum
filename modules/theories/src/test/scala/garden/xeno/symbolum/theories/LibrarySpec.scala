@@ -994,8 +994,15 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // `Parity.Statements` and `TERRAS_PARITIES`. Each binds two or more leading quantifiers, and
     // `NUM_SUM_FRONT` and `TERRAS_PARITIES` bind no two of one type, so `AGENTS.md`'s figures move by
     // seven, seven and five.
-    library.entries.size shouldBe 1260
-    library.names.distinct.size shouldBe 1257
+    // 1261 and 1258 with the least periods, 2026-12-22, predicted before the run: eight facts under
+    // eight new names, `NUM_DIVIDES_PRIME_POW` from `Modular`, six from `Periods.Statements` and
+    // `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` from `RuleThirty.Statements`, and no definition. Each binds
+    // two or more leading quantifiers and six bind two of one type, all but `LEAST_PERIOD_EXISTS`
+    // and the bit's, so `AGENTS.md`'s figures move by eight, eight and six.
+    // 1268 and 1265 merged on integrate-wave-one, 2026-12-22: 7 + 8 entries and names, predicted at
+    // the merge.
+    library.entries.size shouldBe 1268
+    library.names.distinct.size shouldBe 1265
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {

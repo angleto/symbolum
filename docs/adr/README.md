@@ -128,4 +128,5 @@ the rejected option attractive, and they will.
 | [0095](0095-inv-zero-is-a-fact-of-the-reals-and-not-a-law.md) | `inv 0 = 0` is a fact of the reals, and not a seventeenth law | accepted |
 | [0096](0096-a-chain-kept-in-one-jvm-is-replayed-from-the-first-edited-development.md) | A chain kept in one JVM is replayed from the first edited development | proposed |
 | [0097](0097-a-document-imports-a-development-beside-the-chain.md) | A document imports a development beside the chain by name | proposed |
+| [0098](0098-a-least-period-is-written-out-as-its-clauses-and-not-named.md) | A least period is written out as its clauses, and not named by a constant | proposed |
 | [0099](0099-a-denied-equation-of-naturals-is-its-two-strict-orders.md) | A denied equation of naturals is spent as its two strict orders, and parity is published once | proposed |

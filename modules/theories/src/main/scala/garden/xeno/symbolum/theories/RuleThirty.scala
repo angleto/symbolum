@@ -34,8 +34,8 @@ import garden.xeno.symbolum.logic.*
  * holds of its iterates over residues, that they keep them, separate them and balance every bit, is
  * read off the theorems about triangular maps, and so is `RULE_THIRTY_MAP_BIT_PERIOD`: bit `j` of
  * `F^t(n)`, as a sequence in `t`, has a power of two at most `2^(j + 1)` for period, from every
- * start. That its least period is a power of two is not stated, `docs/adr/0066` (2026-12-15) says
- * what it needs. What is proved here about the map is what is Rule
+ * start; `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` says the least period is one too, which
+ * [[Periods]] reads off the first. What is proved here about the map is what is Rule
  * 30's own: `G_ZERO` and `G_LENGTH`, that a row grows two bits a step, and the bridge to the rows.
  *
  * == The Walsh transform ==
@@ -103,6 +103,13 @@ private[theories] object RuleThirty {
   private def bitPeriod(j: String, n: String): String =
     s"?e:num. e <= SUC $j /\\ (!t:num. (${bit(j, s"$It $n (t + NUM_POW 2 e)")}) = (${bit(j, s"$It $n t")}))"
 
+  /**
+   * Bit `j` of the orbit of `n` has `2^e` for its **least** period, for some `e <= j + 1`: `2^e` is a
+   * period and no positive number below it is one.
+   */
+  private def bitLeastPeriod(j: String, n: String): String =
+    Periods.leastIsPower(t => bit(j, s"$It $n ($t)"), "2", s"SUC $j")
+
   private def over(claim: String): String = s"!run:(num->bool)->num->num->bool. $Rule ==> $claim"
 
   private val Width = "2 * t + 1"
@@ -145,6 +152,7 @@ private[theories] object RuleThirty {
     "RULE_THIRTY_MAP_BALANCED" -> overMap(
       s"!t:num. !j:num. Sum (\\n:num. ${sign(bit("j", s"$It n t"))}) (NUM_POW 2 (SUC j)) = 0"),
     "RULE_THIRTY_MAP_BIT_PERIOD" -> overMap(s"!j:num. !n:num. ${bitPeriod("j", "n")}"),
+    "RULE_THIRTY_MAP_BIT_LEAST_PERIOD" -> overMap(s"!j:num. !n:num. ${bitLeastPeriod("j", "n")}"),
     "RULE_THIRTY_MAP_WALSH_FORM" -> overMap(
       s"!t:num. !j:num. !n:num. ${sign(bit("j", s"$It n t"))} = Sum (\\s:num. " +
         s"Sum (\\y:num. ${sign(bit("j", s"$It y t"))} * ${chi("s", "y", "SUC j")}) (NUM_POW 2 (SUC j)) / real_of_num (NUM_POW 2 (SUC j)) * " +
@@ -192,6 +200,7 @@ private[theories] object RuleThirty {
     "RULE_THIRTY_MAP_ROW_LENGTH" -> (_.mapRowLength),
     "RULE_THIRTY_MAP_BALANCED" -> (_.mapBalanced),
     "RULE_THIRTY_MAP_BIT_PERIOD" -> (_.mapBitPeriod),
+    "RULE_THIRTY_MAP_BIT_LEAST_PERIOD" -> (_.mapBitLeastPeriod),
     "RULE_THIRTY_MAP_WALSH_FORM" -> (_.mapWalshForm),
     "BELOW_POWER" -> (_.steps.belowPowerTheorem),
     "RULE_THIRTY_MAP_EXISTS" -> (_.mapExists),
@@ -1282,6 +1291,43 @@ private[theories] object RuleThirty {
               all <- conj(ps(0), periodic)
               witness <- nm("e:num")
               out <- introduce(predicate, witness, all)
+            } yield out
+          }
+          out <- gen(proved, jv, nv)
+        } yield out
+      }
+
+    /**
+     * The least period of bit `j` of the orbit of `n` is a power of two at most `2^(j + 1)`.
+     * `RULE_THIRTY_MAP_BIT_PERIOD` gives one power of two that is a period, and
+     * `LEAST_PERIOD_PRIME_POW`, at the sequence of that bit and at the prime two, gives the least.
+     */
+    def mapBitLeastPeriod: R[Kernel.Thm] =
+      mapRule { _ =>
+        val (jv, nv) = (Term.variable("jb", Numbers), Term.variable("nb", Numbers))
+        val J = "(jb:num)"; val N = "(nb:num)"; val E = "(e:num)"
+        val cell = (t: String) => bit(J, s"$It $N ($t)")
+        for {
+          some <- underMap("RULE_THIRTY_MAP_BIT_PERIOD").flatMap(at(_, bitPeriod(J, N)))
+          sequence <- term(s"\\t:num. ${cell("t")}", Rows)
+          general = Kernel.instType(Map(Classical.TypeVariable -> Type.Bool), k("LEAST_PERIOD_PRIME_POW"))
+          least <- rules.specPrefix(general, List(sequence)).flatMap(beta)
+          twoIs <- numLinText(Seq.empty, "(2:num) = SUC (SUC 0)")
+          prime <- fact("NUM_PRIME_TWO").flatMap(p => Conv.sym(twoIs).flatMap(rw(_, p)))
+          wanted <- predicateOf(bitLeastPeriod(J, N))
+          proved <- choose(some, "e") { (_, inst) =>
+            for {
+              ps <- split(inst)
+              premises <- conj(prime, ps(1))
+              power <- at(least, s"NUM_PRIME 2 /\\ ${Periods.period(cell, s"NUM_POW 2 $E")} ==> ${Periods.leastIsPower(cell, "2", E)}").flatMap(mp(_, premises))
+              out <- choose(power, "i") { (i, holds) =>
+                for {
+                  clauses <- split(holds)
+                  bound <- numLinText(Seq(clauses(0), ps(0)), s"(i:num) <= SUC $J")
+                  all <- conjs(bound, clauses(1), clauses(2))
+                  out <- introduce(wanted, i, all)
+                } yield out
+              }
             } yield out
           }
           out <- gen(proved, jv, nv)

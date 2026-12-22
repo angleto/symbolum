@@ -211,6 +211,11 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     // `Triangular.Statements` gives. It declares nothing, and `RuleThirty` reads it.
     "Triangular" -> NotADevelopment,
 
+    // Not a development, for the same reason: periods of a sequence, whose facts are the map
+    // `Periods.prove` returns and are published in `Complex.facts` under the names
+    // `Periods.Statements` gives. It declares nothing, and `RuleThirty` reads it.
+    "Periods" -> NotADevelopment,
+
     // Not a development, for the same reason: Terras' theorem, the Collatz parity vector as a
     // triangular map, whose facts are the map `Terras.prove` returns and are published in
     // `Complex.facts` under the names `Terras.Statements` gives. It declares nothing.
@@ -231,7 +236,7 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     "ComplexKit" -> NotADevelopment,
 
     // Not a development and no derivation either, for `ComplexKit`'s reason: the steps over the
-    // naturals that `RuleThirty`, `RuleFamily`, `Gilbreath`, `GilbreathPascal` and `Triangular` share. The facts it
+    // naturals that `RuleThirty`, `RuleFamily`, `Gilbreath`, `GilbreathPascal`, `Triangular` and `Periods` share. The facts it
     // proves for itself, an equation between propositions opened into two implications, `n < m` from
     // `~(m <= n)`, six about remainders modulo a power of two and the bits they hold and eight about
     // halving, are proved again in each instance and published by none.

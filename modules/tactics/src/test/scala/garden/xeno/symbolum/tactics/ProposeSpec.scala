@@ -547,7 +547,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // the merge and confirmed by the run of the merged tree.
     // 1139 with the parities and bits of the naturals, 2026-12-22, predicted before the run: the
     // shortcut map's equations on `TERRAS_PARITIES`, the other six facts being equations. Plus one.
-    proposals.size shouldBe 1139
+    // 1146 with the least periods, 2026-12-22, predicted before the run: one antecedent on each of the
+    // eight, a conjunction being one here. Plus eight.
+    // 1147 merged on integrate-wave-one, 2026-12-22: the two branches' 1 + 8, predicted at the merge.
+    proposals.size shouldBe 1147
     proposals.map(_.from).distinct.size should be > 10
     proposals.map(_.source).distinct shouldBe Vector(Propose.Source.Weakened)
     proposals.count(_.change.isEmpty) shouldBe 0
