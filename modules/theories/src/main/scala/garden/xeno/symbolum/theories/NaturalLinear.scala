@@ -14,6 +14,11 @@ import garden.xeno.symbolum.logic.*
  * naturals reaches the reals and the only place it does: `m < SUC n ==> m <= n` is proved, and a
  * claim that needs more of it than that, `0 < k ==> n * k = 1 ==> k = 1` for one, is refused.
  *
+ * A denied equation, a hypothesis or the denial of one disjunct of the goal, is read as the two
+ * strict orders it leaves, each tried in turn, so `x < 2 ==> x = 0 \/ x = 1` is proved;
+ * `docs/adr/0099` is the decision, and `NumberSteps.Budget` bounds how many facts one goal may hand
+ * to `Linarith` that way.
+ *
  * It was written for the derivations beside `Complex` and stayed private to this module. The proof
  * language's `arith` was its first caller outside it and the tactic surface, `Prove`, is the
  * second: until 2026-12-11 `!n:num. !m:num. 0 < n ==> 0 < m ==> 0 < n + m` was refused there while

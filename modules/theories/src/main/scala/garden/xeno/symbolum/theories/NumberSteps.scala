@@ -161,8 +161,7 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * A denied comparison of naturals as the comparison the other way round, which the naturals'
    * total order makes it: `~(a < b)` is `b <= a` and `~(a <= b)` is `b < a`. `None` for anything
    * else, and in particular for `~(a = b)`, which is no single comparison: it is `a < b \/ b < a`,
-   * and taking it would mean splitting every goal it appears beside into two, which nothing here
-   * does. A fact of that shape is refused by [[lifted]] as it always was.
+   * and [[splitting]] is what takes it, one order at a time.
    */
   def turned(thm: Kernel.Thm): Option[R[Kernel.Thm]] =
     logic.destNot(thm.conclusion).flatMap(comparison).map { case (name, a, b) =>
@@ -182,23 +181,119 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
     case _ => Term.destEq(term).exists(e => Term.typeOf(e._1) == Reals)
   }
 
+  /** An equation between naturals. */
+  def equates(term: Term): Boolean = Term.destEq(term).exists(e => Term.typeOf(e._1) == Numbers)
+
   /**
    * A comparison or an equation of naturals, the denial of one, or a conjunction or a disjunction of
-   * them, from comparisons and equations of naturals and denials of comparisons, by `Linarith` over
-   * their images.
+   * them, from comparisons and equations of naturals and their denials, by `Linarith` over their
+   * images.
+   *
+   * [[unsplit]] is asked first, over the facts that are not denied equations, and [[splitting]] only
+   * where it refused and there is a denied equation to spend: one among the facts, or the denial of
+   * an equation that is a disjunct of the goal. So whatever `unsplit` proves keeps its derivation,
+   * and what both refuse is refused with `unsplit`'s reason, unless it was
+   * [[NumberSteps.Budget]] that ended the search, which is said instead.
    */
   def numLin(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
+    separated(facts).flatMap { case (rest, apart) =>
+      unsplit(rest, goal).left.flatMap { refusal =>
+        if (apart.isEmpty && !offersEquation(goal)) Left(refusal)
+        else
+          splitting(new NumberSteps.Spent(goal), rest, apart, goal).left.map {
+            case bound @ BoundReached(NumberSteps.BudgetName, _, _, _) => bound
+            case _ => refusal
+          }
+      }
+    }
+
+  /** Whether some disjunct of `goal`, other than the last of its disjunction, is an equation of naturals. */
+  private def offersEquation(goal: Term): Boolean =
+    logic.destConj(goal).exists(p => offersEquation(p._1) || offersEquation(p._2)) ||
+      logic.destDisj(goal).exists(p => equates(p._1) || offersEquation(p._2))
+
+  /**
+   * `facts` with the denied equations of naturals set apart, a conjunction holding one being opened to
+   * reach it. A fact with none in it is left as it was given.
+   */
+  private def separated(facts: Seq[Kernel.Thm]): R[(Vector[Kernel.Thm], Vector[Kernel.Thm])] = {
+    def denies(term: Term): Boolean =
+      logic.destConj(term).exists(p => denies(p._1) || denies(p._2)) || logic.destNot(term).exists(equates)
+    facts.foldLeft[R[(Vector[Kernel.Thm], Vector[Kernel.Thm])]](Right((Vector.empty, Vector.empty))) { (acc, fact) =>
+      acc.flatMap { case (rest, apart) =>
+        if (!denies(fact.conclusion)) Right((rest :+ fact, apart))
+        else if (logic.destNot(fact.conclusion).isDefined) Right((rest, apart :+ fact))
+        else
+          for {
+            l <- rules.conjElim1(fact)
+            r <- rules.conjElim2(fact)
+            inner <- separated(Seq(l, r))
+          } yield (rest ++ inner._1, apart ++ inner._2)
+      }
+    }
+  }
+
+  /**
+   * `goal` from `facts` and the denied equations `apart`, each read as one of the two strict orders it
+   * leaves: `~(a = b)` is `a < b` or `b < a`, and the goal is proved under both.
+   *
+   * `x < 2 ==> x = 0 \/ x = 1` is the shape that asked for it: with `~(x = 0)` in hand `x = 1` still
+   * does not follow for `Linarith`, which reads no denial of an equation, and it follows under
+   * `x < 0` because nothing is, and under `0 < x` because a strict bound crosses as a gap of one.
+   *
+   * An equation is split on only where the goal is a single claim and the facts without it did not
+   * settle it, and the search stops at the first case it cannot prove, so a goal that is refused
+   * costs about one attempt per denied equation. One that is proved can cost two to the power of
+   * their number when each order leaves the other equations open, and [[NumberSteps.Budget]] bounds
+   * that.
+   */
+  private def splitting(spent: NumberSteps.Spent, facts: Vector[Kernel.Thm], apart: Vector[Kernel.Thm], goal: Term): R[Kernel.Thm] =
+    (logic.destConj(goal), logic.destDisj(goal)) match {
+      case (Some((l, r)), _) =>
+        for { a <- splitting(spent, facts, apart, l); b <- splitting(spent, facts, apart, r); out <- conj(a, b) } yield out
+      case (_, Some((l, r))) =>
+        byDenying(l, r) { denial =>
+          if (equates(l)) splitting(spent, facts, apart :+ denial, r)
+          else splitting(spent, if (turned(denial).isDefined) facts :+ denial else facts, apart, r)
+        }
+      case _ =>
+        spent.attempt(facts.length).flatMap(_ => unsplit(facts, goal)).left.flatMap {
+          case bound @ BoundReached(NumberSteps.BudgetName, _, _, _) => Left(bound)
+          case refusal =>
+            apart.headOption.toRight(refusal).flatMap(first =>
+              onEitherSide(first, goal)(side => splitting(spent, facts :+ side, apart.tail, goal)))
+        }
+    }
+
+  /** `goal` from `unequal`, which is `~(a = b)`, when `close` proves it from `a < b` and from `b < a`. */
+  private def onEitherSide(unequal: Kernel.Thm, goal: Term)(close: Kernel.Thm => R[Kernel.Thm]): R[Kernel.Thm] =
+    for {
+      sides <- logic.destNot(unequal.conclusion).flatMap(Term.destEq).toRight(NotOfForm("a denied equation of naturals", unequal.conclusion))
+      (a, b) = sides
+      total <- instance("(a:num) < (b:num) \\/ a = b \\/ b < a", "a" -> a, "b" -> b)
+        .flatMap(tg => fact("NUM_LT_TOTAL").flatMap(rules.specToReduced(_, tg)))
+      cases <- logic.destDisj(total.conclusion).toRight(NotOfForm("a disjunction", total.conclusion))
+      rest <- logic.destDisj(cases._2).toRight(NotOfForm("a disjunction", cases._2))
+      below <- LogicError.lift(Kernel.assume(cases._1)).flatMap(close)
+      same <- LogicError.lift(Kernel.assume(rest._1)).flatMap(rules.notElim(unequal, _)).flatMap(rules.falsityElim(goal, _))
+      above <- LogicError.lift(Kernel.assume(rest._2)).flatMap(close)
+      others <- LogicError.lift(Kernel.assume(cases._2)).flatMap(rules.disjElim(_, same, above))
+      out <- rules.disjElim(total, below, others)
+    } yield out
+
+  /** [[numLin]] with no denied equation spent. */
+  private def unsplit(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     logic.destConj(goal) match {
-      case Some((l, r)) => for { a <- numLin(facts, l); b <- numLin(facts, r); out <- conj(a, b) } yield out
+      case Some((l, r)) => for { a <- unsplit(facts, l); b <- unsplit(facts, r); out <- conj(a, b) } yield out
       case None if logic.destDisj(goal).isDefined =>
         val (l, r) = logic.destDisj(goal).get
         either(facts, l, r)
       case None if logic.destNot(goal).isDefined => denied(facts, logic.destNot(goal).get)
-      case None if Term.destEq(goal).exists(e => Term.typeOf(e._1) == Numbers) =>
+      case None if equates(goal) =>
         val (a, b) = Term.destEq(goal).get
         for {
-          up <- instance("(a:num) <= (b:num)", "a" -> a, "b" -> b).flatMap(numLin(facts, _))
-          down <- instance("(b:num) <= (a:num)", "a" -> a, "b" -> b).flatMap(numLin(facts, _))
+          up <- instance("(a:num) <= (b:num)", "a" -> a, "b" -> b).flatMap(unsplit(facts, _))
+          down <- instance("(b:num) <= (a:num)", "a" -> a, "b" -> b).flatMap(unsplit(facts, _))
           anti <- instance("(a:num) <= (b:num) /\\ b <= a ==> a = b", "a" -> a, "b" -> b)
             .flatMap(tg => fact("NUM_LE_ANTISYM").flatMap(rules.specToReduced(_, tg)))
           out <- conj(up, down).flatMap(mp(anti, _))
@@ -262,7 +357,7 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * multiplies into `n * k <= n * m`, which the fact contradicts. Asked second rather than instead,
    * so every theorem the direct route already produced keeps its derivation.
    *
-   * It calls [[directly]] and not `numLin` on `0 < 0`, which is what keeps it from asking itself
+   * It calls [[directly]] and not [[unsplit]] on `0 < 0`, which is what keeps it from asking itself
    * the same question again when the facts are not contradictory.
    */
   private def refuted(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
@@ -280,16 +375,16 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * `~p`, for `p` a comparison or an equation of naturals: `p` beside the facts proves `0 < 0`, which
    * `NUM_LT_IRREFL` denies. The facts being contradictory with `p` is the whole of the argument, and
    * it needs no reading of a negation: `p` is assumed as it is written. A denied comparison among the
-   * **facts** is read the other way round by [[turned]], and a denied equation among them is refused
-   * by [[lifted]].
+   * **facts** is read the other way round by [[turned]], and a denied equation among them is spent
+   * by [[splitting]].
    */
   def denied(facts: Seq[Kernel.Thm], p: Term): R[Kernel.Thm] =
-    if (comparison(p).isEmpty && !Term.destEq(p).exists(e => Term.typeOf(e._1) == Numbers))
+    if (comparison(p).isEmpty && !equates(p))
       Left(NotOfForm("a comparison of naturals, or the denial of one", p))
     else
       for {
         assumed <- LogicError.lift(Kernel.assume(p))
-        absurd <- instance("(0:num) < 0").flatMap(numLin(facts :+ assumed, _))
+        absurd <- instance("(0:num) < 0").flatMap(unsplit(facts :+ assumed, _))
         irreflexive <- instance("~((0:num) < 0)").flatMap(tg => fact("NUM_LT_IRREFL").flatMap(rules.specToReduced(_, tg)))
         falsity <- rules.notElim(irreflexive, absurd)
         out <- rules.notIntro(p, falsity)
@@ -301,19 +396,23 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * round. That is what closes `n < m \/ m <= n` and `m < SUC n ==> m <= n \/ m = n`: neither
    * disjunct follows from the facts alone, and each follows once the other is denied.
    *
-   * Classical, and it has to be: the case split is the excluded middle at `l`, which costs the
-   * choice axiom the chain already charges every development over the reals. `~l` is put among the
-   * facts only when [[turned]] can read it; a denied equation is not, so `a = b \/ p` is proved only
-   * where `a = b` or `p` follows from the facts on its own. Which disjunct is split on is the first
-   * one, so a right-nested `p \/ q \/ s` is split on `p` and then on `q`.
+   * `~l` is put among the facts only when [[turned]] can read it. A denied equation is not, and
+   * [[splitting]] is where `x < 2 ==> x = 0 \/ x = 1` is proved. Which disjunct is split on is the
+   * first one, so a right-nested `p \/ q \/ s` is split on `p` and then on `q`.
    */
-  def either(facts: Seq[Kernel.Thm], l: Term, r: Term): R[Kernel.Thm] =
+  private def either(facts: Seq[Kernel.Thm], l: Term, r: Term): R[Kernel.Thm] =
+    byDenying(l, r)(denial => unsplit(if (turned(denial).isDefined) facts :+ denial else facts, r))
+
+  /**
+   * `l \/ r` when `close` proves `r` from `~l`. Classical, and it has to be: the case split is the
+   * excluded middle at `l`, which costs the choice axiom the chain already charges every development
+   * over the reals.
+   */
+  private def byDenying(l: Term, r: Term)(close: Kernel.Thm => R[Kernel.Thm]): R[Kernel.Thm] =
     for {
       notL <- logic.mkNot(l)
       holds <- LogicError.lift(Kernel.assume(l)).flatMap(rules.disjIntro1(r, _))
-      denial <- LogicError.lift(Kernel.assume(notL))
-      usable = if (turned(denial).isDefined) facts :+ denial else facts
-      other <- numLin(usable, r).flatMap(rules.disjIntro2(l, _))
+      other <- LogicError.lift(Kernel.assume(notL)).flatMap(close).flatMap(rules.disjIntro2(l, _))
       out <- classical.cases(l, holds, other)
     } yield out
 
@@ -910,5 +1009,37 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
       halfAll <- gen(half, jv)
       out <- conj(zero, halfAll).flatMap(gen(_, xv))
     } yield out
+  }
+}
+
+private[theories] object NumberSteps {
+
+  /**
+   * How many facts [[NumberSteps.splitting]] may hand to `Linarith` for one goal, an attempt with `n`
+   * facts being charged `n + 1`, before it stops and says so.
+   *
+   * Facts and not attempts, because an attempt's cost grows with what it is handed. Measured on
+   * 2026-12-22 on a machine with four other builds on it: `x < n ==> x = 0 \/ ... \/ x = n - 1`, whose
+   * last attempt carries `n` facts, took 1.3 s at `n = 4`, 28 s at 16 and 69 s at 24, which is 0.2 s an
+   * attempt at the small end and 1.5 s at the large one. That family is charged about `n * n + 2 * n`,
+   * so 512 should admit it up to `n = 21`: that is arithmetic about the charge, and the largest member
+   * put to the procedure under this budget is `n = 5`, in `NaturalLinearSpec`.
+   *
+   * What it does not cover: `n` numbers below `n - 1`, pairwise distinct, whose orders multiply. At
+   * `n = 6` the search stops here, which that spec asserts.
+   */
+  val Budget: Int = 512
+
+  /** The name a refusal gives [[Budget]]. */
+  val BudgetName: String = "NumberSteps.Budget"
+
+  /** What one goal has spent of [[Budget]]. One per call of `numLin`, and never shared. */
+  private final class Spent(goal: Term) {
+    private var handed: Int = 0
+
+    def attempt(facts: Int): Either[LogicError, Unit] = {
+      handed += facts + 1
+      if (handed > Budget) Left(BoundReached(BudgetName, handed, Budget, goal)) else Right(())
+    }
   }
 }

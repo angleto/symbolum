@@ -77,29 +77,23 @@ private[theories] object GilbreathPascal {
   )
 
   /**
-   * Proved on the way and not published, each named here so that a later step reads it rather than
-   * proving it again: the parity of an absolute difference and of a sum, and Pascal's rule summed
-   * against a row, which holds over the naturals exactly and not only modulo 2.
+   * Proved on the way and not published, named here so that a later step reads it rather than proving
+   * it again: Pascal's rule summed against a row, which holds over the naturals exactly and not only
+   * modulo 2. The parities it stands beside are [[Parity]]'s.
    */
   private val Lemmas: Vector[(String, String)] = Vector(
-    "GILBREATH_PARITY_ABS" -> "!a:num. !b:num. NUM_MOD (NUM_SUB a b + NUM_SUB b a) 2 = NUM_MOD (a + b) 2",
-    "GILBREATH_PARITY_ADD" -> "!a:num. !b:num. NUM_MOD (a + b) 2 = NUM_MOD (NUM_MOD a 2 + NUM_MOD b 2) 2",
-    "GILBREATH_PARITY_XOR" -> s"!a:num. !b:num. (${odd("a + b")}) = ~((${odd("a")}) = (${odd("b")}))",
     "GILBREATH_PASCAL_ROWS" -> (s"!r:num->num. !k:num. !i:num. ${binomial("(SUC k)", "i", "r")} = " +
       s"${binomial("k", "i", "r")} + ${binomial("k", "(i + 1)", "r")}")
   )
 
   private val Order: Vector[(String, Proofs => R[Kernel.Thm])] = Vector(
-    "GILBREATH_PARITY_ABS" -> (_.parityAbs),
-    "GILBREATH_PARITY_ADD" -> (_.parityAdd),
-    "GILBREATH_PARITY_XOR" -> (_.parityXor),
     "GILBREATH_PASCAL_ROWS" -> (_.pascalRows),
     "GILBREATH_XOR" -> (_.xor),
     "GILBREATH_PASCAL" -> (_.pascal),
     "GILBREATH_PASCAL_MAP" -> (_.pascalMap)
   )
 
-  /** The facts [[Statements]] names, derived with `kit`; `held` must carry `PASCAL_MAP_BITS`. */
+  /** The facts [[Statements]] names, derived with `kit`; `held` must carry `PASCAL_MAP_BITS` and [[Parity]]'s facts. */
   def prove(kit: ComplexKit, semiring: Semiring, held: Map[String, Kernel.Thm]): R[Map[String, Kernel.Thm]] = {
     val steps = new NumberSteps(kit, semiring)
     ComplexKit.derive(Order, Statements, held)(known => new Proofs(kit, steps, known))
@@ -113,8 +107,6 @@ private[theories] object GilbreathPascal {
     private val rv = Term.variable("r", Rows)
     private val gv = Term.variable("g", Steps)
     private val itv = Term.variable("iterate", Tables)
-    private val av = Term.variable("a", Numbers)
-    private val bv = Term.variable("b", Numbers)
     private val kv = Term.variable("k", Numbers)
     private val iv = Term.variable("i", Numbers)
     private val jv = Term.variable("j", Numbers)
@@ -148,88 +140,6 @@ private[theories] object GilbreathPascal {
         out <- spec(known(name), dv).flatMap(mp(_, h))
       } yield out
 
-    /* ------------------------------------------------------------ parity */
-
-    /**
-     * `|a - b|` and `a + b` have the same parity: with `lo <= hi` the first is `hi - lo` and the
-     * second is `2 lo + (hi - lo)`.
-     */
-    def parityAbs: R[Kernel.Thm] = {
-      val A = v("a"); val B = v("b")
-      val V = s"NUM_SUB $A $B + NUM_SUB $B $A"
-      for {
-        shift <- modTwoShiftTheorem
-        proved <- eitherOrder(A, B) { (lo, hi, le) =>
-          val E = s"NUM_SUB $hi $lo"
-          for {
-            facts <- ordered(le, lo, hi)
-            absolute <- numLinText(facts, s"$V = $E")
-            sum <- numLinText(facts, s"$A + $B = 2 * $lo + $E")
-            moved <- at(shift, s"NUM_MOD (2 * $lo + $E) 2 = NUM_MOD ($E) 2")
-            goal <- prop(s"NUM_MOD ($V) 2 = NUM_MOD ($A + $B) 2")
-            out <- rewriting(Seq(absolute, sum, moved), goal)(byBeta)
-          } yield out
-        }
-        out <- gen(proved, av, bv)
-      } yield out
-    }
-
-    /** The parity of a sum is that of the sum of the remainders: each summand is twice its half plus its remainder. */
-    def parityAdd: R[Kernel.Thm] = {
-      val A = v("a"); val B = v("b")
-      val (qa, ra, qb, rb) = (s"NUM_DIV $A 2", s"NUM_MOD $A 2", s"NUM_DIV $B 2", s"NUM_MOD $B 2")
-      for {
-        shift <- modTwoShiftTheorem
-        halfA <- at(fact("NUM_DIV_MOD"), s"2 * $qa + $ra = $A")
-        halfB <- at(fact("NUM_DIV_MOD"), s"2 * $qb + $rb = $B")
-        regroup <- num(s"2 * ($qa + $qb) + ($ra + $rb) = (2 * $qa + $ra) + (2 * $qb + $rb)")
-        whole <- rw(halfA, regroup).flatMap(rw(halfB, _))
-        moved <- at(shift, s"NUM_MOD (2 * ($qa + $qb) + ($ra + $rb)) 2 = NUM_MOD ($ra + $rb) 2")
-        out <- rw(whole, moved).flatMap(gen(_, av, bv))
-      } yield out
-    }
-
-    /** The remainder of `x` by 2 is 0 or 1, and `close` proves the claim at each value. */
-    private def residue(x: String)(close: (String, Kernel.Thm) => R[Kernel.Thm]): R[Kernel.Thm] = {
-      val Rx = s"NUM_MOD $x 2"
-      for {
-        below <- two.flatMap(t => at(fact("NUM_MOD_LT"), s"(0:num) < 2 ==> $Rx < 2").flatMap(mp(_, t)))
-        split <- numLinText(Seq.empty, s"$Rx <= 0 \\/ 1 <= $Rx")
-        zero <- assume(s"$Rx <= 0").flatMap(le => numLinText(Seq(le), s"$Rx = 0")).flatMap(close("0", _))
-        one <- assume(s"1 <= $Rx").flatMap(ge => numLinText(Seq(ge, below), s"$Rx = 1")).flatMap(close("1", _))
-        out <- rules.disjElim(split, zero, one)
-      } yield out
-    }
-
-    /**
-     * A sum is odd exactly when one summand is: by `GILBREATH_PARITY_ADD` the sum has the parity of
-     * the sum of the two remainders, and each of the four pairs of remainders is read off.
-     */
-    def parityXor: R[Kernel.Thm] = {
-      val A = v("a"); val B = v("b")
-      val (ra, rb) = (s"NUM_MOD $A 2", s"NUM_MOD $B 2")
-      for {
-        added <- lemma("GILBREATH_PARITY_ADD").flatMap(at(_, s"NUM_MOD ($A + $B) 2 = NUM_MOD ($ra + $rb) 2"))
-        falseEq <- zeroOneFalse
-        trueEq <- oneOneTrue
-        goal <- prop(s"(${odd(s"$A + $B")}) = ~((${odd(A)}) = (${odd(B)}))")
-        proved <- residue(A) { (x, atA) =>
-          residue(B) { (y, atB) =>
-            val (q, value) = (x.toInt + y.toInt) match { case 2 => ("1", "0"); case s => ("0", s.toString) }
-            for {
-              written <- numLinText(Seq(atA, atB), s"$ra + $rb = 2 * $q + $value /\\ ($value:num) < 2")
-              unique <- at(fact("NUM_DIV_MOD_UNIQUE"),
-                s"$ra + $rb = 2 * $q + $value /\\ ($value:num) < 2 ==> $q = NUM_DIV ($ra + $rb) 2 /\\ $value = NUM_MOD ($ra + $rb) 2")
-              remainder <- mp(unique, written).flatMap(rules.conjElim2).flatMap(Conv.sym)
-              sumValue <- trans(added, remainder)
-              out <- rewriting(Seq(sumValue, atA, atB, falseEq, trueEq), goal)(tauto(Seq.empty, _))
-            } yield out
-          }
-        }
-        out <- gen(proved, av, bv)
-      } yield out
-    }
-
     /* ------------------------------------------------------------ Pascal's rule against a row */
 
     /**
@@ -246,11 +156,8 @@ private[theories] object GilbreathPascal {
         here <- term(summand(K, m => s"$I + $m"), Rows)
         right <- term(summand(K, m => s"$I + 1 + $m"), Rows)
         shifted <- term(s"\\m:num. NUM_CHOOSE $K (SUC m) * $r ($I + 1 + m)", Rows)
-        zero <- nm("0")
-        sucZero <- nm("SUC 0")
         sucK <- nm(s"SUC $K")
-        // the index moved past the first term: SUC 0 + u = SUC u, and i + SUC u = i + 1 + u
-        front <- numLinText(Seq.empty, s"SUC 0 + ${v("u")} = SUC ${v("u")}").flatMap(gen(_, uv))
+        // the index moved past the first term: i + SUC u = i + 1 + u
         along <- numLinText(Seq.empty, s"$I + SUC ${v("u")} = $I + 1 + ${v("u")}").flatMap(gen(_, uv))
         plusZero <- num(s"$I + 0 = $I")
         one <- fact("NUM_ONE_SUC").flatMap(Conv.sym)
@@ -260,26 +167,22 @@ private[theories] object GilbreathPascal {
         nothing <- num("0 * (x:num) = 0").flatMap(gen(_, Term.variable("x", Numbers)))
 
         // the left side: its first term, then the tail opened by Pascal's rule into two sums
-        splitNext <- fact("NUM_SUM_SPLIT").flatMap(spec(_, next, sucZero, sucK)).flatMap(rw(front, _)).flatMap(rw(along, _))
+        splitNext <- fact("NUM_SUM_FRONT").flatMap(spec(_, next, sucK)).flatMap(rw(along, _))
         tailNext <- prop(s"NUM_SUM (\\u:num. NUM_CHOOSE (SUC $K) (SUC u) * $r ($I + 1 + u)) (SUC $K) = " +
           s"NUM_SUM (\\u:num. NUM_CHOOSE $K u * $r ($I + 1 + u) + NUM_CHOOSE $K (SUC u) * $r ($I + 1 + u)) (SUC $K)")
           .flatMap(goal => rewriting(Seq(pascal, distribute), goal)(byBeta))
         added <- fact("NUM_SUM_ADD").flatMap(spec(_, right, shifted, sucK))
-        firstNext <- fact("NUM_SUM_SUC").flatMap(spec(_, next, zero))
-        emptyNext <- fact("NUM_SUM_ZERO").flatMap(spec(_, next))
         chooseNext <- at(fact("NUM_CHOOSE_ZERO"), s"NUM_CHOOSE (SUC $K) 0 = SUC 0")
 
         // row k from i: split the same way, and extended by its last term, which is zero
-        splitHere <- fact("NUM_SUM_SPLIT").flatMap(spec(_, here, sucZero, sucK)).flatMap(rw(front, _)).flatMap(rw(along, _))
-        firstHere <- fact("NUM_SUM_SUC").flatMap(spec(_, here, zero))
-        emptyHere <- fact("NUM_SUM_ZERO").flatMap(spec(_, here))
+        splitHere <- fact("NUM_SUM_FRONT").flatMap(spec(_, here, sucK)).flatMap(rw(along, _))
         chooseHere <- at(fact("NUM_CHOOSE_ZERO"), s"NUM_CHOOSE $K 0 = SUC 0")
         lastHere <- fact("NUM_SUM_SUC").flatMap(spec(_, here, sucK))
         beyond <- numLinText(Seq.empty, s"$K < SUC $K")
           .flatMap(lt => at(fact("NUM_CHOOSE_ABOVE"), s"$K < SUC $K ==> NUM_CHOOSE $K (SUC $K) = 0").flatMap(mp(_, lt)))
 
         // every first term to `1 * r i`, every vanishing last term to `0 * ...`, then linear arithmetic
-        opened <- Seq(splitNext, tailNext, added, firstNext, emptyNext, splitHere, firstHere, emptyHere, lastHere)
+        opened <- Seq(splitNext, tailNext, added, splitHere, lastHere)
           .foldLeft[R[Vector[Kernel.Thm]]](Right(Vector.empty)) { (acc, e) =>
             for {
               done <- acc
@@ -296,15 +199,15 @@ private[theories] object GilbreathPascal {
 
     /* ------------------------------------------------------------ the table modulo 2 */
 
-    /** An entry is odd exactly when one of the two above it is: `GILBREATH_PARITY_ABS`, then `GILBREATH_PARITY_XOR`. */
+    /** An entry is odd exactly when one of the two above it is: `NUM_PARITY_ABS`, then `NUM_PARITY_XOR`. */
     def xor: R[Kernel.Thm] =
       table { step =>
         val K = v("k"); val I = v("i")
         val A = s"$D $K ($I + 1)"; val B = s"$D $K $I"
         for {
           opened <- spec(step, kv, iv)
-          absolute <- lemma("GILBREATH_PARITY_ABS").flatMap(at(_, s"NUM_MOD (NUM_SUB ($A) ($B) + NUM_SUB ($B) ($A)) 2 = NUM_MOD ($A + $B) 2"))
-          parity <- lemma("GILBREATH_PARITY_XOR").flatMap(at(_, s"(${odd(s"$A + $B")}) = ~((${odd(A)}) = (${odd(B)}))"))
+          absolute <- at(known("NUM_PARITY_ABS"), s"NUM_MOD (NUM_SUB ($A) ($B) + NUM_SUB ($B) ($A)) 2 = NUM_MOD ($A + $B) 2")
+          parity <- at(known("NUM_PARITY_XOR"), s"(${odd(s"$A + $B")}) = ~((${odd(A)}) = (${odd(B)}))")
           goal <- prop(s"(${odd(s"$D (SUC $K) $I")}) = ~((${odd(B)}) = (${odd(A)}))")
           proved <- rewriting(Seq(opened, absolute), goal)(tauto(Seq(parity), _))
           out <- gen(proved, kv, iv)
@@ -313,7 +216,7 @@ private[theories] object GilbreathPascal {
 
     /**
      * The table modulo 2 is Pascal's triangle against row 0: by induction on the row, each step the
-     * parity of an absolute difference, `GILBREATH_PARITY_ADD` both ways around the hypothesis, and
+     * parity of an absolute difference, `NUM_PARITY_ADD` both ways around the hypothesis, and
      * `GILBREATH_PASCAL_ROWS`, which holds exactly.
      */
     def pascal: R[Kernel.Thm] =
@@ -342,11 +245,11 @@ private[theories] object GilbreathPascal {
               val TA = binomial(K, s"($I + 1)"); val TB = binomial(K, I)
               for {
                 opened <- spec(step, kk, iv)
-                absolute <- lemma("GILBREATH_PARITY_ABS").flatMap(at(_, s"NUM_MOD (NUM_SUB ($A) ($B) + NUM_SUB ($B) ($A)) 2 = NUM_MOD ($A + $B) 2"))
-                above <- lemma("GILBREATH_PARITY_ADD").flatMap(at(_, s"NUM_MOD ($A + $B) 2 = NUM_MOD (NUM_MOD ($A) 2 + NUM_MOD ($B) 2) 2"))
+                absolute <- at(known("NUM_PARITY_ABS"), s"NUM_MOD (NUM_SUB ($A) ($B) + NUM_SUB ($B) ($A)) 2 = NUM_MOD ($A + $B) 2")
+                above <- at(known("NUM_PARITY_ADD"), s"NUM_MOD ($A + $B) 2 = NUM_MOD (NUM_MOD ($A) 2 + NUM_MOD ($B) 2) 2")
                 atA <- at(ih, s"NUM_MOD ($A) 2 = NUM_MOD ($TA) 2")
                 atB <- at(ih, s"NUM_MOD ($B) 2 = NUM_MOD ($TB) 2")
-                below <- lemma("GILBREATH_PARITY_ADD").flatMap(at(_, s"NUM_MOD ($TA + $TB) 2 = NUM_MOD (NUM_MOD ($TA) 2 + NUM_MOD ($TB) 2) 2"))
+                below <- at(known("NUM_PARITY_ADD"), s"NUM_MOD ($TA + $TB) 2 = NUM_MOD (NUM_MOD ($TA) 2 + NUM_MOD ($TB) 2) 2")
                 swap <- num(s"($TB) + ($TA) = ($TA) + ($TB)")
                 rowsHere <- lemma("GILBREATH_PASCAL_ROWS").flatMap(at(_, s"${binomial(s"(SUC $K)", I)} = $TB + $TA"))
                 target <- prop(s"NUM_MOD ($D (SUC $K) $I) 2 = NUM_MOD (${binomial(s"(SUC $K)", I)}) 2")

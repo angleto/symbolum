@@ -42,6 +42,7 @@ the sort having looked for the text `:real` in the binder, and six of them are f
 3. **`numLin` reads a disjunction**, by cases on the first disjunct, with its denial among the facts
    of the second where it is a denied comparison. A denied comparison among the facts is read the
    other way round, `~(a < b)` as `b <= a` by `NUM_LE_OF_NOT_LT` and `~(a <= b)` as `b < a`.
+   A denied equation is neither, and was dropped or refused until `docs/adr/0099`.
 4. **A comparison the direct route refuses is tried by contradiction.** The direct route proves the
    image of the goal over the reals, and what `Linarith` then denies is the image's denial over the
    reals: for `m < k` that is `real_of_num k < real_of_num m + 1`, which leaves room between `m` and

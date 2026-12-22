@@ -1125,6 +1125,16 @@ object Peano {
    */
   val PartialSumSplit: String = "NUM_SUM_SPLIT"
 
+  /**
+   * `|- !f n. NUM_SUM f (SUC n) = f 0 + NUM_SUM (\i. f (SUC i)) n`
+   *
+   * The recurrence read from the other end: [[PartialSumAtSuccessor]] takes the last term off and
+   * this takes the first. Every argument that moves a sum's index by one wants it, Pascal's rule
+   * summed against a row among them, and without it each wrote [[PartialSumSplit]] at `SUC 0` and
+   * then took `SUC 0 + i` to `SUC i` by hand.
+   */
+  val PartialSumFront: String = "NUM_SUM_FRONT"
+
   val PartialSumCongruenceBelow: String = "NUM_SUM_CONGRUENCE_BELOW"
 
   /**
@@ -1426,6 +1436,8 @@ object Peano {
       ("!f:num -> num. !m:num. !n:num. " +
         "NUM_SUM f (NUM_ADD m n) = " +
         "NUM_ADD (NUM_SUM f m) (NUM_SUM (\\i:num. f (NUM_ADD m i)) n)"),
+    PartialSumFront ->
+      "!f:num -> num. !n:num. NUM_SUM f (SUC n) = NUM_ADD (f ZERO) (NUM_SUM (\\i:num. f (SUC i)) n)",
     PartialSumCongruenceBelow ->
       ("!f:num -> num. !g:num -> num. !n:num. " +
         "(!i:num. NUM_LT i n ==> f i = g i) ==> NUM_SUM f n = NUM_SUM g n"),
@@ -6839,6 +6851,10 @@ object Peano {
       split <- partialSumSplit(
         logic, driver, theory, notation,
         addAtZero, addAtSuccessor, addAssociative, atZero, atSuccessor)
+
+      zeroPlus <- addFacts.get(ZeroPlus).toRight(MissingDefinition(ZeroPlus))
+      successorPlus <- addFacts.get(SuccessorPlus).toRight(MissingDefinition(SuccessorPlus))
+      front <- partialSumFront(logic, theory, notation, zeroPlus, successorPlus, atZero, atSuccessor, split)
     } yield (
       theory,
       definition,
@@ -6847,7 +6863,8 @@ object Peano {
         PartialSumAtSuccessor -> atSuccessor,
         PartialSumCongruenceBelow -> congruence,
         PartialSumMonotoneBelow -> monotone,
-        PartialSumSplit -> split
+        PartialSumSplit -> split,
+        PartialSumFront -> front
       )
     )
   }
@@ -7013,6 +7030,46 @@ object Peano {
       )
 
       result <- rules.gen(start, proved).flatMap(rules.gen(summand, _))
+    } yield result
+  }
+
+  /**
+   * [[PartialSumFront]] from [[PartialSumSplit]] at `SUC ZERO`, with no induction of its own.
+   *
+   * The sum of the first term alone is opened as one closed equation and not by the recurrences as
+   * rules: as rules they would open `NUM_SUM f (SUC n)` as well, which is the left side wanted.
+   */
+  private def partialSumFront(
+    logic: Logic,
+    theory: Theory,
+    notation: Notation,
+    zeroPlus: Kernel.Thm,
+    successorPlus: Kernel.Thm,
+    atZero: Kernel.Thm,
+    atSuccessor: Kernel.Thm,
+    split: Kernel.Thm
+  ): Either[LogicError, Kernel.Thm] = {
+    val rules = logic.rules
+
+    for {
+      statement <- stated(theory, notation, PartialSumFront)
+      stripped <- Logic.stripForall(statement)
+      (outer, inner) = stripped
+      summand <- outer.lift(0).toRight(NotOfForm("a summand", inner))
+      bound <- outer.lift(1).toRight(NotOfForm("a bound", inner))
+      zero <- LogicError.lift(theory.constant("ZERO", TyApp(Natural.TypeName, Nil)))
+      successor <- LogicError.lift(theory.constant("SUC", Type.fun(TyApp(Natural.TypeName, Nil), TyApp(Natural.TypeName, Nil))))
+      one <- LogicError.lift(Term.app(successor, zero))
+
+      addition <- Rewrite.Rule.all(logic, Vector(zeroPlus, successorPlus))
+      apart <- rules.specAll(split, List(summand, one, bound)).flatMap(Rewrite.inTheorem(addition, _))
+
+      empty <- Rewrite.Rule.all(logic, Vector(atZero, zeroPlus))
+      first <- rules.specAll(atSuccessor, List(summand, zero)).flatMap(Rewrite.inTheorem(empty, _))
+      opening <- Rewrite.Rule.all(logic, Vector(first))
+      opened <- Rewrite.inTheorem(opening, apart)
+      _ <- sameAs(inner, opened)
+      result <- rules.genAll(opened, List(summand, bound))
     } yield result
   }
 
