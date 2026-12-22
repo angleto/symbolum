@@ -131,3 +131,4 @@ the rejected option attractive, and they will.
 | [0098](0098-a-least-period-is-written-out-as-its-clauses-and-not-named.md) | A least period is written out as its clauses, and not named by a constant | proposed |
 | [0099](0099-a-denied-equation-of-naturals-is-its-two-strict-orders.md) | A denied equation of naturals is spent as its two strict orders, and parity is published once | proposed |
 | [0101](0101-the-perturbation-tool-lives-beside-the-harnesses-that-call-it.md) | The perturbation tool lives beside the harnesses that call it | proposed |
+| [0102](0102-a-polynomial-over-gf2-is-a-sequence-of-bits-that-ends-carved-as-a-type.md) | A polynomial over GF(2) is a sequence of bits that ends, carved as a type | proposed |

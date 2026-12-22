@@ -432,6 +432,20 @@ object Spellings {
       .delimited("CHANNEL", 3, "\\operatorname{channel}_{#1 \\to #2}(#3)")
       .delimited("VALUE", 6, "V_{#1, #2, #3}(#4, #5, #6)")
       .delimited("INDEPENDENT", 3, "\\operatorname{indep}_{#1, #2}(#3)")
+      /* ------------------------------------------- polynomials over GF(2) */
+      // The two constants carry the field, because `0` and `1` alone are the numbers' on every page
+      // here. The sum in the field is `\bigoplus`, which is not the sum of the naturals.
+      .delimited("GF2_POLY", 1, "\\mathrm{poly}_{2}(#1)")
+      .delimited("GF2_COEFF", 2, "[x^{#2}]\\left(#1\\right)")
+      .binding("GF2_SUM", "\\bigoplus_{#b < #2} #1")
+      .delimited("GF2_ZERO", 0, "0_{\\mathbb{F}_2}")
+      .delimited("GF2_ONE", 0, "1_{\\mathbb{F}_2}")
+      .delimited("GF2_X", 0, "x_{\\mathbb{F}_2}")
+      .operator("GF2_ADD", 2, "#1 + #2", Additive)
+      .operator("GF2_MUL", 2, "#1 \\cdot #2", Multiplicative)
+      .operator("GF2_POW", 2, "#1^{#2}", Multiplicative + 5)
+      .delimited("GF2_EVAL", 2, "\\operatorname{ev}_{#2}(#1)")
+      .delimited("GF2_SQUAREFREE", 1, "\\operatorname{squarefree}(#1)")
       /* ------------------------------------------------ the set defined by rules */
       // Both at arity ONE though each is written with two arguments, and that is the faithful
       // reading rather than a shortcut: `INDUCTIVE f` IS the set, and `INDUCTIVE f x` is that set

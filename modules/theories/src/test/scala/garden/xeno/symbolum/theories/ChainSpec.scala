@@ -167,6 +167,9 @@ class ChainSpec extends AnyFlatSpec with Matchers {
       // The complex numbers, carved on 2026-10-05 from the whole of `prod(real,real)` by a closed
       // predicate, so of arity nought like the integers.
       "complex" -> 0,
+      // The polynomials over GF(2), carved on 2026-12-22 from the sequences of `num -> bool` that are
+      // false from some index on, a closed predicate, so of arity nought.
+      BinaryPolynomial.TypeName -> 0,
       "num" -> 0,
       "prod" -> 2,
       // The rationals and the cuts, in the chain since phase 5 put the construction of the reals
@@ -277,14 +280,16 @@ class ChainSpec extends AnyFlatSpec with Matchers {
     // read `pi` and `acos` and so sit above the circle.
     // **And again on 2026-10-22**, to `Decision`, the seventeenth: finite distributions and the
     // value of an experiment, written in the complex numbers' steps and so above them.
-    chain.widest shouldBe chain.decision
-    chain.widest.theory.constants.keySet shouldBe chain.decision.theory.constants.keySet
+    // **And again on 2026-12-22**, to `BinaryPolynomial`, the eighteenth: a type and its operations,
+    // which read the naturals and are at the end because a type extends the chain's end.
+    chain.widest shouldBe chain.binaryPolynomial
+    chain.widest.theory.constants.keySet shouldBe chain.binaryPolynomial.theory.constants.keySet
     Vector(
       chain.series, chain.peano, chain.modular, chain.product, chain.word, chain.matrix,
       chain.rotation, chain.magnitude, chain.coding, chain.numbering, chain.provability, chain.limit,
       chain.transcendental, chain.concatenation, chain.inductive, chain.integers, chain.inclusion,
       chain.listing, chain.folding, chain.root, chain.continuity, chain.resolving, chain.derivative,
-      chain.integral, chain.circle, chain.complex
+      chain.integral, chain.circle, chain.complex, chain.decision
     ).foreach(earlier =>
       chain.widest.theory.constants.keySet should contain allElementsOf earlier.theory.constants.keySet
     )

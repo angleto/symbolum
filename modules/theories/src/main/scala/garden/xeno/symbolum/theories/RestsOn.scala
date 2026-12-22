@@ -184,7 +184,9 @@ object Reach {
         // The complex numbers, 2026-10-05, in the change that added them.
         "Complex" -> chain.complex.facts,
         // Finite distributions and Blackwell's easy direction, 2026-10-22, in the change that added them.
-        "Decision" -> chain.decision.facts
+        "Decision" -> chain.decision.facts,
+        // Polynomials over GF(2), 2026-12-22, in the change that added them.
+        "BinaryPolynomial" -> chain.binaryPolynomial.facts
       )
     )
 

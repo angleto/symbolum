@@ -124,6 +124,7 @@ class ChainCoverageSpec extends AnyFlatSpec with Matchers {
     "Circle" -> InTheChain,
     "Complex" -> InTheChain,
     "Decision" -> InTheChain,
+    "BinaryPolynomial" -> InTheChain,
     "Collatz" -> BesideTheChain,
     "Divisibility" -> InTheChain,
     "Induct" -> InTheChain,
