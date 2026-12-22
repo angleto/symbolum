@@ -989,8 +989,13 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // nought, predicted before the run.
     // Merged after Gilbreath's table modulo 2: its 1246 and 1243 plus these seven, so 1246 + 7 and
     // 1243 + 7, summed at the merge and confirmed by the run of the merged tree, 2026-12-16.
-    library.entries.size shouldBe 1253
-    library.names.distinct.size shouldBe 1250
+    // 1260 and 1257 with the parities and bits of the naturals, 2026-12-22, predicted before the run:
+    // seven facts under seven new names and no definition, `NUM_SUM_FRONT` of `Peano`, the five of
+    // `Parity.Statements` and `TERRAS_PARITIES`. Each binds two or more leading quantifiers, and
+    // `NUM_SUM_FRONT` and `TERRAS_PARITIES` bind no two of one type, so `AGENTS.md`'s figures move by
+    // seven, seven and five.
+    library.entries.size shouldBe 1260
+    library.names.distinct.size shouldBe 1257
   }
 
   it should "show where the developments overlap rather than pick one arbitrarily" in {
