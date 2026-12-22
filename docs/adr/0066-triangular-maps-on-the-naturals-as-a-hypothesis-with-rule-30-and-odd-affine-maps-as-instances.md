@@ -194,3 +194,11 @@ modulo `2^k`, against least periods found by search without the statements: four
 proof stopped at the step that needed what was taken away: `TRIANGULAR_RETURN_DIFFERENCE` without
 the return at `p`, `TRIANGULAR_LEAST_PERIOD`'s minimality without `0 < q`, and Rule 30's bit read
 through the orbit modulo `2^j` rather than `2^(j + 1)`; the control was green.
+
+## 2026-12-22: the least period of a bit is proved
+
+Both steps the section above finds missing are in the library: `LEAST_PERIOD_DIVIDES` and
+`NUM_DIVIDES_PRIME_POW`. `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` says that the least period of bit `j` of
+the orbit, from every start, is `2^e` with `e <= j + 1`. `docs/adr/0098` is the record, and it keeps
+the form chosen here, the clauses written out and no constant, after counting what a definition
+would shorten.

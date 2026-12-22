@@ -322,8 +322,8 @@ class TriangularSpec extends AnyFlatSpec with Matchers {
    * to 7 and every start below 32, 1 among them, the least period of bit `j` of `F^t(n)`, found by
    * search, is a power of two `2^d` with `d <= j + 1`, and the body holds at `e = d`. The control is
    * `e = d - 1`, which must come out false wherever `d > 0`, or the reading is not reading the bit.
-   * That the least period is itself a power of two is the stronger claim the statement does not
-   * make (`docs/adr/0066`, 2026-12-15); it is read here, over these ranges, and not proved.
+   * That the least period is itself a power of two is the stronger claim, which this statement does
+   * not make and `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` does.
    */
   "RULE_THIRTY_MAP_BIT_PERIOD" should "say that bit j of the orbit of n has a power of two at most 2^(j + 1) for period" in {
     val g = Term.variable("g", Type.fun(Type.Bool, Type.fun(Type.Bool, Type.fun(Numbers, Numbers))))
@@ -344,5 +344,38 @@ class TriangularSpec extends AnyFlatSpec with Matchers {
     }
     info(s"$cases cases, $controls controls false")
     controls should be > 0
+  }
+
+  /**
+   * `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` over the same bits and starts, against the least period a
+   * search finds: the body holds at the exponent of that period and at no other up to `j + 2`. So
+   * two controls are read, a shorter power, which is no period, and a longer one, which is a period
+   * and not the least, counted where `d + 1 <= j + 1` so that the bound is not what fails. The
+   * second is what `RULE_THIRTY_MAP_BIT_PERIOD` accepts and this refuses. A bit that never changes
+   * is among the cases, at `d = 0`: every bit of the orbit of 0, and bit 0 of every orbit.
+   */
+  "RULE_THIRTY_MAP_BIT_LEAST_PERIOD" should "say that the least period of bit j of the orbit of n is 2^e with e <= j + 1" in {
+    val g = Term.variable("g", Type.fun(Type.Bool, Type.fun(Type.Bool, Type.fun(Numbers, Numbers))))
+    val least = opened(claim("RULE_THIRTY_MAP_BIT_LEAST_PERIOD", List(g, itv), List(jv, nv)), ev)
+    val some = opened(claim("RULE_THIRTY_MAP_BIT_PERIOD", List(g, itv), List(jv, nv)), ev)
+    val orbits = new Orbits(ruleThirty)
+    var constant = 0; var shorter = 0; var longer = 0
+    for (j <- 0 to 7; n <- 0L to 31L) {
+      val horizon = (1 << (j + 2)) + 2
+      val period = leastPeriodOf(t => (orbits(n, t) >>> j) & 1L, horizon).getOrElse(fail(s"j = $j, n = $n: no period"))
+      val d = exponentOf(period).getOrElse(fail(s"j = $j, n = $n: least period $period is not a power of two"))
+      withClue(s"j = $j, n = $n, period $period: ") {
+        def at(body: Term, e: Int) = Reading(ruleThirty, orbits, Map(jv -> j.toLong, nv -> n, ev -> e.toLong), horizon).holds(body)
+        at(least, d) shouldBe true
+        if (d == 0) constant += 1
+        if (d > 0) { at(least, d - 1) shouldBe false; shorter += 1 }
+        if (d <= j) { at(some, d + 1) shouldBe true; at(least, d + 1) shouldBe false; longer += 1 }
+      }
+    }
+    info(s"$constant constant bits, $shorter shorter and $longer longer powers refused")
+    Derivation.axiomsOf(fact("RULE_THIRTY_MAP_BIT_LEAST_PERIOD")) shouldBe Derivation.axiomsOf(fact("RULE_THIRTY_MAP_BIT_PERIOD"))
+    constant should be > 0
+    shorter should be > 0
+    longer should be > 0
   }
 }
