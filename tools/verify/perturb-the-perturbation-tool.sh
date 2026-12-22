@@ -5,8 +5,10 @@
 # called on its last line, so the instance doing the perturbing was read whole before it wrote
 # anything, and the test starts an instance of its own that reads the perturbed file.
 #
-# RUN 2026-12-22 on a copy of `tools/`, by the session delivering the tool. Control green, and cases
-# 1 to 6 red, each on the checks its name announces. Cases 7 to 16 have no recorded run yet.
+# RUN 2026-12-22 on copies of `tools/`, one copy a case, by the session delivering the tool. Control
+# green, and every case red on the checks its name announces and on none that has nothing to do with
+# it. Cases 6, 8 and 16 had each come back green against an earlier state of the test, which waited
+# for what it was about to count, or used a stub that ended by itself within the tool's grace.
 #
 # Nothing here builds, so it needs no place in a queue: about a minute a case on a quiet machine.
 set -u
@@ -22,8 +24,11 @@ LOG="$OUT/the-perturbation-tool.log"
 
 # The tool starts its command as a shell starts anything it puts behind, with INT ignored, and what
 # inherits that cannot trap INT: the test's own INT case would then be red in every case below, for
-# a reason that is not the perturbation. A shell cannot undo it, so the test is started by what can.
-HEARING='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])'
+# a reason that is not the perturbation. `nohup` does the same to HUP. A shell cannot undo either, so
+# the test is started by what can.
+HEARING='import os, signal, sys
+for heard in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM): signal.signal(heard, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])'
 
 echo "################ 0-control" >> "$LOG"
 python3 -c "$HEARING" sh tools/perturb-test.sh >> "$LOG" 2>&1

@@ -41,9 +41,9 @@
 # WHAT IT DOES NOT COVER. SIGKILL to this process: the first line it prints says where the bytes
 # are, for that case. A process that detached itself from the command's tree, since the tree is
 # read from parent links; a process group would hold some of those, and POSIX sh cannot make one
-# without a terminal. INT, where the caller had it ignored, which is every `&` of a script; TERM and
-# HUP are seen there. And the caller's death also stops a run started detached from a shell that
-# then exits, so detach the harness and not this.
+# without a terminal. INT, where the caller had it ignored, which is every `&` of a script, and HUP
+# under `nohup`; TERM is seen in both. And the caller's death also stops a run started detached from
+# a shell that then exits, so detach the harness and not this.
 
 # The whole of it is one function called on the last line, so the shell has read all of it before
 # it runs any: a harness may perturb this very file.

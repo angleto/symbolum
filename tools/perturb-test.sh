@@ -36,7 +36,9 @@ fresh() {
     printf 'one\ntwo $K &\\ [x]* caf\303\251\nthree\none\nlast, with no newline' > original
     cp original file
 }
-perturb() { report=$(sh "$tool" "$@" 2>&1); status=$?; }
+# Through a file and not a pipe: what a broken tool leaves running holds a pipe open, so the test
+# would wait for it to end and then find that nothing is running.
+perturb() { sh "$tool" "$@" > said 2>&1; status=$?; report=$(cat said); }
 intact() { if cmp -s file original; then echo identical; else echo different; fi; }
 kept() { find "$TMPDIR" -name found | wc -l | tr -d ' '; }
 verdict() { printf '%s\n' "$report" | sed -n 's/^perturb: verdict: //p'; }
@@ -133,19 +135,20 @@ check "no -- before the command: status 2" "$status" 2
 check "no -- before the command: it did not run" "$([ -f ran ] && echo ran)" ""
 
 # A build as the tool meets it: a wrapper with its own trap, waiting in the foreground on a process
-# that would outlast the test. The wrapper takes a second to leave and then records what the file
-# holds, which is how a restore made under a build still running is caught. It has a list of things
-# to run and not one: a wrapper that gets to its next command before its TERM does not leave.
+# that takes its time. The wrapper takes a second to leave and then records what the file holds,
+# which is how a restore made under a build still running is caught. It has a list of things to run
+# and not one, since a wrapper that gets to its next command before its TERM does not leave. Both
+# last longer than the tool's grace: one that ended within it would hide that it was not stopped.
 cat > "$work/build" <<'STUB'
 trap 'sleep 1; cksum < file > seen; exit 143' TERM
 echo $$ >> pids
 sh -c 'echo $$ >> pids; echo up > ran; exec sleep 60'
-for next in 1 2 3 4 5; do sleep 60; done
+sleep 60
 STUB
 cat > "$work/stubborn" <<'STUB'
 trap '' TERM
 echo $$ >> pids
-sh -c 'echo $$ >> pids; echo up > ran; exec sleep 60'
+sh -c 'echo $$ >> pids; echo up > ran; exec sleep 20'
 STUB
 
 until_true() { # seconds, then a command: whether it came true in that time
@@ -164,8 +167,9 @@ signalled() { # signal, then the arguments
     signal="$1"
     shift
     (until_true 30 test -f ran && kill -"$signal" "$(cat pid)") &
-    report=$(sh -c 'echo $$ > pid; exec sh "$@"' sh "$tool" "$@" 2>&1)
+    sh -c 'echo $$ > pid; exec sh "$@"' sh "$tool" "$@" > said 2>&1
     status=$?
+    report=$(cat said)
     wait $!
 }
 
