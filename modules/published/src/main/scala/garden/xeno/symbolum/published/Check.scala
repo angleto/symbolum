@@ -17,6 +17,13 @@ object Check {
   def run(arguments: Vector[String]): garden.xeno.symbolum.tactics.Check.Outcome =
     garden.xeno.symbolum.tactics.Check.run(arguments, Elaborate.standard, Published.source)
 
+  /**
+   * One document checked as the command checks a file, given as texts: its own, and the ones beside
+   * it by name.
+   */
+  def document(name: String, text: String, beside: Map[String, String]): garden.xeno.symbolum.tactics.Check.Read =
+    garden.xeno.symbolum.tactics.Check.document(Elaborate.standard, name, text, Published.source, beside.get)
+
   def main(arguments: Array[String]): Unit = {
     val outcome = run(arguments.toVector)
     outcome.out.foreach(println)
