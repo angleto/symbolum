@@ -44,7 +44,8 @@ tools/sbt "published/runMain garden.xeno.symbolum.published.Check --json path/to
 An import naming a published document ([published.md](published.md)) reads that one, wherever the file is.
 Any other import is read from the file's own directory: `import Geometry` is `Geometry.sym` beside
 it. A file beside it with a published name is not read, and the checker says so on the error
-stream. An imported document is checked too, and is not printed; a problem in it is reported on the import
+stream. A name neither answers may be a development beside the chain, as in `import Collatz`:
+[published.md](published.md) lists them. An imported document is checked too, and is not printed; a problem in it is reported on the import
 line, and that line names the file to check next.
 
 For every declaration the report gives its line and its status, which is one of `proved`,

@@ -2,8 +2,8 @@ package garden.xeno.symbolum.published
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.{LogicError, Once}
-import garden.xeno.symbolum.tactics.{Elaborate, Workspace}
-import garden.xeno.symbolum.theories.{Generated, Library}
+import garden.xeno.symbolum.tactics.{Developments, Elaborate, Workspace}
+import garden.xeno.symbolum.theories.{Generated, Importable, Library}
 
 import java.nio.charset.StandardCharsets
 
@@ -42,7 +42,8 @@ import java.nio.charset.StandardCharsets
  *    reaches the library only as the hypothesis of a theorem, as the ADR asks.
  *
  * A document whose name is not in [[Published.Names]] is not read even when a published one
- * imports it, so nothing reaches the library by being imported.
+ * imports it, so nothing reaches the library by being imported. A development beside the chain
+ * (`docs/adr/0097`) is not answered here for the same reason: its facts would enter the library.
  */
 final class Published private (
   /** The published documents, in the order they were checked: each after what it imports. */
@@ -108,7 +109,7 @@ object Published {
    * problem.
    */
   def of(elaborate: Elaborate, names: Vector[String] = Names, source: String => Option[String] = source): Either[Vector[String], Published] = {
-    val checked = new Workspace(elaborate, name => if (names.contains(name)) source(name) else None).check(names)
+    val checked = new Workspace(elaborate, name => if (names.contains(name)) source(name) else None, nothingBeside(elaborate)).check(names)
     val missing = names.filterNot(name => checked.find(name).isDefined).map(name => s"$name: no document of that name could be read")
     val failing = checked.done.filterNot(_.report.ok).map(done => s"${done.name} does not check:\n${done.report.render}")
     // A published document is library every reader inherits, and an axiom there would be a belief
@@ -158,6 +159,10 @@ object Published {
 
   /* ------------------------------------------------------------------ the page */
 
+  /** No development beside the chain, which is what a published document may import of them. */
+  private def nothingBeside(elaborate: Elaborate): Developments =
+    Developments.of(elaborate.chain, Importable.Found(Map.empty, Vector.empty))
+
   /** Where the listing goes, relative to the repository root. */
   val Page: String = "docs/published.md"
 
@@ -168,5 +173,5 @@ object Published {
   val Section: Generated = Generated("published", Page, Command)
 
   def main(arguments: Array[String]): Unit =
-    Generated.run(arguments, Page, Vector(Section -> standard.listing))
+    Generated.run(arguments, Page, Vector(Section -> standard.listing, Importables.Section -> Importables.standard))
 }

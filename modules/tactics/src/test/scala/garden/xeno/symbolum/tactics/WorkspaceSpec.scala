@@ -1,5 +1,8 @@
 package garden.xeno.symbolum.tactics
 
+import garden.xeno.symbolum.kernel.Kernel
+import garden.xeno.symbolum.logic.{LogicError, MissingDefinition, Parser}
+import garden.xeno.symbolum.theories.{Chain, Importable}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import org.scalatest.flatspec.AnyFlatSpec
@@ -258,5 +261,80 @@ class WorkspaceSpec extends AnyFlatSpec with Matchers {
       Files.list(directory).forEach(Files.delete(_))
       Files.delete(directory)
     }
+  }
+
+  /**
+   * A development beside the chain, as small as one can be: one constant and its defining equation,
+   * built over whatever chain it is given, counting how often it is built.
+   */
+  private final class Stub(outcome: => Option[LogicError] = None) extends Importable {
+    var builds: Int = 0
+    def name: String = "Stub"
+    def exported(chain: Chain): Either[LogicError, Importable.Exported] = {
+      builds += 1
+      val base = chain.widest
+      for {
+        _ <- outcome.toLeft(())
+        body <- Parser.term(base.theory, base.notation, "SUC (SUC 0)")
+        defined <- LogicError.lift(Kernel.defineConstant(base.theory, "STUB_TWO", body))
+        handed <- Importable.handed(chain, defined._1, Map("STUB_TWO" -> defined._2), Map.empty)
+      } yield handed
+    }
+  }
+
+  private def beside(stub: Stub, broken: String*): Developments =
+    Developments.of(elaborate.chain, Importable.Found(Map("Stub" -> stub), broken.toVector))
+
+  private def check(developments: Developments, documents: (String, String)*): Workspace.Checked =
+    new Workspace(elaborate, documents.toMap.get, developments).check(documents.map(_._1).toVector)
+
+  private val Cites = "theorem USES : STUB_TWO = SUC (SUC 0) by exact STUB_TWO"
+
+  "A development beside the chain" should "be imported by name, its constant made again and its fact cited, and built once for every workspace" in {
+    val stub = new Stub()
+    val developments = beside(stub)
+    stub.builds shouldBe 0
+    val checked = check(developments, "A" -> s"import Stub\n$Cites", "B" -> s"import Stub\n$Cites", "C" -> Cites)
+    withClue(report(checked, "A").render) { report(checked, "A").ok shouldBe true }
+    report(checked, "A").entries.head.price.map(_.imported) shouldBe Some(Vector("Stub.STUB_TWO"))
+    report(checked, "B").ok shouldBe true
+    // C does not import it, so neither the constant nor the fact is there for it.
+    report(checked, "C").ok shouldBe false
+    // The command makes a workspace a file and the language server one an edit.
+    report(check(developments, "D" -> s"import Stub\n$Cites"), "D").ok shouldBe true
+    stub.builds shouldBe 1
+  }
+
+  it should "give way to a document of its name, and then not be built" in {
+    val stub = new Stub()
+    // STUB_TWO = 3 holds of the document's constant and not of the development's.
+    val checked = check(beside(stub),
+      "Stub" -> "define STUB_TWO := 3:num", "A" -> "import Stub\ntheorem THREE : STUB_TWO = 3:num by exact STUB_TWO")
+    withClue(report(checked, "A").render) { report(checked, "A").ok shouldBe true }
+    stub.builds shouldBe 0
+  }
+
+  it should "say on the import line why it did not build, returned or thrown" in {
+    val returned = new Stub(Some(MissingDefinition("STUB_PART")))
+    val thrown = new Stub(throw new IllegalStateException("STUB_PART"))
+    Vector(returned, thrown).foreach { stub =>
+      val imports = report(check(beside(stub), "A" -> s"import Stub\n$Cites"), "A").imports
+      imports.map(_.line) shouldBe Vector(1)
+      imports.head.reason should include("the development Stub does not build: ")
+      imports.head.reason should include("STUB_PART")
+    }
+  }
+
+  it should "say which registrations could not be loaded where an import names nothing, and leave the others importable" in {
+    val checked = check(beside(new Stub(), "Other cannot be loaded"),
+      "A" -> "import Other\ntheorem A : T by auto", "B" -> s"import Stub\n$Cites")
+    report(checked, "A").imports.flatMap(_.next).mkString should include("Other cannot be loaded")
+    report(checked, "B").ok shouldBe true
+  }
+
+  "The developments registered" should "all load, under the names their documents import" in {
+    val found = Importable.discovered
+    found.broken shouldBe empty
+    found.byName.keySet should contain allOf ("Collatz", "Fractran", "EuclidAlgorithm")
   }
 }

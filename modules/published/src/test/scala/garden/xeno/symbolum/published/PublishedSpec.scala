@@ -2,7 +2,7 @@ package garden.xeno.symbolum.published
 
 import garden.xeno.symbolum.kernel.Derivation
 import garden.xeno.symbolum.tactics.{Elaborate, Session}
-import garden.xeno.symbolum.theories.Library
+import garden.xeno.symbolum.theories.{Importable, Library}
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
@@ -167,6 +167,60 @@ class PublishedSpec extends AnyFlatSpec with Matchers {
       Files.deleteIfExists(directory)
       ()
     }
+  }
+
+  it should "let a document import a development beside the chain and cite a fact it proved" in {
+    // `docs/adr/0097`. The statement is S2_FAMILY_BOUNDED's at one instance, so `exact` has to
+    // match it rather than echo it; the controls are the same document citing a name the
+    // development does not prove, and the same claim with no import.
+    val directory = Files.createTempDirectory("symbolum-check-")
+    val importing = directory.resolve("Family.sym")
+    val alone = directory.resolve("Unimported.sym")
+    val word = "WORD_CONCAT (WORD_CONCAT (WORD_CONCAT (WORD_SINGLETON (S2_HEAD:num)) (WORD_SINGLETON (S2_F:num))) (S2_ZEROS 3)) (WORD_SINGLETON (S2_TAIL:num))"
+    val statement = s"!q:prod(word(num), num). REACH S2_RUN S2_RUN_COUNTED ($word) q ==> NUM_TRI 3 <= SND q + S2_PHI (FST q)"
+    def theorem(name: String, cited: String) = s"theorem $name : $statement\nproof\n  fix q\n  by exact $cited\nqed\n"
+    try {
+      Files.write(importing, ("import Collatz\n" + theorem("CITED", "S2_FAMILY_BOUNDED") + theorem("CONTROL", "S2_FAMILY_UNBOUNDED"))
+        .getBytes(StandardCharsets.UTF_8))
+      Files.write(alone, theorem("ALONE", "S2_FAMILY_BOUNDED").getBytes(StandardCharsets.UTF_8))
+      val checked = Check.run(Vector(importing.toString))
+      withClue(checked.out.mkString("\n")) {
+        checked.out.exists(_.contains("CITED: proved")) shouldBe true
+        checked.out.exists(_.contains("imported: Collatz.S2_FAMILY_BOUNDED")) shouldBe true
+        checked.out.exists(_.contains("CONTROL: incomplete")) shouldBe true
+        checked.status shouldBe 1
+      }
+      Check.run(Vector(alone.toString)).status shouldBe 1
+    } finally {
+      Files.deleteIfExists(importing)
+      Files.deleteIfExists(alone)
+      Files.deleteIfExists(directory)
+      ()
+    }
+  }
+
+  "docs/published.md" should "list what `import` reaches beside the chain, as the command writes it" in {
+    val text = new String(Files.readAllBytes(locate(Published.Page)), "UTF-8")
+    val generated = Importables.Section.partOf(text).fold(why => fail(why), identity)
+    withClue(s"${Published.Page} is not what the code says; run:\n  ${Published.Command}\n") {
+      generated shouldBe Importables.standard.trim
+    }
+    generated should include("S2_FAMILY_BOUNDED")
+  }
+
+  "A development a document can import" should "take no name of the library, which would leave a citation two readings" in {
+    val library = Library.of(elaborate.chain).entries.map(_.name).toSet
+    library should contain("NUM_MOD_LT")
+    Importable.discovered.byName.keys.toVector.sorted.foreach { name =>
+      val report = elaborate.developments.get(name).getOrElse(fail(s"$name is not importable"))
+      withClue(report.render) { report.ok shouldBe true }
+      withClue(name) { report.entries.map(_.name).filter(library.contains) shouldBe empty }
+    }
+  }
+
+  it should "not reach the published library through a published document" in {
+    val asking = Published.of(elaborate, Vector("Asks"), _ => Some("import Collatz\ntheorem ASKS : T by auto"))
+    asking.left.getOrElse(Vector.empty).mkString should include("no document named Collatz")
   }
 
   "The notebook command's session" should "import a published document and cite what it proves" in {
