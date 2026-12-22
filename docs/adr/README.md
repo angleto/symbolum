@@ -130,4 +130,5 @@ the rejected option attractive, and they will.
 | [0097](0097-a-document-imports-a-development-beside-the-chain.md) | A document imports a development beside the chain by name | proposed |
 | [0098](0098-a-least-period-is-written-out-as-its-clauses-and-not-named.md) | A least period is written out as its clauses, and not named by a constant | proposed |
 | [0099](0099-a-denied-equation-of-naturals-is-its-two-strict-orders.md) | A denied equation of naturals is spent as its two strict orders, and parity is published once | proposed |
+| [0100](0100-the-model-reads-every-definition-that-computes-and-carries-its-own-error.md) | The model reads every definition that computes, and carries its own error | proposed |
 | [0101](0101-the-perturbation-tool-lives-beside-the-harnesses-that-call-it.md) | The perturbation tool lives beside the harnesses that call it | proposed |

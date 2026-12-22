@@ -92,26 +92,44 @@ final class Family private (val chain: Chain, val rules: Vector[Rewrite.Rule]) {
    * ask" into "I asked and it was not there", which is the failure this repository names most.
    */
   def of(summand: Term): Outcome =
-    sampled(summand) match {
-      case Left(why) => Outcome.Unreadable(why)
-
-      case Right(values) =>
-        coefficientsOf(values) match {
-          case None => Outcome.NotPolynomial(values, Points)
-
-          case Some(coefficients) =>
-            claimFor(summand, coefficients) match {
-              case Left(why) => Outcome.Unreadable(why)
-
-              case Right(claim) =>
-                chain.induct.prove(claim, held) match {
-                  case Right(theorem) =>
-                    Outcome.Found(claim, theorem, coefficients.length - 1, values)
-                  case Left(refusal) => Outcome.NotCertified(claim, refusal.render(signature.show))
-                }
-            }
+    fitted(summand) match {
+      case Left(stopped) => stopped
+      case Right(fit) =>
+        chain.induct.prove(fit.claim, held) match {
+          case Right(theorem) => Outcome.Found(fit.claim, theorem, fit.degree, fit.samples)
+          case Left(refusal) => Outcome.NotCertified(fit.claim, refusal.render(signature.show))
         }
     }
+
+  /**
+   * The untrusted half alone: the values, the fit through them and the claim, or what stopped it.
+   *
+   * What comes back has passed the screen this source has, agreement with the exact values at
+   * [[Slack]] points the fit was not determined by, and nobody has tried to prove it. [[of]] is
+   * this and the prover; `Volume` asks the two apart, since what each costs is its question.
+   */
+  def fitted(summand: Term): Either[Outcome, Fit] =
+    for {
+      values <- sampled(summand).left.map(Outcome.Unreadable(_))
+      coefficients <- coefficientsOf(values).toRight(Outcome.NotPolynomial(values, Points))
+      claim <- claimFor(summand, coefficients).left.map(Outcome.Unreadable(_))
+    } yield Fit(claim, coefficients.length - 1, values)
+
+  /**
+   * `\i. p (real_of_num i)` for the polynomial `p` through these values at `0`, `1`, `2`, ..., or
+   * what stopped it: the summand whose sums are a sequence with these differences.
+   */
+  def through(values: Vector[Rational]): Either[Outcome, Term] = {
+    val index = Term.variable("i", natural)
+    for {
+      coefficients <- coefficientsOf(values).toRight(Outcome.NotPolynomial(values, values.length))
+      summand <- embeddedAt(index)
+        .flatMap(polynomialOf(_, coefficients))
+        .flatMap(body => Term.abs(index, body).left.map(_.render(signature.show)))
+        .left
+        .map(Outcome.Unreadable(_))
+    } yield summand
+  }
 
   /* ------------------------------------------------------------------ the samples */
 
@@ -238,17 +256,21 @@ final class Family private (val chain: Chain, val rules: Vector[Rewrite.Rule]) {
     val index = Term.variable("n", natural)
 
     for {
-      embedding <- signature.theory
-        .constant(Peano.EmbeddingName, Type.fun(natural, real))
-        .left
-        .map(_.render(signature.show))
-      embedded <- Term.app(embedding, index).left.map(_.render(signature.show))
+      embedded <- embeddedAt(index)
       polynomial <- polynomialOf(embedded, coefficients)
       left <- sumOf(summand, index)
       equation <- Term.eq(left, polynomial).left.map(_.render(signature.show))
       closed <- logic.mkForall(index, equation).left.map(_.render(signature.show))
     } yield closed
   }
+
+  /** `real_of_num n`, the one atom a polynomial here is written in. */
+  private def embeddedAt(index: FVar): Either[String, Term] =
+    signature.theory
+      .constant(Peano.EmbeddingName, Type.fun(natural, real))
+      .flatMap(Term.app(_, index))
+      .left
+      .map(_.render(signature.show))
 
   /** `Σ c_j * x(x-1)...(x-j+1) / j!`, with the zero coefficients left out. */
   private def polynomialOf(x: Term, coefficients: Vector[Rational]): Either[String, Term] = {
@@ -350,6 +372,9 @@ object Family {
    * stand.
    */
   val Slack: Int = 2
+
+  /** A closed form fitted and stated and not proved: the claim, its degree and the values it met. */
+  final case class Fit(claim: Term, degree: Int, samples: Vector[Rational])
 
   /** What came of asking for a closed form, in four answers that are not each other. */
   enum Outcome:

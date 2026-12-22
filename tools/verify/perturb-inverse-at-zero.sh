@@ -15,7 +15,7 @@ cd "$WT" || exit 2
 
 MODEL=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Model.scala
 SPEC='tactics/testOnly garden.xeno.symbolum.tactics.EvaluateSpec'
-FIXED='unary(argument => Some(if (argument == 0.0) 0.0 else 1.0 / argument))'
+FIXED='if (size == 0.0 && argument.error == 0.0) Some(Quantity.Zero)'
 
 run() { n="$1"; shift
   echo "################ $n" >> "$OUT/inverse-at-zero.log"
@@ -32,7 +32,7 @@ echo "### exit $? for 0-control" >> "$OUT/inverse-at-zero.log"
 # Expect red on: "say at zero what the chain proves there" (inv x = 0 at 0 comes back None).
 run "1-undefined" "$MODEL" \
   "$FIXED" \
-  'unary(argument => if (argument == 0.0) None else Some(1.0 / argument))' \
+  'if (size == 0.0 && argument.error == 0.0) None' \
   -- ./tools/sbt -batch "$SPEC"
 
 # 2. The rejected alternative: no guard on zero, so 1.0 / 0.0 is Infinity.
@@ -43,7 +43,7 @@ run "1-undefined" "$MODEL" \
 # infinity never becomes a value: expect the red on `inv x = 0` at 0 instead, coming back None.
 run "2-infinity" "$MODEL" \
   "$FIXED" \
-  'unary(argument => Some(1.0 / argument))' \
+  'if (size == 0.0 && argument.error == 0.0) Quantity.of(1.0 / argument.value)' \
   -- ./tools/sbt -batch "$SPEC"
 
 echo "### both fired" >> "$OUT/inverse-at-zero.log"

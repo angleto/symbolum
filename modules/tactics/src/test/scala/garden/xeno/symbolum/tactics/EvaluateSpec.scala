@@ -4,7 +4,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.Logic
-import garden.xeno.symbolum.theories.{Chain, Real}
+import garden.xeno.symbolum.theories.{Chain, Rational, Real}
 
 /**
  * What a term denotes in a model, and the two places that could quietly be wrong.
@@ -50,6 +50,9 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
 
   /** A real written in a test, finite by inspection; `Quantity.of` says why it could fail. */
   private def real(value: Double): Value =
+    quantity(value)
+
+  private def quantity(value: Double): Quantity =
     Quantity.of(value).getOrElse(fail(s"$value is not a real"))
 
   /* ------------------------------------------------------------------- the naturals */
@@ -281,8 +284,84 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
     val apart = Discovery.Tolerance / 10.0
 
     Evaluate.indistinguishable(1.0, 1.0 + apart) shouldBe true
-    Evaluate.strictlyLess(1.0, 1.0 + apart) shouldBe false
-    Evaluate.strictlyLess(1.0, 2.0) shouldBe true
+    Evaluate.strictlyLess(quantity(1.0), quantity(1.0 + apart)) shouldBe Some(false)
+    Evaluate.strictlyLess(quantity(1.0), quantity(2.0)) shouldBe Some(true)
+  }
+
+  it should "carry an error that contains the exact value" in {
+    // Four thousand random terms, each computed three ways from the same doubles: by the model, by
+    // the model's own account of how far off it is, and exactly, a `Double` being a rational. Seeded,
+    // so a failure can be read again. The leaves run over twelve decades, which is where a sum loses
+    // everything the result no longer shows.
+    val random = new scala.util.Random(20261222L)
+    val names = Vector("x", "y", "z")
+
+    def term(depth: Int, exact: Map[String, Rational]): (String, Rational) =
+      if (depth == 0) {
+        val name = names(random.nextInt(names.length))
+        name -> exact(name)
+      } else {
+        val (left, first) = term(depth - 1, exact)
+        val (right, second) = term(depth - 1, exact)
+        random.nextInt(4) match {
+          case 0 => s"($left + $right)" -> (first + second)
+          case 1 => s"($left - $right)" -> (first - second)
+          case 2 => s"($left * $right)" -> (first * second)
+          case _ => s"(inv $left)" -> (if (first.isZero) first else Rational.one / first)
+        }
+      }
+
+    def rational(value: Double): Rational = {
+      val decimal = new java.math.BigDecimal(value)
+      Rational.of(BigInt(decimal.unscaledValue), BigInt(10).pow(decimal.scale max 0))
+    }
+
+    val readings = Vector.fill(4000) {
+      val values = names.map(_ -> (random.nextDouble() * 2 - 1) * math.pow(10, random.nextInt(13) - 6.0)).toMap
+      val (text, exact) = term(1 + random.nextInt(4), values.view.mapValues(rational).toMap)
+      val lhs = Term.destEq(proposition(s"$text = 0")).map(_._1).getOrElse(fail(s"no equation in $text"))
+      evaluate.value(lhs, values.view.mapValues(real).toMap).collect { case found: Quantity =>
+        val signed = rational(found.value) - exact
+        val distance = if (signed.isNegative) -signed else signed
+        // Twice, which is the margin `Evaluate.compared` takes, the bound being itself a `Double`.
+        withClue(s"$text at $values gave ${found.value} within ${found.error}: ") {
+          (found.error.isInfinite || distance.compare(rational(2 * found.error)) <= 0) shouldBe true
+        }
+        found.error -> !distance.isZero
+      }
+    }.flatten
+
+    // The two ways this could be empty. A model that answered nothing would pass, and so would one
+    // whose bound were infinite everywhere, so most terms are answered, most of the bounds are
+    // small beside one, and some term did lose digits.
+    readings.length should be > 3500
+    readings.count(_._2) should be > 1000
+    readings.count { case (error, _) => error < 1.0 } should be > 2000
+  }
+
+  it should "have no answer past the work it is allowed, and count the work and not the terms" in {
+    // A sum of a thousand terms is within what `Model.Terms` allows, and so is each of the thousand
+    // sums under this one, which come to a million between them.
+    val claim = "Sum (\\i:num. Sum (\\j:num. real_of_num j) n) n = 0"
+    onNumbers(claim, Map("n" -> Whole(1000))) shouldBe None
+    onNumbers("Sum (\\j:num. real_of_num j) n = 0", Map("n" -> Whole(1000))) shouldBe Some(false)
+    onNumbers(claim, Map("n" -> Whole(20))) shouldBe Some(false)
+    // The allowance is each evaluation's own, so one that ran out does not leave the next without.
+    onNumbers(claim, Map("n" -> Whole(20))) shouldBe Some(false)
+  }
+
+  it should "not call an equation false where the arithmetic lost what would decide it" in {
+    // The two points that refuted two theorems on 2026-12-22, before a quantity carried its error.
+    val whole = Evaluate.over(chain)
+    def asked(text: String, point: Map[String, Value]): Option[Boolean] =
+      whole.proposition(chain.widest.proposition(text).fold(error => fail(error.message), identity), point)
+
+    val far = Map("x" -> real(93.44643733817885))
+    asked("cosh x * cosh x - sinh x * sinh x = 1", far) shouldBe None
+    // The controls: near nought the same identity is answered and true, and a false one is answered
+    // false at the very point the other lost.
+    asked("cosh x * cosh x - sinh x * sinh x = 1", Map("x" -> real(0.5))) shouldBe Some(true)
+    asked("cosh x * cosh x + sinh x * sinh x = 1", far) shouldBe Some(false)
   }
 
   /* ------------------------------------------------ the connectives, exhaustively */

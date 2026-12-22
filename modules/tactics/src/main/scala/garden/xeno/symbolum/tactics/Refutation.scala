@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.{Conv, Logic, Rewrite}
-import garden.xeno.symbolum.theories.{Chain, Linarith, LinearFact, LinearForm, Natural, Order, Peano, Rational, Real, Region}
+import garden.xeno.symbolum.theories.{Chain, Complex, Integer, Linarith, LinearFact, LinearForm, Natural, Order, Peano, Product, Rational, Real, Region}
 
 /**
  * Searching a model for the assignment that shows an entailment false, or a hypothesis set
@@ -104,17 +104,47 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * An assignment where every premise holds and the conclusion does not.
    *
    * The witness is what makes this worth running: a counterexample nobody can inspect is a rumour.
+   *
+   * **A claim with type variables is asked at one instance, every one of them at `num`**, since
+   * 2026-12-22. A theorem holds at every type, so an instance that is false refutes it; until then
+   * a variable of type `'a` had no value and `!x:'a. !y:'b. FST (PAIR x y) = y` was never asked.
+   * Only a point is taken from the instance. The deciding routes are not run on it, because what
+   * they say, that no point refutes the claim or that the premises cannot hold, would be said of
+   * `num` and read as said of every type.
    */
   def counterexample(
     premises: Vector[Term],
     conclusion: Term,
     points: Int = Refutation.Points
   ): Refutation.Outcome = {
+    val schematic = (premises :+ conclusion).flatMap(Term.typeVariables).toSet
+    if (schematic.isEmpty) entailed(premises, conclusion, points, decide = true)
+    else {
+      val instance = schematic.map(_ -> Refutation.naturalType).toMap
+      entailed(
+        premises.map(Term.substituteTypes(instance, _)),
+        Term.substituteTypes(instance, conclusion),
+        points,
+        decide = false
+      )
+    }
+  }
+
+  private def entailed(
+    premises: Vector[Term],
+    conclusion: Term,
+    points: Int,
+    decide: Boolean
+  ): Refutation.Outcome = {
     val opened = open(conclusion)
 
-    denied(opened)
-      .flatMap(negation => solved(premises :+ negation, refuting = true))
-      .orElse(impossible(premises))
+    Option
+      .when(decide)(())
+      .flatMap(_ =>
+        denied(opened)
+          .flatMap(negation => solved(premises :+ negation, refuting = true))
+          .orElse(impossible(premises))
+      )
       .getOrElse(
         pinned(premises) match {
           case Some(reason) => Refutation.Undecided(reason)
@@ -654,7 +684,11 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * same repair: `real_of_num n = 3` is an equality between reals, and it is true at one of the
    * twelve naturals the grid draws. A reader that looked at the type alone refused it.
    */
-  private def continuous(ty: Type): Boolean = ty == Real.realType
+  private def continuous(ty: Type): Boolean = ty match {
+    case Refutation.complexType => true
+    case TyApp(Product.TypeName, components) => components.exists(continuous)
+    case other => other == Real.realType
+  }
 
   /**
    * Try every point, and stop at the first where the premises hold and so does `holds`.
@@ -999,7 +1033,7 @@ object Refutation {
    * and the product, which is what lets a claim about `Sum f n` be solved at a fixed `n`.
    */
   def over(chain: Chain): Refutation =
-    new Refutation(Evaluate.over(chain.reals, Model.Numbers), Tabulation.unfoldings(chain))
+    new Refutation(Evaluate.over(chain), Tabulation.unfoldings(chain))
 
   /**
    * Assignments over the free variables of the terms, one per point.
@@ -1016,21 +1050,7 @@ object Refutation {
    * naturals came back "nobody could ask". `Model.Numbers` is the other half of that repair.
    */
   def grid(evaluate: Evaluate, terms: Vector[Term], points: Int): Vector[Map[String, Model.Value]] = {
-    val variables = terms.flatMap(term => Term.freeVariables(term)).distinct.sortBy(_.name)
-    val finite = variables.map(variable => evaluate.inhabitants(variable.ty))
-
-    // A position's stride is the product of the carrier sizes before it, which is a running
-    // product read one step behind. `scanLeft` yields exactly that, since zipping a scan of
-    // length n + 1 against the n carriers drops its last element. A position with no carrier is
-    // never indexed into and keeps the 0 the strides always gave it.
-    val running = finite.scanLeft(1) {
-      case (stride, Some(inhabitants)) => stride * inhabitants.length
-      case (stride, None) => stride
-    }
-    val strides = finite.zip(running).map {
-      case (Some(_), stride) => stride
-      case (None, _) => 0
-    }
+    val drawn = layout(evaluate, terms)
 
     // A variable with nothing to put in it is **left out** rather than given a real, which is the
     // repair of 2026-09-11. Handing a `Quantity` to a variable of function type made `!f g. f = g`
@@ -1038,7 +1058,7 @@ object Refutation {
     // claim happens to be false and the witness was not a witness to it. An omitted variable has no
     // value, so the point has no value and the answer is `NeverAsked`, which is what "this search
     // cannot ask about that" has always meant here.
-    (1 to points).toVector.map(step => point(evaluate, variables, finite, strides, step, Scale.Near))
+    (1 to points).toVector.map(step => point(drawn, step, Scale.Near))
   }
 
   /**
@@ -1055,43 +1075,61 @@ object Refutation {
     from: Int,
     scale: Scale
   ): Iterator[Map[String, Model.Value]] = {
+    val drawn = layout(evaluate, terms)
+    Iterator.from(from).map(step => point(drawn, step, scale))
+  }
+
+  /**
+   * One variable and where its values come from: its inhabitants and the stride they turn at, where
+   * there are finitely many, and otherwise the first of the coordinates it is sampled from.
+   */
+  private final case class Drawn(variable: FVar, finite: Option[Vector[Model.Value]], stride: Int, place: Int)
+
+  /** Every free variable of the terms, in the order the sequence gives them coordinates. */
+  private def layout(evaluate: Evaluate, terms: Vector[Term]): Vector[Drawn] = {
     val variables = terms.flatMap(term => Term.freeVariables(term)).distinct.sortBy(_.name)
     val finite = variables.map(variable => evaluate.inhabitants(variable.ty))
-    val running = finite.scanLeft(1) {
-      case (stride, Some(inhabitants)) => stride * inhabitants.length
-      case (stride, None) => stride
+
+    // A variable's stride is the product of the carrier sizes before it, which is a running
+    // product read one step behind. `scanLeft` yields exactly that, since zipping a scan of
+    // length n + 1 against the n carriers drops its last element. A variable with no carrier is
+    // never indexed into and its stride is never read.
+    val strides = finite.scanLeft(1)((stride, carrier) => stride * carrier.fold(1)(_.length))
+    val starts = variables.scanLeft(0)((place, variable) => place + places(variable.ty))
+
+    variables.zip(finite).zip(strides.zip(starts)).map { case ((variable, carrier), (stride, place)) =>
+      Drawn(variable, carrier, stride, place)
     }
-    val strides = finite.zip(running).map {
-      case (Some(_), stride) => stride
-      case (None, _) => 0
-    }
-    Iterator.from(from).map(step => point(evaluate, variables, finite, strides, step, scale))
+  }
+
+  /**
+   * How many coordinates of the sequence a value of the type is drawn from.
+   *
+   * One for everything but a pair and a complex number, whose components each take their own, so
+   * that the four entries of a matrix are four numbers and not one. A variable of any other type
+   * therefore keeps the coordinate it always had, its place among the variables.
+   */
+  private def places(ty: Type): Int = ty match {
+    case `complexType` => 2
+    case TyApp(Product.TypeName, components) => components.map(places).sum
+    case _ => Type.destFun(ty).fold(1) { case (_, codomain) => places(codomain) }
   }
 
   /** The `step`-th assignment: the finite variables enumerated, the rest sampled at `scale`. */
-  private def point(
-    evaluate: Evaluate,
-    variables: Vector[FVar],
-    finite: Vector[Option[Vector[Model.Value]]],
-    strides: Vector[Int],
-    step: Int,
-    scale: Scale
-  ): Map[String, Model.Value] =
-    variables.indices.flatMap { position =>
-      val variable = variables(position)
-      val value = finite(position) match {
-        case Some(inhabitants) =>
-          Some(inhabitants(((step - 1) / strides(position)) % inhabitants.length))
-        case None => sampled(variable.ty, position, step, scale)
-      }
-      value.map(variable.name -> _)
+  private def point(drawn: Vector[Drawn], step: Int, scale: Scale): Map[String, Model.Value] =
+    drawn.flatMap { case Drawn(variable, finite, stride, place) =>
+      finite
+        .map(inhabitants => inhabitants(((step - 1) / stride) % inhabitants.length))
+        .orElse(sampled(variable.ty, place, step, scale))
+        .map(variable.name -> _)
     }.toMap
 
   /**
    * The value the `step`-th sample gives a variable of this type, where there is one to give.
    *
-   * Three shapes and then a refusal. A natural gets a small whole number, a real gets the quasi-random
-   * coordinate, a truth value gets the sign of one, and **a function of the naturals gets a function**,
+   * A few shapes and then a refusal. A natural gets a small whole number, an integer one of either
+   * sign, a real gets the quasi-random coordinate, a truth value gets the sign of one, a pair and a
+   * complex number get their components from consecutive coordinates, and **a function of the naturals gets a function**,
    * which is the case worth the recursion: six of the proposals this was written for quantify over a
    * summand rather than over a number, and `!f n. 0 <= Sum f n` cannot be refuted by any assignment
    * that has nothing to put in `f`.
@@ -1114,9 +1152,19 @@ object Refutation {
       case Scale.Wide => wide(position, step)
     })
     else if (ty == Type.Bool) Some(Model.Truth(Discovery.coordinate(position, step) > 0))
+    else if (ty == integerType) Some(Model.Signed(scale match {
+      case Scale.Near => whole(position, step) - Span / 2
+      case Scale.Wide => BigInt(wide(position, step).toLong)
+    }))
+    else if (ty == complexType) sampled(Pair(Real.realType, Real.realType), position, step, scale)
     else
-      Type.destFun(ty) match {
-        case Some((domain, codomain)) if domain == naturalType =>
+      ty match {
+        case Pair(first, second) =>
+          for {
+            left <- sampled(first, position, step, scale)
+            right <- sampled(second, position + places(first), step, scale)
+          } yield Model.Couple(left, right)
+        case TyApp("fun", List(domain, codomain)) if domain == naturalType =>
           Some(Model.Mapping(domain, {
             case Model.Whole(index) => sampled(codomain, position, step + Stride * within(index), scale)
             case _ => None
@@ -1144,6 +1192,9 @@ object Refutation {
    * Only for a counterexample. Asking whether premises can hold together is a question about a
    * set, where a coordinate landing exactly on `x = 1` would turn a sampler's honest refusal over
    * an equality into a lucky answer, and `RefutationSpec` holds that refusal.
+   *
+   * An integer ties at `0`, `1` and `-1`, as a real does, and a pair at its components' ties, each
+   * component a coordinate of the enumeration in its own right.
    */
   def tied(terms: Vector[Term], grid: Vector[Map[String, Model.Value]]): Vector[Map[String, Model.Value]] = {
     val tying = ties(terms)
@@ -1181,27 +1232,35 @@ object Refutation {
     }
   }
 
-  /** The variables that take ties, each with the values it takes. */
-  private def ties(terms: Vector[Term]): Vector[(String, Vector[Model.Value])] =
-    terms
-      .flatMap(term => Term.freeVariables(term))
-      .distinct
-      .sortBy(_.name)
-      .flatMap { variable =>
-        if (variable.ty == Real.realType) Some(variable.name -> RealTies)
-        else if (variable.ty == naturalType) Some(variable.name -> WholeTies)
-        else None
-      }
+  /** The variables that take ties, each with the first of the digits it reads. */
+  private def ties(terms: Vector[Term]): Vector[(FVar, Int)] = {
+    val variables = terms.flatMap(term => Term.freeVariables(term)).distinct.sortBy(_.name).filter(v => ties(v.ty))
+    variables.zip(variables.scanLeft(0)((digit, variable) => digit + places(variable.ty)))
+  }
+
+  /** Whether every component of a value of this type has a nought and a one to tie at. */
+  private def ties(ty: Type): Boolean = ty match {
+    case Pair(first, second) => ties(first) && ties(second)
+    case other => other == Real.realType || other == naturalType || other == integerType || other == complexType
+  }
 
   /** How many combinations of ties there are, capped where an `Int` stops. */
-  private def combinations(tying: Vector[(String, Vector[Model.Value])]): Long =
-    tying.foldLeft(1L)((product, _) => (product * Radix).min(Int.MaxValue))
+  private def combinations(tying: Vector[(FVar, Int)]): Long =
+    (0 until tying.map { case (variable, _) => places(variable.ty) }.sum)
+      .foldLeft(1L)((product, _) => (product * Radix).min(Int.MaxValue))
 
   /** The `step`-th combination of ties, mixed-radix with the first variable turning fastest. */
-  private def tie(tying: Vector[(String, Vector[Model.Value])], step: Long): Map[String, Model.Value] =
-    tying.zipWithIndex.map { case ((name, values), position) =>
-      name -> values((step / math.pow(Radix.toDouble, position.toDouble).toLong % Radix).toInt)
-    }.toMap
+  private def tie(tying: Vector[(FVar, Int)], step: Long): Map[String, Model.Value] = {
+    def at(ty: Type, digit: Int): Model.Value = ty match {
+      case Pair(first, second) => Model.Couple(at(first, digit), at(second, digit + places(first)))
+      case `complexType` => at(Pair(Real.realType, Real.realType), digit)
+      case other =>
+        val values =
+          if (other == naturalType) WholeTies else if (other == integerType) SignedTies else RealTies
+        values((step / math.pow(Radix.toDouble, digit.toDouble).toLong % Radix).toInt)
+    }
+    tying.map { case (variable, digit) => variable.name -> at(variable.ty, digit) }.toMap
+  }
 
   /** How many values a variable takes in [[tied]]. */
   private val Radix: Int = 3
@@ -1211,6 +1270,9 @@ object Refutation {
 
   /** A natural's coordinates in [[tied]]: zero, where a base case lives, and the next two. */
   private val WholeTies: Vector[Model.Value] = Vector(0, 1, 2).map(n => Model.Whole(BigInt(n)))
+
+  /** An integer's coordinates in [[tied]], which are a real's. */
+  private val SignedTies: Vector[Model.Value] = Vector(0, 1, -1).map(n => Model.Signed(BigInt(n)))
 
   /** How far apart two indices of a sampled function sit in the sequence. */
   private val Stride: Int = 7
@@ -1281,4 +1343,16 @@ object Refutation {
 
   /** The type the naturals are sampled at, which is a type of `theories` and not of this module. */
   private[tactics] val naturalType: Type = TyApp(Natural.TypeName, Nil)
+
+  private val integerType: Type = TyApp(Integer.TypeName, Nil)
+  private val complexType: Type = TyApp(Complex.TypeName, Nil)
+
+  /** The type of a pair, by the types of its two components. */
+  private object Pair {
+    def apply(first: Type, second: Type): Type = TyApp(Product.TypeName, List(first, second))
+    def unapply(ty: Type): Option[(Type, Type)] = ty match {
+      case TyApp(Product.TypeName, List(first, second)) => Some((first, second))
+      case _ => None
+    }
+  }
 }

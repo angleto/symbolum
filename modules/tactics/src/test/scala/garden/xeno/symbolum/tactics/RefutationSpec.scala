@@ -3,7 +3,7 @@ package garden.xeno.symbolum.tactics
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import garden.xeno.symbolum.kernel.*
-import garden.xeno.symbolum.theories.{Chain, Library, LinearFact, Rational, Real}
+import garden.xeno.symbolum.theories.{Chain, Complex, Library, LinearFact, Rational, Real}
 
 /**
  * The search that produces the assignment, and the two answers that must not be confused.
@@ -302,12 +302,14 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     // rule nobody has tested.
     //
     // `Evaluate.inhabitants` declines a `TyApp` with arguments that is not `fun`, and
-    // `Refutation.sampled` declines everything that is not `num`, `real`, `bool` or a function of
-    // `num`. So both paths decline and the variable is left out of the point, which is the repair
-    // above applied to a case it was written before there was one. What must NOT happen is a
-    // witness reporting a value for `p` or `w`: a pair is not a quantity and neither is a word.
+    // `Refutation.sampled` has no value to draw at a word. So both paths decline and the variable is
+    // left out of the point, which is the repair above applied to a case it was written before
+    // there was one. What must NOT happen is a witness reporting a value for `w`: a word is not a
+    // quantity.
+    //
+    // A pair was the other type here until 2026-12-22, when the model gained a value that is one,
+    // and the claim about pairs below is asked and false since.
     Vector(
-      "!p:prod(num,num). !q:prod(num,num). p = q",
       "!v:word(real). !w:word(real). v = w",
       "!w:word(real). WORD_LENGTH w = ZERO"
     ).foreach { text =>
@@ -318,6 +320,11 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
       withClue(s"$text: ") {
         naturals.counterexample(Vector.empty, defined) shouldBe a[Refutation.NeverAsked]
       }
+    }
+
+    aboutNumbers("!p:prod(num,num). !q:prod(num,num). p = q") match {
+      case Refutation.Found(witness, _) => witness.values.foreach(_ shouldBe a[Couple])
+      case other => fail(s"two pairs of naturals differ, and the search said $other")
     }
   }
 
@@ -363,8 +370,13 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     // any of them were never asked. A point solved for is a refutation as much as a point sampled,
     // so both are counted here; and the count of lemmas the model **answered** is asserted beside
     // it, because an empty list of refutations is also what a model that answers nothing returns.
+    //
+    // Since 2026-12-22 every definition of the chain that computes is unfolded and the choices under
+    // the integers, the complex numbers, the pairs and the codes are interpreted. The first run of
+    // this guard after that named two theorems, `COSH_SQUARED` at `x = 93.4` and `EXP_CONVOLUTION`,
+    // and both were the arithmetic: a quantity carries its error since, `docs/adr/0100`.
     val library = Library.of(chain)
-    val outcomes = library.entries.map { entry =>
+    val outcomes = Parallel.map(library.entries) { entry =>
       entry -> naturals.counterexample(entry.theorem.hypotheses.toVector, entry.theorem.conclusion)
     }
     val refuted = outcomes.flatMap {
@@ -384,6 +396,81 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     withClue(s"theorems the model says are false:\n${refuted.mkString("\n")}\n") {
       refuted shouldBe empty
     }
+
+    // And the reading above says something about an interpretation only where some lemma that
+    // mentions it was put to the test. A wrong value for a constant no answered lemma holds would
+    // leave the list above empty, so the constants of the model with none are named, and the
+    // document that says what this guard covers is this line.
+    val tested = outcomes
+      .collect { case (entry, _: Refutation.Survived | _: Refutation.NoCounterexample) => entry.theorem.conclusion }
+      .flatMap(Mutations.constants)
+      .toSet
+    (Model.Numbers.constants.keySet ++ Model.Numbers.families.keySet -- tested) shouldBe Untested
+  }
+
+  /**
+   * One false claim and one theorem for each family interpreted on 2026-12-22, so that an
+   * interpretation lost comes back here by name and not only as a count.
+   */
+  "The other developments' constants" should "be asked about, and a false claim refuted" in {
+    Vector(
+      "!m:num. !n:num. NUM_FACT (m + n) = NUM_FACT m * NUM_FACT n",
+      "!k:num. !m:num. !n:num. NUM_CONG k m n ==> m = n",
+      "!a:num. !b:num. NUM_PAIR a b = NUM_PAIR b a",
+      "!n:num. NUM_FST n = NUM_SND n",
+      "!a:num. !b:num. NUM_TAG (NUM_CODE a b) = b",
+      "!a:num. !b:num. NUM_PAYLOAD (NUM_CODE a b) = a",
+      "!x:int. !y:int. INT_ADD x y = INT_MUL x y",
+      "!x:int. !y:int. INT_LE x y ==> INT_LE (INT_NEG x) (INT_NEG y)",
+      "!x:int. !y:int. INT_DIVIDES x y ==> INT_LE x y",
+      "!x:int. 0 <= real_of_int x",
+      "!p:prod(num, num). FST p = SND p",
+      "!z:complex. !w:complex. complex_mul z w = complex_add z w",
+      "!z:complex. Re z = Im z",
+      "!z:complex. complex_norm z = Re z",
+      "!a:prod(prod(real, real), prod(real, real)). !b:prod(prod(real, real), prod(real, real)). MAT_MUL a b = MAT_MUL b a",
+      "!a:prod(prod(real, real), prod(real, real)). !b:prod(prod(real, real), prod(real, real)). " +
+        "MAT_DET (MAT_ADD a b) = MAT_DET a + MAT_DET b",
+      "!p:bool. !m:num. !n:num. COND p m n = m"
+    ).foreach(text => withClue(s"$text: ") { aboutNumbers(text) shouldBe a[Refutation.Found] })
+  }
+
+  it should "have no value where the definition chooses among several things or none" in {
+    // Each of these is a choice the chain does not pin down, so neither the claim nor its denial is
+    // provable, and a model that answered either would be able to refute a statement the chain
+    // cannot. Nought is not a code; the representative of an integer is one of infinitely many
+    // pairs; and any angle at all is an argument of nought.
+    Vector(
+      "NUM_TAG 0 = 0",
+      "NUM_PAYLOAD 0 = 0",
+      "FST (INT_OF_PAIR_repr INT_ZERO) = 0",
+      "complex_arg (complex_of_real 0) = 0"
+    ).foreach { text =>
+      Vector(text, s"~($text)").foreach(claim =>
+        withClue(s"$claim: ") { aboutNumbers(claim) shouldBe a[Refutation.NeverAsked] }
+      )
+    }
+  }
+
+  it should "be equal where the quotient makes them equal and not where their pairs are" in {
+    // An integer is a class of pairs. `(1, 3)` and `(0, 2)` are two pairs and one integer, and the
+    // model holds the integer, so the first equation is not false and the second is.
+    aboutNumbers("INT_OF_PAIR (PAIR 1 3) = INT_OF_PAIR (PAIR 0 2)") shouldBe a[Refutation.Survived]
+    aboutNumbers("PAIR (1:num) (3:num) = PAIR 0 2") shouldBe a[Refutation.Found]
+    aboutNumbers("!p:prod(num, num). !q:prod(num, num). INT_OF_PAIR p = INT_OF_PAIR q ==> p = q") shouldBe
+      a[Refutation.Found]
+  }
+
+  "A claim about every type" should "be asked at one of them, and only a point taken from the answer" in {
+    aboutNumbers("!x:'a. !y:'b. FST (PAIR x y) = x") shouldBe a[Refutation.Survived]
+    aboutNumbers("!p:bool. !x:'a. !y:'a. COND p x y = y") shouldBe a[Refutation.Found]
+
+    // The premises cannot hold together at the instance the claim is asked at, `num`, and saying so
+    // as a decision would be saying it of every type. Without type variables the same shape is one.
+    val claims = Vector("(x:'a) = y", "~((x:'a) = y)").map(text =>
+      chain.widest.proposition(text).fold(error => fail(error.message), identity)
+    )
+    naturals.counterexample(claims, claims.head) should not be a[Refutation.Contradictory]
   }
 
   /* -------------------------------------------------------------- counterexamples */
@@ -914,12 +1001,20 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
   }
 
   /**
-   * How many of the library's lemmas the model must at least answer, set on 2026-12-08 below the
-   * figure measured that day so that a model losing an interpretation goes red here.
+   * How many of the library's lemmas the model must at least answer, set below the figure measured
+   * the same day so that a model losing an interpretation goes red here.
    *
-   * Measured that day over 1233 lemmas: 178 answered before the number theory, the magnitudes and
-   * the transcendental functions were interpreted and before the tied points, 298 after, none
-   * refuted either time. The slack of eight is for the library moving, not for the model.
+   * On 2026-12-08, over 1233 lemmas: 178 answered before the number theory, the magnitudes and the
+   * transcendental functions were interpreted and before the tied points, 298 after. On 2026-12-22,
+   * over 1253: 299 before the other developments' constants were, 525 after, none refuted either
+   * time. The slack of eight is for the library moving, not for the model.
    */
-  private val AnsweredFloor: Int = 290
+  private val AnsweredFloor: Int = 517
+
+  /**
+   * The interpreted constants no answered lemma mentions, which the library guard reaches only
+   * under another name: the bijection of the complex numbers with the pairs of reals, which no
+   * lemma states anything of and which `Re`, `Im` and `COMPLEX` unfold to.
+   */
+  private val Untested: Set[String] = Set(Complex.Abstraction, Complex.Representation)
 }

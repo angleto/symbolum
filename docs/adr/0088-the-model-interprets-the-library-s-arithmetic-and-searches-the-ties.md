@@ -1,6 +1,6 @@
 # 0088. The model interprets the library's arithmetic, and a counterexample search visits the ties
 
-- **Status:** accepted
+- **Status:** accepted, extended by [0100](0100-the-model-reads-every-definition-that-computes-and-carries-its-own-error.md)
 - **Date:** 2026-12-08
 
 ## Context

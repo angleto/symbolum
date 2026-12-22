@@ -236,6 +236,11 @@ class StyleSpec extends AnyFlatSpec with Matchers {
    * `Matcher` the caller never shares.
    */
   private val ReviewedMutableState: Map[String, String] = Map(
+    "Evaluate.scala" ->
+      ("one `AtomicLong` per evaluation, counting down the steps it may still take. It is made by " +
+        "`Evaluate.value` and shared with nothing but the functions that call returns, and what it " +
+        "decides is only whether there is an answer. The alternative was a count returned beside " +
+        "every value of every node"),
     "Activity.scala" ->
       ("what each thread is doing and how far each pass over many items has got, read by a daemon " +
         "that prints a status line when a unit or a run of them is older than the period: a map from " +
