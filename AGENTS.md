@@ -321,6 +321,13 @@ session named would be a different tool with the same name.
   gives the checker's problems as diagnostics, the goal at the line under the cursor as a hover, and
   the declarations as an outline. `docs/language.md` has the Neovim configuration and
   `docs/adr/0076` the decision. Nothing may print to standard output inside it.
+- **The same, from a workflow in any language:** `bin/symbolum-worker` in the distribution, or
+  `tools/sbt "temporal/runMain garden.xeno.symbolum.temporal.Worker --target HOST:PORT --namespace NAME
+  --task-queue NAME"`, is a Temporal worker that builds the chain once, polls nothing until it has,
+  and answers claims as `Ask` does and documents as `Check` does. A refusal is a result and a fault is a
+  failed activity. **It cannot stop a search**: one that outlives its caller keeps its slot until it
+  ends, because no procedure looks at a deadline. `docs/temporal-worker.md` is the reference and
+  `docs/adr/0094` the decision.
 - **Looking for a lemma, by name or by shape:**
   `tools/sbt "tactics/runMain garden.xeno.symbolum.tactics.Find SUM"`, or
   `tools/sbt "tactics/runMain garden.xeno.symbolum.tactics.Find x:real + y:real = y + x"`. It puts the query to all
@@ -437,6 +444,7 @@ core      -> (nothing)      the computer algebra system, published as garden.xen
 tactics   -> theories, core the lowest module that sees both halves
 published -> tactics        the proof documents this repository publishes, the checker and the notebook
 lsp       -> published      the language server, the elaborator's third front end, not published
+temporal  -> published      a Temporal worker answering claims and documents, not published
 examples  -> tactics        runnable demonstrations of either half, not published
 lean      -> checker, theories  a proof in Lean's export format, for two kernels to check; not published
 warm      -> theories       the chain kept in one JVM and replayed after an edit, not published

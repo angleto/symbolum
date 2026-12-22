@@ -32,6 +32,33 @@ object Check {
   final case class Outcome(status: Int, out: Vector[String], err: Vector[String])
 
   /**
+   * One document checked: its report, and the documents beside it that were not read because a
+   * published one has their name.
+   */
+  final case class Read(report: Elaborate.Report, hidden: Vector[String])
+
+  /**
+   * The document `name`, whose text is `text`, checked with its imports: a published document of
+   * the name asked for is read first, and otherwise the one `beside` answers. What the command does
+   * for each file, without the files, for a caller whose documents are not on a disk.
+   */
+  def document(
+    elaborate: Elaborate,
+    name: String,
+    text: String,
+    published: String => Option[String],
+    beside: String => Option[String]
+  ): Read = {
+    val workspace = new Workspace(elaborate, asked =>
+      if (asked == name) Some(text) else published(asked).orElse(beside(asked)))
+    val done = workspace.check(Vector(name))
+    Read(
+      done.find(name).map(_.report).getOrElse(Elaborate.Report(Vector.empty, Vector.empty)),
+      done.done.map(_.name).filter(other => other != name && published(other).isDefined && beside(other).isDefined)
+    )
+  }
+
+  /**
    * The invocation without the process around it, so what it prints and the status it chooses are
    * asserted rather than read off a terminal. `elaborate` is by name: a usage error or a missing
    * file is answered without building the chain. `published` answers the text of a published
@@ -52,13 +79,9 @@ object Check {
         val file = Paths.get(path).toAbsolutePath
         val name = file.getFileName.toString.stripSuffix(".sym")
         val beside = Workspace.directory(checker, file.getParent)
-        val workspace = new Workspace(checker, asked =>
-          if (asked == name) Some(new String(Files.readAllBytes(file), StandardCharsets.UTF_8))
-          else published(asked).orElse(beside.source(asked)))
-        val done = workspace.check(Vector(name))
-        val hidden = done.done.map(_.name).filter(other => other != name && published(other).isDefined && beside.source(other).isDefined)
-          .map(other => s"$path: $other.sym beside it is not read, because $other is a published document and the import reads that one")
-        (path, done.find(name).map(_.report).getOrElse(Elaborate.Report(Vector.empty, Vector.empty)), hidden)
+        val read = document(checker, name, new String(Files.readAllBytes(file), StandardCharsets.UTF_8), published, beside.source)
+        (path, read.report, read.hidden.map(other =>
+          s"$path: $other.sym beside it is not read, because $other is a published document and the import reads that one"))
       }
       val printed = checked.flatMap { case (path, report, _) =>
         if (json) Vector(s"""{"file":"${path.replace("\\", "\\\\").replace("\"", "\\\"")}","report":${report.json}}""")

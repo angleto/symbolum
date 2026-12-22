@@ -103,16 +103,19 @@ logic     -> kernel, sat        connectives, derived rules, rewriting, parser, p
 theories  -> logic              the reals, numerals, arithmetic, RING, LINARITH
 core      -> (nothing)          the computer algebra system
 tactics   -> theories, core     the lowest module that sees both halves
+published -> tactics            the published proof documents, the checker and the notebook
+lsp       -> published          the language server, an adapter over the elaborator
+temporal  -> published          the Temporal worker, an adapter over `Ask` and `Check`
 examples  -> tactics            runnable demonstrations of either half
-aggregate -> the seven above    no source: a pom, so one coordinate resolves the whole system
-dist      -> tactics, examples  the tarball a person installs, and the only module that is not a
-                                library and not a demonstration
+aggregate -> the libraries      no source: a pom, so one coordinate resolves the whole system
+dist      -> tactics, examples, published, lsp, temporal
+                                the tarball a person installs, with every program in it
 scan      -> (nothing)          what in a source of this repository is a comment, reached only at
                                 test scope by `theories`, `tactics` and `dist`
 ```
 
-The last two are what the system ships as, and they are two artifacts rather than one read two
-ways: the seven library modules go to a registry under their own coordinates for a build tool to
+`aggregate` and `dist` are what the system ships as, and they are two artifacts rather than one read
+two ways: the library modules go to a registry under their own coordinates for a build tool to
 resolve, and the distribution carries every jar with a launcher per entry point for a person to
 run.
 

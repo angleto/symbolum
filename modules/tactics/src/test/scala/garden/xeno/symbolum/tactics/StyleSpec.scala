@@ -326,6 +326,22 @@ class StyleSpec extends AnyFlatSpec with Matchers {
         "so that a fact used dozens of times is one node of the derivation rather than dozens of " +
         "copies of it; it lives as long as one builder, which is one call of `prove`, and never " +
         "leaves it, and what it holds is theorems, which are immutable"),
+    "Pulses.scala" ->
+      ("three atomics of the Temporal worker's heartbeats, `docs/adr/0094`, each written on one " +
+        "thread and read on another: how many claims of a request are answered, which the search's " +
+        "thread writes and the heartbeat's sends; how the activity ended, which only the heartbeat " +
+        "is told; and whether the worker is stopping, which only goes from false to true. None is " +
+        "read by a search, so no answer depends on one"),
+    "Questions.scala" ->
+      ("the Temporal SDK's own builder for a failure, filled and built in one expression, which is " +
+        "the only way the SDK offers to make one"),
+    "Serving.scala" ->
+      ("the Temporal SDK's own builder for the worker's options, filled and built in one expression"),
+    "Settings.scala" ->
+      ("the Temporal SDK's own builder for how the connection's configuration is loaded, filled and " +
+        "built in one expression"),
+    "Worker.scala" ->
+      ("the Temporal SDK's own builder for the client's options, filled and built in one expression"),
     "Notebook.scala" ->
       ("one `AtomicReference` holding the current `Session`, which is the whole mutable state of " +
         "the server and is mutable because a page is a long-lived process and a session is not: " +

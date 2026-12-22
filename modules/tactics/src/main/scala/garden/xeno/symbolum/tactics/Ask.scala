@@ -51,10 +51,38 @@ object Ask {
   /** Everything the standard chain assembles, which is the widest thing there is to ask. */
   private lazy val chain: Chain = Chain.standard
 
-  private lazy val cost: Cost = costBuild.get
-
   private lazy val costBuild: Once[Cost] =
     Once(Cost.construct(chain))(error => s"the standard cost does not build: ${error.message}")
+
+  /**
+   * The accounting this command answers out of, over the standard chain, built at the first read.
+   *
+   * For a caller that has to know it is built before it takes a question, and that asks through
+   * [[answer]]: a second `Cost.construct` over the same chain would answer the same and hold the
+   * tactic surface twice.
+   */
+  def standard: Cost = costBuild.get
+
+  /** What asking about a claim came to, kept apart from the page that says it. */
+  enum Verdict {
+
+    /** The theory's reader does not take the text, so nothing was put to any procedure. */
+    case Unreadable
+
+    /** The text reads and no report could be made or shown for it, for the reason the page gives. */
+    case Refused
+
+    /** The report, with the claim and the conditions it charges as the page prints them. */
+    case Reported(statement: String, conditions: Vector[String], report: Cost.Report)
+  }
+
+  /**
+   * One claim answered: the caller's own text, what it came to, and the page [[of]] prints.
+   *
+   * The page and the verdict come from one report, so a caller that wants the outcome as data and
+   * the page as text does not put the claim to the prover twice, and has no page to parse.
+   */
+  final case class Answer(claim: String, verdict: Verdict, page: String)
 
   /**
    * The page for one claim, or the reason it could not be put.
@@ -69,7 +97,7 @@ object Ask {
    * That is what `docs/adr/0002` costs and the ADR now says so: a bound name is not part of a term,
    * so somebody who asks about `budget` is answered about `x`.
    */
-  def of(claim: String): String = of(chain.widest, cost, claim)
+  def of(claim: String): String = of(chain.widest, standard, claim)
 
   /**
    * The page for one claim against a signature and a cost report of one's own.
@@ -79,15 +107,23 @@ object Ask {
    * answering out of `Chain.standard` would put an answer about a different theory where the answer
    * belongs. A `Session` holds both of these and no chain.
    */
-  def of(signature: Signature, cost: Cost, claim: String): String =
+  def of(signature: Signature, cost: Cost, claim: String): String = answer(signature, cost, claim).page
+
+  /** One claim put to the standard chain, as [[of]] puts it, with the verdict beside the page. */
+  def answer(claim: String): Answer = answer(chain.widest, standard, claim)
+
+  /** The same against a signature and a cost report of one's own. */
+  def answer(signature: Signature, cost: Cost, claim: String): Answer =
     signature.proposition(claim) match {
       case Left(refusal) =>
-        (Vector(s"unreadable: $claim", s"  ${refusal.render(signature.show)}") ++
+        val page = (Vector(s"unreadable: $claim", s"  ${refusal.render(signature.show)}") ++
           Remedy.spelling(signature, claim, refusal).map(remedy => s"  ${remedy.message}"))
           .mkString("\n")
+        Answer(claim, Verdict.Unreadable, page)
 
       case Right(term) =>
-        (Vector(page(cost, term)) ++ asAsked(signature, claim, term)).mkString("\n")
+        val (verdict, page) = reported(cost, term)
+        Answer(claim, verdict, (Vector(page) ++ asAsked(signature, claim, term)).mkString("\n"))
     }
 
   /**
@@ -119,14 +155,22 @@ object Ask {
       )
 
   /** The same for a claim already read, which is what a caller holding a `Term` wants. */
-  def page(claim: Term): String = page(cost, claim)
+  def page(claim: Term): String = page(standard, claim)
 
   /** The same against a cost report of one's own, which carries its own signature already. */
-  def page(cost: Cost, claim: Term): String =
+  def page(cost: Cost, claim: Term): String = reported(cost, claim)._2
+
+  /** The verdict on a claim already read, and its page. */
+  private def reported(cost: Cost, claim: Term): (Verdict, String) =
     (for {
       report <- cost.of(claim)
       rendered <- cost.render(report)
-    } yield rendered).fold(refusal => s"refused: ${refusal.render(cost.reals.show)}", identity)
+      statement <- Readback.of(cost.reals, claim)
+      conditions <- report.conditions.foldLeft[Either[TacticError, Vector[String]]](Right(Vector.empty)) {
+        (done, condition) => done.flatMap(before => Readback.of(cost.reals, condition).map(before :+ _))
+      }
+    } yield (Verdict.Reported(statement, conditions, report), rendered))
+      .fold(refusal => (Verdict.Refused, s"refused: ${refusal.render(cost.reals.show)}"), identity)
 
   /** The pages for a list of claims, one after another. */
   def report(claims: Vector[String]): String = claims.map(of).mkString("\n")

@@ -721,7 +721,7 @@ lazy val root = (project in file("."))
   // the failure "a suite that is configured but not executed does not exist" names exactly.
   // `DocumentationSpec` asserts the list against the directories now, so the next module is a
   // decision rather than an omission.
-  .aggregate(core, kernel, checker, logic, theories, tactics, published, lsp, examples, lean, warm, mark, draw, sat, scan, symbolum, dist)
+  .aggregate(core, kernel, checker, logic, theories, tactics, published, lsp, temporal, examples, lean, warm, mark, draw, sat, scan, symbolum, dist)
   .settings(
     name := "symbolum-root",
     publish / skip := true
@@ -1202,6 +1202,75 @@ lazy val lsp = (project in file("modules/lsp"))
     coverageMinimumStmtTotal := 91.3
   )
 
+// The worker a Temporal workflow puts claims and documents to, `docs/adr/0094`: the same adapter
+// `lsp` is, over a task queue instead of an editor's streams. A module of its own because the SDK
+// brings gRPC, Protobuf and Jackson with it, and a consumer of the prover has no use for them; it is
+// not published, and `PublishedDependenciesSpec` reads what every published module resolves to and
+// fails if one of them reaches `io.temporal`. It ships in the distribution as `bin/symbolum-worker`.
+//
+// One version for the four artifacts, which Temporal releases together. 1.42.0 is the release of
+// 2026-12-08, the latest on Maven Central on 2026-12-22, and what needs at least 1.41.1 is the test
+// environment, which that release repaired; the worker itself uses nothing newer than the SDK's
+// stable activity API.
+lazy val temporalVersion = "1.42.0"
+
+// Raised over what the SDK 1.42.0 asks for, Jackson 2.15.4 and Micrometer 1.9.9, because both have
+// published advisories: asked of osv.dev on 2026-12-22, jackson-core 2.15.4 has three, one of them
+// CVE-2026-89425, jackson-databind 2.15.4 has twelve, and micrometer-core 1.9.9 has CVE-2026-40984.
+// These have none that day. Each is the last patch of the lowest line that is clear of them, to
+// stay as near as that allows to what the SDK is built against.
+//
+// Dependencies of the module and not `dependencyOverrides`, which would stop at this module and
+// leave the distribution with the SDK's versions. All six Jackson artifacts the SDK brings are
+// named, because they are released to be used at one version; `PublishedDependenciesSpec` fails if
+// another one arrives at a different one.
+lazy val jacksonVersion = "2.18.13"
+lazy val micrometerVersion = "1.15.12"
+
+lazy val temporal = (project in file("modules/temporal"))
+  .dependsOn(published)
+  .settings(commonSettings)
+  .settings(coverageSettings)
+  .settings(
+    name := "symbolum-temporal",
+    publish / skip := true,
+    libraryDependencies ++= Seq(
+      "io.temporal" % "temporal-sdk" % temporalVersion,
+      // Reads the names Temporal's own tools give their credentials in the environment.
+      "io.temporal" % "temporal-envconfig" % temporalVersion,
+      "com.fasterxml.jackson.core" % "jackson-annotations" % jacksonVersion,
+      "com.fasterxml.jackson.core" % "jackson-core" % jacksonVersion,
+      "com.fasterxml.jackson.core" % "jackson-databind" % jacksonVersion,
+      "com.fasterxml.jackson.dataformat" % "jackson-dataformat-toml" % jacksonVersion,
+      "com.fasterxml.jackson.datatype" % "jackson-datatype-jdk8" % jacksonVersion,
+      "com.fasterxml.jackson.datatype" % "jackson-datatype-jsr310" % jacksonVersion,
+      "io.micrometer" % "micrometer-core" % micrometerVersion,
+      // The SDK logs through slf4j's interface and says nothing without an implementation. This one
+      // writes to standard error; the version is the interface's that the SDK 1.42.0 resolves.
+      "org.slf4j" % "slf4j-simple" % "1.7.36" % Runtime,
+      "io.temporal" % "temporal-testing" % temporalVersion % Test
+    ),
+    // What each project of this build resolves for a consumer, written where a test can read it: one
+    // line per project, `name`, whether it is published, and every external module on its runtime
+    // classpath, the transitive ones included. Read from the resolution and not from this file's
+    // text, so a dependency that arrives through another one is seen.
+    Test / resourceGenerators += Def.taskDyn {
+      val file = (Test / resourceManaged).value / "resolved-dependencies.txt"
+      val resolved = Def.task {
+        val modules = (Runtime / externalDependencyClasspath).value
+          .flatMap(_.get(moduleIDStr)).map(text => Classpaths.moduleIdJsonKeyFormat.read(text))
+          .map(module => s"${module.organization}:${module.name}:${module.revision}").distinct.sorted
+        (Seq(name.value, if ((publish / skip).value) "kept" else "published") ++ modules).mkString(" ")
+      }.all(ScopeFilter(inAnyProject))
+      Def.task {
+        IO.write(file, resolved.value.sorted.mkString("\n"))
+        Seq(file)
+      }
+    }.taskValue,
+    // No floor yet: the first measurement is the coverage run's. Stated rather than set to zero.
+    coverageFailOnMinimum := false
+  )
+
 lazy val examples = (project in file("modules/examples"))
   .dependsOn(tactics)
   .settings(commonSettings)
@@ -1336,7 +1405,7 @@ lazy val dist = (project in file("modules/dist"))
   .enablePlugins(JavaAppPackaging)
   // `scan` at test scope: `LauncherSpec` compares the text of the launchers with the comments off,
   // and what a comment is is decided one place for the three modules that ask.
-  .dependsOn(tactics, examples, published, lsp, scan % "test->compile")
+  .dependsOn(tactics, examples, published, lsp, temporal, scan % "test->compile")
   .settings(commonSettings)
   .settings(
     name := "symbolum-dist",
@@ -1370,6 +1439,7 @@ lazy val dist = (project in file("modules/dist"))
       "garden.xeno.symbolum.published.Notebook",
       "garden.xeno.symbolum.published.Check",
       "garden.xeno.symbolum.lsp.LanguageServer",
+      "garden.xeno.symbolum.temporal.Worker",
       "garden.xeno.symbolum.examples.WhatAClaimCosts",
       "garden.xeno.symbolum.dist.Repl"
     ),

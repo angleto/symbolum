@@ -79,7 +79,7 @@ None of this can make a false theorem: every theorem in the process came out of 
 
 ## Alternatives rejected
 
-- **A service that builds the theory once**, `docs/adr/0094`. It answers questions about a chain and
+- **A worker that keeps the theory loaded**, `docs/adr/0094`. It answers questions about a chain and
   would meet the same obstacle, that the chain's own code is what changes.
 - **Replacing the body of a loaded class**, as a debugger does. The JVM refuses a new method, and a new
   helper lemma is a new method.
