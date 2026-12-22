@@ -80,3 +80,26 @@ those as parities. The statement names no vector: it is taken from `TERRAS_EXIST
 
 `tools/verify/perturb-the-bits-below-a-power.sh` puts `j <= t` for `j < t` in each; the proof stops
 both times, and the file has where.
+
+## 2026-12-22: Lucas' theorem modulo 2
+
+`LUCAS_TWO`, published the same way: `C(k, m)` is odd exactly when every bit of `m` is a bit of `k`.
+
+**The route is halving, and it uses no polynomial.** With `k = 2 a + r` and `m = 2 b + s`, Pascal's rule
+modulo 2, an entry being odd exactly when one of the two above it is, gives the four cases by one
+induction on `a`: `C(2 a, 2 b)`, `C(2 a + 1, 2 b)` and `C(2 a + 1, 2 b + 1)` have the parity of
+`C(a, b)`, and `C(2 a, 2 b + 1)` is even. That is one step of a recursion on halving both arguments,
+and "every bit of `m` is a bit of `k`" satisfies the same one, bit 0 apart from the bits of the halves.
+Two things that satisfy one recursion agree, by induction on a bound for `k + m`.
+
+**Rejected: the coefficients of `(1 + x)^k` modulo 2**, which is the textbook proof and the one that
+generalises. `Coefficient` and `Freshman` hold what it would start from, and it would carry the whole
+statement through polynomials over a residue ring to reach four facts Pascal's rule gives directly.
+It is the route to take for a general prime, where the cases are `p^2` and not four; that form,
+`C(k, m) = C(k div p, m div p) C(k mod p, m mod p)` modulo `p`, is not proved.
+
+Nor is what the theorem makes of `GILBREATH_PASCAL` written as a statement: the parity of entry
+`(k, i)` is that of the sum of `d(0, i + m)` over the `m` whose bits are bits of `k`.
+
+`tools/verify/perturb-lucas-two.sh` turns the inclusion round, leaves the low bit out of it, and
+claims the even entries odd; the proof stops each time, and the file has where.

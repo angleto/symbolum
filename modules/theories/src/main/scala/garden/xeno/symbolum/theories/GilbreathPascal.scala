@@ -36,8 +36,8 @@ import garden.xeno.symbolum.logic.*
  *
  * Nothing about the primes beyond what `GILBREATH_EVEN` already gave: every gap after the first is
  * even, so the primes' table is even from position 1 on in every row after the first, and modulo 2
- * this map sees only the first column. The factor map is the easy half; Lucas' theorem, which would read `C(k, m)` modulo 2 off the bits of `k` and `m`, is not
- * proved here.
+ * this map sees only the first column. Nor does any statement here say which of the binomials are odd: that
+ * is Lucas' theorem modulo 2, [[Parity]]'s `LUCAS_TWO`, and `GILBREATH_PASCAL` does not use it.
  */
 private[theories] object GilbreathPascal {
 

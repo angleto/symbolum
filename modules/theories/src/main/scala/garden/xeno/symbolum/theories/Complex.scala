@@ -61,9 +61,10 @@ import garden.xeno.symbolum.logic.*
  * == Parity and bits ==
  *
  * Published here and derived in [[Parity]], as `docs/adr/0099` records: the parity of a sum and of
- * an absolute difference; and agreement modulo `2^t` as agreement of the bits below `t`. None of it is
- * about the complex numbers: it is here because [[Terras]] and [[GilbreathPascal]] read it and the
- * steps it is written in are the ones they share.
+ * an absolute difference; agreement modulo `2^t` as agreement of the bits below `t`; and Lucas'
+ * theorem modulo 2, which reads the parity of a binomial coefficient off the bits of its arguments.
+ * None of it is about the complex numbers: it is here because [[Terras]] and [[GilbreathPascal]]
+ * read it and the steps it is written in are the ones they share.
  *
  * == Triangular maps ==
  *

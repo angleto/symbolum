@@ -158,4 +158,16 @@ class ParitySpec extends AnyFlatSpec with Matchers {
       // one bit too few to give agreement modulo `2^(t + 1)`
       s"!t:num. !m:num. !n:num. (NUM_MOD m (NUM_POW 2 (SUC t)) = NUM_MOD n (NUM_POW 2 (SUC t))) = (!j:num. j < t ==> ((${bit("j", "m")}) = (${bit("j", "n")})))")
   }
+
+  "Lucas' theorem modulo 2" should "read true on the first 34 rows, and its neighbours false" in {
+    def bit(j: String, y: String): String = s"NUM_MOD (NUM_DIV $y (NUM_POW 2 $j)) 2 = 1"
+    val odd = "NUM_MOD (NUM_CHOOSE k m) 2 = 1"
+    reads("LUCAS_TWO", new Reading(34))(
+      // the inclusion the other way round
+      s"!k:num. !m:num. ($odd) = (!j:num. (${bit("j", "k")}) ==> (${bit("j", "m")}))",
+      // the low bit alone
+      s"!k:num. !m:num. ($odd) = ((${bit("0", "m")}) ==> (${bit("0", "k")}))",
+      // the binomial with its arguments exchanged
+      s"!k:num. !m:num. (NUM_MOD (NUM_CHOOSE m k) 2 = 1) = (!j:num. (${bit("j", "m")}) ==> (${bit("j", "k")}))")
+  }
 }

@@ -35,7 +35,8 @@ import garden.xeno.symbolum.logic.*
  * == What it does not say ==
  *
  * Nothing about a single orbit or the centre column of any member: those are the open questions the
- * note describes, and for the Pascal map the closed form through Lucas' theorem is not proved here.
+ * note describes. For the Pascal map the closed form of its iterates is not proved here either;
+ * Lucas' theorem modulo 2, which it would go through, is [[Parity]]'s `LUCAS_TWO`.
  */
 private[theories] object RuleFamily {
 
