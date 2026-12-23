@@ -725,8 +725,8 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 68 with the three multiplicative lemmas `Peano` had the additive versions of and not
     // these: monotonicity, strict monotonicity at a positive factor, and cancellation by
     // one. Every one of their five residues is false and is written entirely in `NUM_MUL`,
-    // `NUM_LE`, `NUM_LT` and equality, all of which `Model.Numbers` computes exactly, so all
-    // five land here rather than in either bucket of the unsettled.
+    // `NUM_LE`, `NUM_LT` and equality, all of which `Model.Numbers` computes exactly, so every
+    // one lands here rather than in either bucket of the unsettled.
     // 70 with the first analysis, and TWO of its eight new proposals rather than any of the other
     // six. Both are `LE_BELOW_EVERY_POSITIVE`'s and both are false for the same reason the lemma
     // carries two hypotheses: without `0 <= x` the residue is refuted at any negative number, and

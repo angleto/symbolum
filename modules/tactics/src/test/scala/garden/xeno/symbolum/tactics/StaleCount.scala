@@ -31,6 +31,8 @@ import scala.util.Try
  * stale sentences, and `c46b13c0`, where `Session.Outcome` went from four to five and a sentence in
  * `DocumentationSpec` about finding "four sentences in `Session.scala`" was read as a count of it.
  * One wrong report in that history, against the population gate's 55 standing ones.
+ * The next wrong one came on 2026-12-23, when `Model.Value` went from five cases to seven and a
+ * count of five residues stood beside `Model.Numbers`; the repair was to say it without the number.
  *
  * == What counts as a case, and as the name ==
  * A `sealed` trait or class counts the declarations in its own file that extend it, a sealed child
