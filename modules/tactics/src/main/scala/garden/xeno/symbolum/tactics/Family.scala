@@ -105,8 +105,8 @@ final class Family private (val chain: Chain, val rules: Vector[Rewrite.Rule]) {
    * The untrusted half alone: the values, the fit through them and the claim, or what stopped it.
    *
    * What comes back has passed the screen this source has, agreement with the exact values at
-   * [[Slack]] points the fit was not determined by, and nobody has tried to prove it. [[of]] is
-   * this and the prover; `Volume` asks the two apart, since what each costs is its question.
+   * [[Family.Slack]] points the fit was not determined by, and nobody has tried to prove it. [[of]]
+   * is this and the prover; `Volume` asks the two apart, since what each costs is its question.
    */
   def fitted(summand: Term): Either[Outcome, Fit] =
     for {
@@ -229,8 +229,8 @@ final class Family private (val chain: Chain, val rules: Vector[Rewrite.Rule]) {
    * The Newton coefficients of the polynomial through the samples, or nothing when there is none.
    *
    * The difference columns are taken until one of them is identically zero, and what comes back is
-   * the leading row: `c_j` is the j-th difference at zero. [[Slack]] points have to remain when the
-   * column vanishes, so a family fitted here agreed at more points than the fit needed.
+   * the leading row: `c_j` is the j-th difference at zero. [[Family.Slack]] points have to remain when
+   * the column vanishes, so a family fitted here agreed at more points than the fit needed.
    */
   private def coefficientsOf(values: Vector[Rational]): Option[Vector[Rational]] = {
     def differences(column: Vector[Rational], taken: Vector[Rational]): Option[Vector[Rational]] =
