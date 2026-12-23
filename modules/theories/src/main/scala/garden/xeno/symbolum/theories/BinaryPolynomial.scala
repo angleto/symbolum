@@ -220,15 +220,20 @@ object BinaryPolynomial {
     "GF2_X_POW_NOT_SQUAREFREE" -> (_.evenNotSquarefree)
   )
 
-  /** Carve the type, define the operations over it, and prove what [[Statements]] names. */
+  /**
+   * Carve the type, define the operations over it, and prove what [[Statements]] names.
+   *
+   * `below` is taken whole, for its theory, its notation and its [[ComplexKit]]: a chain that handed the
+   * kit over by itself would mention that helper, and `tools/warm.sh` would then run every development
+   * again whenever the kit is edited.
+   */
   def construct(
     classical: Classical,
     naturals: Natural,
     peano: Peano,
-    below: ComplexKit,
-    base: Theory,
-    notation: Notation
+    below: Decision
   ): R[BinaryPolynomial] = {
+    val notation = below.notation
 
     def define(theory: Theory, name: String, text: String): R[(Theory, Kernel.Thm)] =
       for {
@@ -237,10 +242,10 @@ object BinaryPolynomial {
       } yield defined
 
     for {
-      narrow <- classical.logic.over(base)
+      narrow <- classical.logic.over(below.theory)
       recursion <- naturals.recursion
-      witness <- nonEmpty(below)
-      typed <- LogicError.lift(Kernel.defineType(base, TypeName, Abstraction, Coefficient, witness))
+      witness <- nonEmpty(below.kit)
+      typed <- LogicError.lift(Kernel.defineType(below.theory, TypeName, Abstraction, Coefficient, witness))
       (withType, (absOfRep, repOfAbs)) = typed
       afterType <- classical.logic.over(withType)
       summed <- Recursion.define(
@@ -265,7 +270,7 @@ object BinaryPolynomial {
       logic <- classical.logic.over(theory)
       definitions = bodies + (Summation -> sumDefinition) + (Power -> powerDefinition)
       held = Map("GF2_SUM_ZERO" -> sumZero, "GF2_SUM_SUC" -> sumSuc, "GF2_POW_ZERO" -> powZero, "GF2_POW_SUC" -> powSuc)
-      kit = below.copy(logic = logic, theory = theory, notation = notation, definitions = definitions)
+      kit = below.kit.copy(logic = logic, theory = theory, notation = notation, definitions = definitions)
       semiring <- Located.theory(Semiring)(Semiring.construct(peano))
       steps = new NumberSteps(kit, semiring)
       facts <- ComplexKit.derive(Order, Statements, held)(known => new Proofs(kit, steps, absOfRep, repOfAbs, known))

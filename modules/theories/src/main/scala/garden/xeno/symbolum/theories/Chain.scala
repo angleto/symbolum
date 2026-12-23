@@ -799,8 +799,7 @@ object Chain {
 
       // Over the chain's end again: a type and its operations, derived in the same steps, which read
       // nothing of the distributions below but the theory they extend.
-      binaryPolynomial <- Located.theory(BinaryPolynomial)(BinaryPolynomial.construct(
-        classical, naturals, peano, decision.kit, decision.theory, decision.notation))
+      binaryPolynomial <- Located.theory(BinaryPolynomial)(BinaryPolynomial.construct(classical, naturals, peano, decision))
     } yield new Chain(
       classical,
       naturals,
