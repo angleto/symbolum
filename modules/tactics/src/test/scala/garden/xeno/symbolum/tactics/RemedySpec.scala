@@ -963,6 +963,11 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     // report carries through `Remedy`, and reads the outcome only for the label above it.
     "Cost.Outcome",
 
+    // What asking about a claim came to, a label beside the page that says why. A claim refused has
+    // the refusal's next step on that page, which `AskSpec` asserts; one that does not read has the
+    // reader's message there, and `Remedy.spelling` where the text has another way to be written.
+    "Ask.Verdict",
+
     // A premise a proof rested on, cited or not. Both cases are answers: it is a reading of a
     // proof rather than a refusal.
     "Provenance.Premise",

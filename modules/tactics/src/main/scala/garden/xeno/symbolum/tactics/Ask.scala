@@ -170,7 +170,11 @@ object Ask {
         (done, condition) => done.flatMap(before => Readback.of(cost.reals, condition).map(before :+ _))
       }
     } yield (Verdict.Reported(statement, conditions, report), rendered))
-      .fold(refusal => (Verdict.Refused, s"refused: ${refusal.render(cost.reals.show)}"), identity)
+      .fold(refusal => (Verdict.Refused, refusedPage(cost, refusal)), identity)
+
+  /** The page of a claim no report could be made or shown for: the refusal, and under it what to try. */
+  private[tactics] def refusedPage(cost: Cost, refusal: TacticError): String =
+    s"refused: ${refusal.render(cost.reals.show)}\n  ${Remedy.of(cost.reals, refusal).message}"
 
   /** The pages for a list of claims, one after another. */
   def report(claims: Vector[String]): String = claims.map(of).mkString("\n")

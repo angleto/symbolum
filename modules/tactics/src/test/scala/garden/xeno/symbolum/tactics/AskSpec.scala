@@ -93,6 +93,18 @@ class AskSpec extends AnyFlatSpec with Matchers {
     page should include("restate it as")
   }
 
+  "A claim refused" should "have on its page the refusal and what to do about it" in {
+    // Built from the refusal and not from a claim, because no claim that reaches that page is known,
+    // which is what the case above says. `NotLegible` is one of the refusals its two readings give.
+    val cost = Ask.standard
+    val refusal = NotLegible(force(cost.reals.proposition("!x:real. x + 0 = x")), None)
+    val page = Ask.refusedPage(cost, refusal)
+
+    page should startWith("refused:")
+    page should include(refusal.render(cost.reals.show))
+    page should endWith(Remedy.of(cost.reals, refusal).message)
+  }
+
   "The command line itself" should "answer an empty invocation with how to use it" in {
     // `main` is what `sbt "tactics/runMain ... Ask"` reaches and nothing exercised it. Both arms:
     // no claim at all, and a claim that is answered.
