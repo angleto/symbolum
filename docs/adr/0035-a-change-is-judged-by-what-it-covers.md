@@ -120,10 +120,11 @@ verification of card `2cc13929` measured four more ways for the figure to be abo
 than the change, and each is a refusal now rather than a rate:
 
 - **A changed file no report lists** left the denominator in silence: a fixture of 42 changed
-  lines of code read 20 of 20. The tool now refuses and names the file. What that costs is a
+  lines of code read 20 of 20. The tool now refuses and names the file. What that cost was a
   source with no statement at all, which no report can list either; none of the 183 sources under
-  `modules/*/src/main` was free of `def`, `val` and `var` that day, so nothing here is expected to
-  meet it.
+  `modules/*/src/main` was free of `def`, `val` and `var` that day. One arrived on 2026-12-23, a
+  file of case classes, and since then the tool passes over a file whose own text can hold nothing
+  that runs, names it, and refuses every other.
 - **The diff was to `HEAD` and the report of the working tree.** With anything uncommitted the two
   are in different coordinates, and on a real report of `scan` the tool answered "none of those
   lines carries a statement" for a change of six statements, two never run. **Decided: the diff is

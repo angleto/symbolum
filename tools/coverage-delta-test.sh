@@ -341,6 +341,55 @@ holds "a changed file in no report is named" "Other.scala"
 lacks "and no rate is printed over the file that is listed" "20 of 20"
 check "and the change is refused as unmeasured" "$status" "2"
 
+# 11b. A FILE NO REPORT CAN LIST, because it holds declarations and no statement. The subject
+# refused it until 2026-12-23, asking for a report no build writes; seen failing on that subject.
+build declared 20 20
+(
+    cd "$work/declared"
+    cat > modules/demo/src/main/scala/Messages.scala <<'SOURCE'
+package demo
+
+import java.util.{List as JList}
+
+/*
+ * What crosses, { and = in prose included.
+ */
+
+/** One line. */
+final case class Request @Creator() (@Property("claims") claims: JList[String])
+
+/**
+ * @param page
+ *   the page
+ */
+final case class Answer(
+  page: String, // in the end
+  ok: Boolean
+)
+SOURCE
+    git_q add -A
+    git_q commit --amend -m change
+)
+age "$work/declared"
+run_subject declared HEAD~1
+holds "a file of declarations in no report is named as one" "Messages.scala"
+holds "and the change is rated over the statements there are" "20 of 20 statement(s)"
+check "and exits green" "$status" "0"
+
+# 11c. And each way such a file can come to hold something that runs, one at a time: every one is
+# refused, which is what keeps 11b from being a way past case 11.
+number=0
+for line in 'final case class A(x: Int = f())' 'final class A(x: Int) extends B(f(x))' \
+    'final class A(x: Int) { f(x) }' '/* before */ val a: Int' 'object A:' 'enum A:'; do
+    number=$((number + 1))
+    build "runs$number" 20 20
+    printf 'package demo\n\n%s\n' "$line" > "$work/runs$number/modules/demo/src/main/scala/Messages.scala"
+    age "$work/runs$number"
+    run_subject "runs$number" HEAD~1
+    lacks "no rate is printed beside a file holding: $line" "20 of 20"
+    check "and it is refused" "$status" "2"
+done
+
 # 12. AN UNCOMMITTED EDIT ABOVE THE CHANGE. The report is built from the working tree, where a
 # comment now sits above the twenty new statements, so they are on lines 3 to 22; the committed
 # change has them on 2 to 21. Diffing to HEAD read the committed numbers against the working

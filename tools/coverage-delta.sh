@@ -50,7 +50,7 @@
 # It reads the reports already on disk and runs no build: `tools/coverage-gate.sh` is what
 # produces them. A report is refused when it is not one a build wrote, when it or the instrumented
 # compile it was written from is older than a changed file of its module, and when a changed file
-# appears in no report at all; the three are checked below, each one was a pass until 2026-09-24,
+# that could hold a statement appears in no report at all; the three are checked below, each one was a pass until 2026-09-24,
 # and the compile's date was not read until 2026-09-25.
 #
 # Exit codes: 0 when the rate is at or above the threshold or nothing was added, 1 when it is
@@ -352,10 +352,47 @@ awk '
 # A CHANGED FILE NO REPORT MENTIONS, which left the denominator in silence until 2026-09-24: a
 # fixture of 42 changed lines of code read "20 of 20 = 100.00%" because the file holding 22 of
 # them was in no report. That is the module check above one level down, and it refuses for the
-# same reason. The cost is a file with no statement at all, which a report cannot list either:
-# measured on 2026-09-24, none of the 183 sources under modules/*/src/main is free of `def`, `val`
-# and `var`, so no file of this repository is expected to meet it.
-grep '^UNSEEN ' "$work/counted" | sed 's/^UNSEEN //' | sort > "$work/unseen"
+# same reason.
+#
+# EXCEPT A FILE THAT CAN HOLD NO STATEMENT, which a full report does not list either. Until
+# 2026-12-23 none of the sources here was one; that day `Messages.scala` of `modules/temporal`
+# arrived, case classes and nothing else, and refusing it asked for a report no build can write.
+# What decides is the file's own text and never the report, which says the same thing for a file
+# it did not compile. `declares_only` answers yes only when nothing outside comments, `package`
+# and one-line imports could run: no `=`, brace or semicolon, no line opening an indented body,
+# and none of the words that begin a definition or a parent's constructor call. Anything it does
+# not recognise is a no, so its error is a refusal somebody reads and never a rate that hides code.
+declares_only() {
+    awk '
+        {
+            text = $0
+            sub(/\r$/, "", text)
+            if (inside) {
+                if (!(at = index(text, "*/"))) next
+                text = substr(text, at + 2); inside = 0
+            }
+            while (text ~ /^[ \t]*\/\*/) {
+                sub(/^[ \t]*\/\*/, "", text)
+                if (!(at = index(text, "*/"))) { inside = 1; next }
+                text = substr(text, at + 2)
+            }
+            if (text ~ /^[ \t]*(\/\/.*)?$/) next
+            if (text ~ /^(package|import) [^;=]*$/ && (text !~ /[{]/ || text ~ /[}][ \t]*$/)) next
+            if (text ~ /[={};]/ || text ~ /:[ \t]*$/) { code = 1; exit }
+            if ((" " text " ") ~ /[^A-Za-z0-9_](def|val|var|given|new|object|extends|export|extension)[^A-Za-z0-9_]/) { code = 1; exit }
+            seen = 1
+        }
+        END { exit (code || inside || !seen) }
+    ' "$1"
+}
+
+grep '^UNSEEN ' "$work/counted" | sed 's/^UNSEEN //' | sort > "$work/unlisted"
+: > "$work/unseen"
+: > "$work/declarations"
+while IFS= read -r file; do
+    if declares_only "$file"; then echo "$file" >> "$work/declarations"
+    else echo "$file" >> "$work/unseen"; fi
+done < "$work/unlisted"
 if [ -s "$work/unseen" ]; then
     echo "coverage-delta: these carry changed lines and appear in no report, so none of their" >&2
     echo "coverage-delta: statements is in the figure:" >&2
@@ -384,6 +421,10 @@ echo "coverage-delta: $added line(s) added or changed under modules/*/src/main"
 echo "coverage-delta: every one of the $(grep -c . < "$work/touched") module(s) it touches has a report, written from an"
 echo "coverage-delta: instrumented compile, and both are newer than every changed file of that module"
 echo "coverage-delta: reports last written around $newest"
+if [ -s "$work/declarations" ]; then
+    echo "coverage-delta: in no report, and holding declarations only, so with no statement to list:"
+    sed 's/^/  /' "$work/declarations"
+fi
 
 if [ "$total" -eq 0 ]; then
     # NOT A PASS BY DEFAULT, and this is the branch where an instrument that did not read looks
