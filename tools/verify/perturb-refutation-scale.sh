@@ -36,6 +36,11 @@
 # makes `integral` true of every point. Rerun on its own with 8 beside it as a control: 5 red on
 # "a fraction" alone, `RefutationSpec` 40 of 41, the corpus green; 8 red on "a truncated
 # difference" alone, as before; the tree read as the change left it after each.
+#
+# WHAT WAS SEEN, 2026-12-23, at `98be28e0`, after the model gained the other developments' constants:
+# the control green, 47 of 47, and each of the eight exit 1 on what its line above says. 1 and 2 fail
+# the counts of points too, as before. 3 names `EXP_INJECTIVE` beside `EXP_POSITIVE`, 4 fails five
+# tests of `RefutationSpec` and none of the corpus, 5 and 8 one each, 7 names `EXP_POSITIVE` alone.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
