@@ -1,0 +1,72 @@
+#!/bin/sh
+# Fire the proofs at weakened hypotheses: the periods of a sequence, `PERIOD_DIFFERENCE` to `LEAST_PERIOD_PRIME_POW` in `Periods`, and the least period of a bit of Rule 30's orbit, `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` in `RuleThirty`.
+#
+# Each perturbation weakens one published statement's hypothesis, or strengthens its bound, and edits
+# the proof only as far as it must to assume the weaker statement, so what goes red is the first step
+# that needed what was taken away. The control is the same test in the same tree, and it must be
+# green. One test and not the suite, because every test builds the chain that failed again.
+#
+# WHAT WAS SEEN, 2026-12-22, at `eefa45f0`: the control green, each of the five exit 1 on a chain that
+# does not build, and the tree restored after each. 1 stops in `PERIOD_DIFFERENCE`, 2 in
+# `LEAST_PERIOD_EXISTS`, 4 in `LEAST_PERIOD_PRIME_POW`, 5 in `RULE_THIRTY_MAP_BIT_LEAST_PERIOD`, whose
+# bound `LINARITH` no longer reaches. 3 stops on an `IndexOutOfBoundsException` and names no lemma: the
+# proof takes a third part of a premise that now has two. So 3 shows that the proof reads the
+# minimality, and not that a proof without it is impossible; that the statement is false without it
+# is seen by hand, a constant sequence having both 2 and 3 as periods.
+set -u
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+WT=${WT:-$ROOT}
+OUT=${OUT:-$WT/scratch/verify/out}; mkdir -p "$OUT"
+P=$ROOT/tools/verify/perturb.sh
+
+cd "$WT" || exit 2
+
+S=modules/theories/src/main/scala/garden/xeno/symbolum/theories/Periods.scala
+R=modules/theories/src/main/scala/garden/xeno/symbolum/theories/RuleThirty.scala
+TEST='theories/testOnly garden.xeno.symbolum.theories.PeriodsSpec -- -z "no axiom beyond"'
+LOG="$OUT/least-periods.log"
+
+echo "################ 0-control" >> "$LOG"
+./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
+echo "### exit $? for 0-control" >> "$LOG"
+
+echo "################ 1-difference-without-the-period-p" >> "$LOG"
+"$P" "$S" '${period(F, "p")} /\\ ${period(F, "(p + q)")} ==>' \
+  '${period(F, "(p + q)")} /\\ ${period(F, "(p + q)")} ==>' -- \
+  "$P" "$S" 'held <- assumed(s"${period(F, P)} /\\ ${period(F, s"($P + $Q)")}")' \
+  'held <- assumed(s"${period(F, s"($P + $Q)")} /\\ ${period(F, s"($P + $Q)")}")' -- \
+  ./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
+echo "### exit $? for 1-difference-without-the-period-p" >> "$LOG"
+
+echo "################ 2-no-period-below-zero-included" >> "$LOG"
+"$P" "$S" '(!r:num. 0 < r /\\ r < $p ==> ~' '(!r:num. r < $p ==> ~' -- \
+  "$P" "$S" 'range <- assumed(s"0 < $R /\\ $R < $Q")
+              bounds <- split(range._2)' 'range <- assumed(s"$R < $Q")
+              bounds <- split(range._2).map(b => Vector(b(0), b(0)))' -- \
+  ./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
+echo "### exit $? for 2-no-period-below-zero-included" >> "$LOG"
+
+echo "################ 3-divides-without-minimality" >> "$LOG"
+"$P" "$S" '${least("p")} /\\ ${period(F, "q")} ==> NUM_DIVIDES p q' \
+  '(0 < p /\\ ${period(F, "p")} /\\ ${period(F, "p")}) /\\ ${period(F, "q")} ==> NUM_DIVIDES p q' -- \
+  "$P" "$S" 'held <- assumed(s"${least(P)} /\\ ${period(F, Q)}")' \
+  'held <- assumed(s"(0 < $P /\\ ${period(F, P)} /\\ ${period(F, P)}) /\\ ${period(F, Q)}")' -- \
+  ./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
+echo "### exit $? for 3-divides-without-minimality" >> "$LOG"
+
+echo "################ 4-prime-power-without-primality" >> "$LOG"
+"$P" "$S" 'NUM_PRIME p /\\ ${period(F, "NUM_POW p e")} ==>' 'SUC 0 < p /\\ ${period(F, "NUM_POW p e")} ==>' -- \
+  "$P" "$S" 'held <- assumed(s"NUM_PRIME $P /\\ ${period(F, Pow)}")' 'held <- assumed(s"SUC 0 < $P /\\ ${period(F, Pow)}")' -- \
+  "$P" "$S" 'above <- at(fact("NUM_PRIME_ABOVE_ONE"), s"NUM_PRIME $P ==> SUC 0 < $P").flatMap(mp(_, parts(0)))' \
+  'above <- at(fact("NUM_PRIME_ABOVE_ONE"), s"NUM_PRIME $P ==> SUC 0 < $P").map(_ => parts(0))' -- \
+  ./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
+echo "### exit $? for 4-prime-power-without-primality" >> "$LOG"
+
+echo "################ 5-bit-bound-one-lower" >> "$LOG"
+"$P" "$R" 'Periods.leastIsPower(t => bit(j, s"$It $n ($t)"), "2", s"SUC $j")' \
+  'Periods.leastIsPower(t => bit(j, s"$It $n ($t)"), "2", j)' -- \
+  "$P" "$R" 's"(i:num) <= SUC $J"' 's"(i:num) <= $J"' -- \
+  ./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
+echo "### exit $? for 5-bit-bound-one-lower" >> "$LOG"
+
+git status --porcelain >> "$LOG"

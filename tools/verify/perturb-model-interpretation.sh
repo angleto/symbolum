@@ -15,7 +15,12 @@
 #   5-no-error           two reals are told apart whatever the arithmetic lost. The library guard
 #                        names `COSH_SQUARED`, and `EvaluateSpec` "what would decide it".
 #
-# Not run when it was written, on 2026-12-22: what is said above is what is expected.
+# WHAT WAS SEEN, 2026-12-23, at `98be28e0`: the control green, 70 of 70, and each of the five exit 1.
+# 1 refuted five theorems, `COND_TRUE` and `COND_FALSE` first; 2 refuted five of the integers and
+# failed the case about the quotient too; 3 left the library guard green and failed "no value where
+# the definition chooses" alone; 4 refuted `NUM_FACT_SUC` at `n = 4` and five that rest on the
+# factorial; 5 refuted `COSH_SQUARED` and `EXP_CONVOLUTION` and failed "what would decide it". The
+# library guard put 1268 lemmas to the model and 528 were answered. The tree was restored after each.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

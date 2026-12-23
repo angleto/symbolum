@@ -23,6 +23,11 @@
 # alone, 4 the two `div`; 5 failed only the case whose point the model cannot confirm, which is
 # also the measurement that the case is not green by accident, since without the route it passes
 # too. The tree was restored after each.
+#
+# WHAT WAS SEEN, 2026-12-23, at `98be28e0`, after the model gained the other developments' constants:
+# the control green, 47 of 47, and each of the five exit 1 on what its line above says. 1 left the
+# six `Survived` and failed "solved at fixed indices" in `RefutationSpec`; 2 the six; 3 `max@all`
+# alone; 4 the two `div`; 5 the unconfirmed point alone.
 
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)

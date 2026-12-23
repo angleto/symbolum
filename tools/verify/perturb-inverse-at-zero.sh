@@ -5,6 +5,9 @@
 # The guard is "say at zero what the chain proves there" in EvaluateSpec. The string below is
 # literal and was unique when the card landed. perturb.sh REFUSES a perturbation that did not apply
 # rather than running against unperturbed code, so a refusal means the source moved.
+#
+# WHAT WAS SEEN, 2026-12-23, at `98be28e0`: the control green, 26 of 26; both perturbations exit 1
+# and red on that one case, `None` where `Some(true)` is asked. The tree was restored after each.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
