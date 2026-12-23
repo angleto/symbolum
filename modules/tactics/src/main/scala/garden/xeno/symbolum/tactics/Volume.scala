@@ -42,9 +42,9 @@ final class Volume private (chain: Chain, novelty: Novelty, threads: Int) {
 
   /** Everything the source has, made and screened. */
   def screened(source: Source): Screened = source match {
-    case Source.Mutations => mutations
-    case Source.Algebraic => radicals
-    case Source.Family => sums
+    case Source.Mutations => mutations(Library.of(chain))
+    case Source.Algebraic => radicals(Radicals)
+    case Source.Family => sums(Mutations.spaced(Summands, SummandSample))
     case Source.Collatz => censuses(Census.Collatz)
   }
 
@@ -59,8 +59,8 @@ final class Volume private (chain: Chain, novelty: Novelty, threads: Int) {
       )
     }
 
-  private def mutations: Screened = {
-    val library = Library.of(chain)
+  /** The mutations of one library's lemmas, put to the model. */
+  def mutations(library: Library): Screened = {
     val refutation = Refutation.over(chain)
     timed {
       val made = Mutations.of(library, chain.widest.theory)
@@ -76,9 +76,10 @@ final class Volume private (chain: Chain, novelty: Novelty, threads: Int) {
     }
   }
 
-  private def radicals: Screened = {
+  /** The polynomials found for these sums of radicals, put to the ideal of the roots. */
+  def radicals(sums: Vector[Vector[Algebraic.Root]]): Screened = {
     val algebraic = Algebraic(chain, Algebraic.Digits)
-    timed(Parallel.map(Radicals, threads)(roots => roots -> algebraic.proposed(roots).map(_._1))) { proposed =>
+    timed(Parallel.map(sums, threads)(roots => roots -> algebraic.proposed(roots).map(_._1))) { proposed =>
       val screened = proposed.map {
         case (roots, Right(coefficients)) =>
           if (algebraic.reduced(roots, coefficients)._1.nonEmpty) Left("not in the ideal")
@@ -103,8 +104,8 @@ final class Volume private (chain: Chain, novelty: Novelty, threads: Int) {
   private lazy val family: Family =
     Family.construct(chain).fold(error => throw new IllegalStateException(error.message), identity)
 
-  private def sums: Screened = {
-    val summands = Mutations.spaced(Summands, SummandSample)
+  /** The closed forms fitted to the sums of these summands, agreeing past the fit. */
+  def sums(summands: Vector[String]): Screened =
     timed(Parallel.map(summands, threads)(text => text -> chain.widest.term(text, summandType).toOption.map(family.fitted))) {
       fits =>
         Tally(
@@ -116,7 +117,6 @@ final class Volume private (chain: Chain, novelty: Novelty, threads: Int) {
           }
         )
     }
-  }
 
   /** The counts of residue classes along a map, each made a claim about the sum of its differences. */
   def censuses(map: Census.Shortcut): Screened =
@@ -142,6 +142,8 @@ final class Volume private (chain: Chain, novelty: Novelty, threads: Int) {
       fitted <- family.fitted(summand)
     } yield fitted.claim
   }
+
+  private def show(claim: Term): String = chain.widest.show(claim)
 
   private def certifies(claim: Term): Boolean =
     chain.induct.prove(claim, Family.equationsOf(chain)).isRight
@@ -245,35 +247,42 @@ object Volume {
     f"$commit, ${Parallel.threads} threads, load average ${system.getSystemLoadAverage}%.1f on ${system.getAvailableProcessors} processors"
   }
 
-  def main(arguments: Array[String]): Unit = {
-    val request = for {
+  /** The source and the number of survivors to read, or nothing where the arguments name neither. */
+  def request(arguments: Vector[String]): Option[(Source, Int)] =
+    for {
       name <- arguments.headOption
       source <- Source.values.find(_.toString.equalsIgnoreCase(name))
       sample <- arguments.lift(1).fold(Some(40))(_.toIntOption)
     } yield (source, sample)
 
-    request match {
+  /** What a run prints: what the first pass made, the row, and each claim read that is not immediate. */
+  def report(volume: Volume, source: Source, screened: Screened, sample: Int): Vector[String] = {
+    val read = volume.read(screened, sample)
+    val named = (one: Read) => one.standing.fold("Refused")(_.toString)
+    val outcomes = screened.outcomes.map((name, count) => s"$name $count").mkString(", ")
+    val standings = read.groupBy(named).view.mapValues(_.length).toVector.map((name, count) => s"$name $count").sorted
+
+    Vector(
+      conditions,
+      s"screened in ${screened.seconds.round} s: $outcomes",
+      s"${screened.survivors.length} different claims among the ${screened.passed} that passed"
+    ) ++ Option.when(source == Source.Collatz)(control(volume, screened)) ++ Vector(
+      s"read ${read.length}: ${standings.mkString(", ")}",
+      row(source, screened, read)
+    ) ++ read.filter(one => !one.standing.contains(Novelty.Standing.Immediate)).map { one =>
+      s"  ${named(one)}${if (one.proved) ", proved" else ""}  " +
+        s"${one.survivor.label}  ${volume.show(one.survivor.claim)}"
+    }
+  }
+
+  def main(arguments: Array[String]): Unit =
+    request(arguments.toVector) match {
       case None =>
         System.err.println(s"usage: Volume ${Source.values.mkString("|").toLowerCase} [survivors to read]")
         sys.exit(2)
       case Some((source, sample)) =>
-        val volume = standard
-        val screened = volume.screened(source)
-        println(conditions)
-        println(s"screened in ${screened.seconds.round} s: ${screened.outcomes.map((name, count) => s"$name $count").mkString(", ")}")
-        println(s"${screened.survivors.length} different claims among the ${screened.passed} that passed")
-        if (source == Source.Collatz) println(control(volume, screened))
-
-        val read = volume.read(screened, sample)
-        println(s"read ${read.length}: " + read.groupBy(_.standing).view.mapValues(_.length).toVector
-          .map((standing, count) => s"${standing.fold("Refused")(_.toString)} $count").sorted.mkString(", "))
-        println(row(source, screened, read))
-        read.filter(one => !one.standing.contains(Novelty.Standing.Immediate)).foreach { one =>
-          println(s"  ${one.standing.fold("Refused")(_.toString)}${if (one.proved) ", proved" else ""}  " +
-            s"${one.survivor.label}  ${Chain.standard.widest.show(one.survivor.claim)}")
-        }
+        report(standard, source, standard.screened(source), sample).foreach(println)
     }
-  }
 
   /** The control: which fitted questions count the same along every perturbed map. */
   private def control(volume: Volume, screened: Screened): String = {

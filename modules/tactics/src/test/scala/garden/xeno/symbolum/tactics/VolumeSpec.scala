@@ -10,12 +10,16 @@ import org.scalatest.matchers.should.Matchers
  *
  * The rates and the prover's shares in that table are a photograph of one run. What is checked here
  * is what does not depend on the machine: how many candidates each source has, and the whole of the
- * Collatz row's screen and of its control, which take seconds.
+ * Collatz row's screen and of its control, which take seconds. The other three sources are run on a
+ * few candidates each, chosen so that every outcome the screen has is one of them.
  */
 class VolumeSpec extends AnyFlatSpec with Matchers {
 
   private lazy val document = Files.readString(Paths.get("docs/evaluation.md")).replaceAll("\\s+", " ")
-  private lazy val screened = Volume(Parallel.threads).screened(Volume.Source.Collatz)
+  private lazy val volume = Volume(Parallel.threads)
+  private lazy val screened = volume.screened(Volume.Source.Collatz)
+
+  private def square(n: Int): Algebraic.Root = Algebraic.Root(2, BigInt(n))
 
   "The table of sources" should "quote the candidates each source has" in {
     document should include(s"| `algebraic` | ${Volume.Radicals.length} |")
@@ -42,5 +46,57 @@ class VolumeSpec extends AnyFlatSpec with Matchers {
   "A share" should "say there was nothing to take one of rather than that it is nought" in {
     Volume.share(0, 0) shouldBe "none"
     Volume.share(3, 4) shouldBe "3 of 4, 75.0%"
+  }
+
+  "The sums of radicals" should "pass what holds of every choice of the roots and nothing else" in {
+    // The second is the case `Volume.Radicals` keeps 8 for: a polynomial the numbers support.
+    val made = volume.radicals(Vector(Vector(square(2), square(3)), Vector(square(2), square(8))))
+
+    made.outcomes shouldBe Vector("in the ideal" -> 1, "not in the ideal" -> 1)
+    made.survivors.map(_.label) shouldBe Vector("2^(1/2) + 3^(1/2)")
+    made.survivors.map(_.certified()) shouldBe Vector(true)
+  }
+
+  "The finite sums" should "keep a fitted one apart from one with no fit and from a text that is not a term" in {
+    val made = volume.sums(Vector("\\i:num. real_of_num i", "\\i:num. Power 2 i", "\\i:num."))
+
+    made.outcomes shouldBe Vector("NotPolynomial" -> 1, "fitted" -> 1, "not a term" -> 1)
+    made.survivors.map(_.label) shouldBe Vector("\\i:num. real_of_num i")
+    made.survivors.map(_.certified()) shouldBe Vector(true)
+  }
+
+  "The mutations" should "lose the refuted ones and count every one made" in {
+    val made = volume.mutations(FewLemmas.library)
+
+    made.candidates should be > 0
+    made.outcomes.map(_._2).sum shouldBe made.candidates
+    val refuted = made.outcomes.toMap.getOrElse("Found", 0)
+    refuted should be > 0
+    made.passed should be > 0
+    made.passed shouldBe made.candidates - refuted
+  }
+
+  "A run" should "print the row it was asked for, and what each claim read came to" in {
+    val lines = Volume.report(volume, Volume.Source.Family, volume.sums(Vector("\\i:num. real_of_num i")), 5)
+
+    lines(1) should endWith("s: fitted 1")
+    lines(2) shouldBe "1 different claims among the 1 that passed"
+    lines(3) should startWith("read 1: ")
+    lines(4) should (startWith("| Family | 1 | ") and endWith(" | 1 of 1, 100.0% |"))
+  }
+
+  it should "print the control beside the Collatz row, and only there" in {
+    val lines = Volume.report(volume, Volume.Source.Collatz, screened, 1)
+
+    lines(3) should include(s"the fitted ones that do not: ${Census.Question.Landing(3, 0).show}")
+    lines(5) should startWith(s"| Collatz | ${screened.candidates} | ")
+  }
+
+  "A request" should "be a source in any case and a number, forty where none is given" in {
+    Volume.request(Vector("collatz", "7")) shouldBe Some((Volume.Source.Collatz, 7))
+    Volume.request(Vector("Family")) shouldBe Some((Volume.Source.Family, 40))
+    Volume.request(Vector("family", "many")) shouldBe None
+    Volume.request(Vector("lemmas")) shouldBe None
+    Volume.request(Vector.empty) shouldBe None
   }
 }

@@ -1267,8 +1267,12 @@ lazy val temporal = (project in file("modules/temporal"))
         Seq(file)
       }
     }.taskValue,
-    // No floor yet: the first measurement is the coverage run's. Stated rather than set to zero.
-    coverageFailOnMinimum := false
+    // Measured 2026-12-23 by the whole coverage run over every module, at `c317a195`: 357 of 413
+    // statements, 86.44%. What is not reached is `Worker.main`, 44 of its file's 46, which needs a
+    // server to connect to and blocks until it is stopped, and the ways out of a chain that will not
+    // build. The packaged worker is what exercises the first, against Temporal's own test server and
+    // by hand. One statement is 0.24%, so the floor leaves one.
+    coverageMinimumStmtTotal := 86.1
   )
 
 lazy val examples = (project in file("modules/examples"))

@@ -23,11 +23,11 @@ object FewLemmas {
 
   val Names: Vector[String] = Vector("ADD_ASSOC", "NUM_LE_CASES")
 
-  /** The generator over [[Names]] alone, with the prover and logic the standard one has. */
-  lazy val propose: Propose = {
-    val standard = Propose.standard
+  lazy val library: Library = {
     val chosen = Library.of(Chain.standard).entries.filter(entry => Names.contains(entry.name))
-    val few = Library.of(Vector("few" -> chosen.map(entry => entry.name -> entry.theorem).toMap))
-    Propose(standard.novelty, few, standard.logic)
+    Library.of(Vector("few" -> chosen.map(entry => entry.name -> entry.theorem).toMap))
   }
+
+  /** The generator over [[Names]] alone, with the prover and logic the standard one has. */
+  lazy val propose: Propose = Propose(Propose.standard.novelty, library, Propose.standard.logic)
 }
