@@ -200,8 +200,9 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
       unsplit(rest, goal).left.flatMap { refusal =>
         if (apart.isEmpty && !offersEquation(goal)) Left(refusal)
         else
-          splitting(new NumberSteps.Spent(goal), rest, apart, goal).left.map {
-            case bound @ BoundReached(NumberSteps.BudgetName, _, _, _) => bound
+          splitting(rest, apart, goal)(0).map(_._1).left.map {
+            case BoundReached(NumberSteps.BudgetName, reached, budget, _) =>
+              BoundReached(NumberSteps.BudgetName, reached, budget, goal)
             case _ => refusal
           }
       }
@@ -246,27 +247,42 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * costs about one attempt per denied equation. One that is proved can cost two to the power of
    * their number when each order leaves the other equations open, and [[NumberSteps.Budget]] bounds
    * that.
+   *
+   * `handed` is what the goal has spent of the budget so far, and what it has spent after comes back
+   * beside the theorem. A refusal carries none, and needs none: the first case refused ends the
+   * search.
    */
-  private def splitting(spent: NumberSteps.Spent, facts: Vector[Kernel.Thm], apart: Vector[Kernel.Thm], goal: Term): R[Kernel.Thm] =
+  private def splitting(facts: Vector[Kernel.Thm], apart: Vector[Kernel.Thm], goal: Term)(handed: Int): R[(Kernel.Thm, Int)] =
     (logic.destConj(goal), logic.destDisj(goal)) match {
       case (Some((l, r)), _) =>
-        for { a <- splitting(spent, facts, apart, l); b <- splitting(spent, facts, apart, r); out <- conj(a, b) } yield out
+        for {
+          left <- splitting(facts, apart, l)(handed)
+          right <- splitting(facts, apart, r)(left._2)
+          out <- conj(left._1, right._1)
+        } yield (out, right._2)
       case (_, Some((l, r))) =>
-        byDenying(l, r) { denial =>
-          if (equates(l)) splitting(spent, facts, apart :+ denial, r)
-          else splitting(spent, if (turned(denial).isDefined) facts :+ denial else facts, apart, r)
+        denying(l, r) { denial =>
+          if (equates(l)) splitting(facts, apart :+ denial, r)(handed)
+          else splitting(if (turned(denial).isDefined) facts :+ denial else facts, apart, r)(handed)
         }
       case _ =>
-        spent.attempt(facts.length).flatMap(_ => unsplit(facts, goal)).left.flatMap {
-          case bound @ BoundReached(NumberSteps.BudgetName, _, _, _) => Left(bound)
-          case refusal =>
+        val charged = handed + facts.length + 1
+        if (charged > NumberSteps.Budget) Left(BoundReached(NumberSteps.BudgetName, charged, NumberSteps.Budget, goal))
+        else
+          unsplit(facts, goal).map((_, charged)).left.flatMap(refusal =>
             apart.headOption.toRight(refusal).flatMap(first =>
-              onEitherSide(first, goal)(side => splitting(spent, facts :+ side, apart.tail, goal)))
-        }
+              onEitherSide(first, goal)((side, before) => splitting(facts :+ side, apart.tail, goal)(before))(charged)))
     }
 
-  /** `goal` from `unequal`, which is `~(a = b)`, when `close` proves it from `a < b` and from `b < a`. */
-  private def onEitherSide(unequal: Kernel.Thm, goal: Term)(close: Kernel.Thm => R[Kernel.Thm]): R[Kernel.Thm] =
+  /**
+   * `goal` from `unequal`, which is `~(a = b)`, when `close` proves it from `a < b` and from `b < a`.
+   *
+   * `close` takes beside the order what was spent before it, and gives back what was after, so that the
+   * second order starts from what the first one left.
+   */
+  private def onEitherSide(unequal: Kernel.Thm, goal: Term)(close: (Kernel.Thm, Int) => R[(Kernel.Thm, Int)])(
+      handed: Int
+  ): R[(Kernel.Thm, Int)] =
     for {
       sides <- logic.destNot(unequal.conclusion).flatMap(Term.destEq).toRight(NotOfForm("a denied equation of naturals", unequal.conclusion))
       (a, b) = sides
@@ -274,12 +290,12 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
         .flatMap(tg => fact("NUM_LT_TOTAL").flatMap(rules.specToReduced(_, tg)))
       cases <- logic.destDisj(total.conclusion).toRight(NotOfForm("a disjunction", total.conclusion))
       rest <- logic.destDisj(cases._2).toRight(NotOfForm("a disjunction", cases._2))
-      below <- LogicError.lift(Kernel.assume(cases._1)).flatMap(close)
+      below <- LogicError.lift(Kernel.assume(cases._1)).flatMap(close(_, handed))
       same <- LogicError.lift(Kernel.assume(rest._1)).flatMap(rules.notElim(unequal, _)).flatMap(rules.falsityElim(goal, _))
-      above <- LogicError.lift(Kernel.assume(rest._2)).flatMap(close)
-      others <- LogicError.lift(Kernel.assume(cases._2)).flatMap(rules.disjElim(_, same, above))
-      out <- rules.disjElim(total, below, others)
-    } yield out
+      above <- LogicError.lift(Kernel.assume(rest._2)).flatMap(close(_, below._2))
+      others <- LogicError.lift(Kernel.assume(cases._2)).flatMap(rules.disjElim(_, same, above._1))
+      out <- rules.disjElim(total, below._1, others)
+    } yield (out, above._2)
 
   /** [[numLin]] with no denied equation spent. */
   private def unsplit(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
@@ -409,12 +425,17 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * over the reals.
    */
   private def byDenying(l: Term, r: Term)(close: Kernel.Thm => R[Kernel.Thm]): R[Kernel.Thm] =
+    denying(l, r)(close(_).map((_, ()))).map(_._1)
+
+  /** [[byDenying]] where `close` gives something back beside its theorem, handed on as it came. */
+  private def denying[A](l: Term, r: Term)(close: Kernel.Thm => R[(Kernel.Thm, A)]): R[(Kernel.Thm, A)] =
     for {
       notL <- logic.mkNot(l)
       holds <- LogicError.lift(Kernel.assume(l)).flatMap(rules.disjIntro1(r, _))
-      other <- LogicError.lift(Kernel.assume(notL)).flatMap(close).flatMap(rules.disjIntro2(l, _))
+      closed <- LogicError.lift(Kernel.assume(notL)).flatMap(close)
+      other <- rules.disjIntro2(l, closed._1)
       out <- classical.cases(l, holds, other)
-    } yield out
+    } yield (out, closed._2)
 
   /** `goal` over the reals by `Linarith`, after the embedding, with every image of a natural known to be non-negative. */
   def onImages(eqs: Vector[Kernel.Thm], facts: Vector[Kernel.Thm], goal: Term): R[Kernel.Thm] =
@@ -1032,14 +1053,4 @@ private[theories] object NumberSteps {
 
   /** The name a refusal gives [[Budget]]. */
   val BudgetName: String = "NumberSteps.Budget"
-
-  /** What one goal has spent of [[Budget]]. One per call of `numLin`, and never shared. */
-  private final class Spent(goal: Term) {
-    private var handed: Int = 0
-
-    def attempt(facts: Int): Either[LogicError, Unit] = {
-      handed += facts + 1
-      if (handed > Budget) Left(BoundReached(BudgetName, handed, Budget, goal)) else Right(())
-    }
-  }
 }
