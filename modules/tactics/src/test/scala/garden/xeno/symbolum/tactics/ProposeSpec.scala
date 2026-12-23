@@ -550,7 +550,8 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 1146 with the least periods, 2026-12-22, predicted before the run: one antecedent on each of the
     // eight, a conjunction being one here. Plus eight.
     // 1147 merged on integrate-wave-one, 2026-12-22: the two branches' 1 + 8, predicted at the merge.
-    // 1153 with the polynomials over GF(2), 2026-12-22, predicted and not run: one antecedent on each
+    // 1153 with the polynomials over GF(2), 2026-12-22, predicted and then read by a
+    // probe over the proposals of the forty-nine new lemmas: one antecedent on each
     // of `GF2_COEFF_POLY`, `GF2_EQ`, `GF2_MUL_EQ_ZERO`, `GF2_UNIT`, `GF2_X_POW_SQUAREFREE` and
     // `GF2_X_POW_NOT_SQUAREFREE`, the other statements being equations and denials. Plus six.
     proposals.size shouldBe 1153
@@ -802,7 +803,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // ones were read one by one with their points: each is false there. Thirty-three of them are
     // written only in constants the model computes exactly, `NUM_CONG`, `NUM_FACT`, `COND` and the
     // integers' first, and those are decided and not only evidence. Plus thirty-three.
-    decidedFalse shouldBe 157
+    // 158 with the least periods, 2026-12-23: `!f n m. NUM_DIVIDES n m`, which is `LEAST_PERIOD_DIVIDES`
+    // without its premises, false at `m = 4, n = 8`. Plus one.
+    decidedFalse shouldBe 158
 
     // Most of those come with the point they fail at, and some do not: the claim is decided false
     // by quantifier elimination and the abduction that would name a point comes back with none.
@@ -962,7 +965,8 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // the run: both proposals `decidedFalse` gained carry their point. **Not moved in the same pass
     // as `decidedFalse`**, found on the next run, as the paragraph above says it is.
     // 156 with the thirty-three of 2026-12-22 above, every one of which was decided by its point.
-    withAPoint shouldBe 156
+    // 157 with the weakening of `LEAST_PERIOD_DIVIDES` above, decided by its point. Plus one.
+    withAPoint shouldBe 157
   }
 
   it should "leave the rest in the two buckets that mean different things" taggedAs Corpus in {
@@ -1695,7 +1699,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // `unreadable` below rather than one. Plus seven over 924 at 129f8edd.
     // 913 with the constants of 2026-12-22, `docs/adr/0100`: eighteen of the thirty-three proposals
     // decided false that day were here and fifteen below. Minus eighteen.
-    open shouldBe 913
+    // 916 with the parities, the least periods and the polynomials over GF(2), 2026-12-23, read one by
+    // one off a probe: the weakenings of `NUM_DIVIDES_PRIME_POW`, `TERRAS_PARITIES` and
+    // `GF2_MUL_EQ_ZERO`, each at the propositional address and settled by nothing. Plus three.
+    open shouldBe 916
     // 7 earlier on 2026-09-11, when the library gained thirty lemmas about `num` and a weakening of
     // one of those was a claim about a type the arithmetic procedures have no reading of. **2 since
     // the model learned the naturals**, and the five that left are the point of this whole bucket:
@@ -2187,7 +2194,11 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // 1 + 2 + 2 + 0 summed, 259, which the run refused; `open` and this bucket together are 1195
     // either way. Plus ten over 254 at 129f8edd.
     // 249 with the constants of 2026-12-22: the fifteen of the thirty-three that were not above.
-    unreadable shouldBe 249
+    // 260 with the same three developments, 2026-12-23, read off the same probe: `PERIOD_DIFFERENCE`,
+    // `PERIOD_GCD`, `PERIOD_MULTIPLE`, `LEAST_PERIOD_EXISTS`, `LEAST_PERIOD_PRIME_POW` and
+    // `RULE_THIRTY_MAP_BIT_LEAST_PERIOD`, about a sequence of any type or under an existential, and the
+    // five of GF(2) that are not `GF2_MUL_EQ_ZERO`. Plus eleven.
+    unreadable shouldBe 260
     open + unreadable + findings.count(_.standing.contains(Novelty.Standing.False)) +
       findings.count(_.standing.contains(Novelty.Standing.Earned)) +
       findings.count(_.standing.contains(Novelty.Standing.Known)) +
@@ -2599,7 +2610,10 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // six.
     // 446 merged on integrate-917b, 2026-12-16: the four branches' 4 + 4 + 3 + 6, predicted at the
     // merge and confirmed by the run of the merged tree.
-    aboutNumbers.size shouldBe 446
+    // 454 with the parities and the least periods, 2026-12-23: nine new weakenings and eight here, since
+    // the one of `LEAST_PERIOD_DIVIDES` names `NUM_DIVIDES` alone. None of the six of GF(2) names a
+    // constant of the list. Plus eight.
+    aboutNumbers.size shouldBe 454
     // 0 until 2026-12-11, and 13 since: the linear system reads a comparison between naturals
     // without asking the model anything, so thirteen weakened comparisons are solved under
     // `Model.Reals` too. The two of the fifteen it does not solve write `ZERO` or `SUC ZERO`, a
@@ -2747,7 +2761,9 @@ class ProposeSpec extends AnyFlatSpec with Matchers {
     // refused by two. Plus six over 107 at 129f8edd.
     // 129 with `NUM_FACT`, `NUM_CONG`, `COND` and the others of 2026-12-22, `docs/adr/0100`, read off
     // the info line. Plus sixteen.
-    after shouldBe 129
+    // 132 with the least periods, 2026-12-23, read off a probe: `PERIOD_DIFFERENCE`, `PERIOD_GCD` and
+    // `PERIOD_MULTIPLE` without their premise fail at a sequence the sampler draws. Plus three.
+    after shouldBe 132
   }
 
   /* ------------------------------------------------------ the false positive it produced */

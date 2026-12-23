@@ -515,7 +515,7 @@ class RediscoverySpec extends AnyFlatSpec with Matchers {
     // 1146 with the least periods, 2026-12-22, predicted before the run: one antecedent on each of the
     // eight, a conjunction being one here. Plus eight.
     // 1147 merged on integrate-wave-one, 2026-12-22: the two branches' 1 + 8, predicted at the merge.
-    // 1153 with the polynomials over GF(2), 2026-12-22, predicted and not run: one antecedent on each
+    // 1153 with the polynomials over GF(2), 2026-12-22, predicted and then read by a probe: one antecedent on each
     // of `GF2_COEFF_POLY`, `GF2_EQ`, `GF2_MUL_EQ_ZERO`, `GF2_UNIT`, `GF2_X_POW_SQUAREFREE` and
     // `GF2_X_POW_NOT_SQUAREFREE`, the other statements being equations and denials. Plus six.
     propose.weakenings.size shouldBe 1153
