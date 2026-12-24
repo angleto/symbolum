@@ -24,7 +24,8 @@ import garden.xeno.symbolum.theories.{Chain, Datatype, Domain, Library, Natural,
  * branch failed; a failed declaration leaves every later declaration checked, and a later one that
  * cites it is told the name's proof failed rather than that the name does not exist. Each problem
  * is reported with its line, the refusal, the next step `Remedy` offers, the goal as it stood, and,
- * where a method was asked and refused, what `Refutation` says about whether the goal is false.
+ * where a method was asked and refused, what `Refutation` says about whether the goal is false, under
+ * the axioms it was to follow from.
  *
  * A declaration with any problem is **incomplete** and contributes nothing: its name is not a fact of
  * the document, and nothing downstream can rest on it. That is the line between this and Lean's
@@ -91,17 +92,18 @@ final class Elaborate private (
    */
   def check(document: Document.Parsed, imported: Imported): Report = {
     val base = Scope(chain.widest.theory, chain.widest.notation, chain.widest.logic, Map.empty)
-    val (start, refusals) = imported.definitions.foldLeft((base, Vector.empty[Problem])) {
-      case ((scope, problems), definition) =>
+    val (start, refusals, unmade) = imported.definitions.foldLeft((base, Vector.empty[Problem], Map.empty[String, String])) {
+      case ((scope, problems, missing), definition) =>
         make(scope, definition.made) match {
-          case Right(wider) => (wider, problems)
+          case Right(wider) => (wider, problems, missing)
           case Left(error) =>
             (scope, problems :+ Problem(definition.line,
               s"${definition.name}, defined in ${definition.document}, cannot be defined here: ${error.render(scope.show)}",
-              Some("two documents this one imports define the same name; one of them has to rename it"), None))
+              Some("two documents this one imports define the same name; one of them has to rename it"), None),
+              missing ++ definition.made.gives.map(_ -> s"in ${definition.document}, imported on line ${definition.line},"))
         }
     }
-    Report(declarations(document, start, Held.empty, imported), document.errors, refusals)
+    Report(declarations(document, start, Held.empty.importing(imported).misses(unmade), imported), document.errors, refusals)
   }
 
   /**
@@ -121,7 +123,7 @@ final class Elaborate private (
    * own and not part of one theorem.
    */
   def within(scope: Scope, facts: Vector[(String, Kernel.Thm)], imported: Imported, document: Document.Parsed): Report = {
-    val held = facts.foldLeft(Held.empty.copy(holder = "this session")) { case (acc, (name, theorem)) => acc.proved(name, theorem) }
+    val held = facts.foldLeft(Held.empty.copy(holder = "this session").importing(imported)) { case (acc, (name, theorem)) => acc.proved(name, theorem) }
     val refused = document.imports.map(taken =>
       Problem(taken.line, s"`import ${taken.name}` inside a cell: in a session an import is a command of its own",
         Some(s"run `import ${taken.name}` on a line of its own"), None))
@@ -229,7 +231,8 @@ final class Elaborate private (
     document.declarations.foldLeft((Vector.empty[Entry], start, held)) {
       case ((done, scope, facts), declaration) =>
         val (entry, nextScope, nextHeld) = declare(scope, facts, imported, declaration)
-        (done :+ entry, nextScope, nextHeld)
+        val missing = Elaborate.missing(entry, declaration).map(_ -> s"on line ${entry.line}")
+        (done :+ entry, nextScope, nextHeld.misses(missing))
     }._1
 
   /** Every axiom of the pricing library by statement, for printing a price as names. */
@@ -723,8 +726,29 @@ final class Elaborate private (
       attempt(line, context, goal)(Parser.term(scope.theory, scope.notation, text, expected, context.types))
 
     /**
-     * Whether a goal that did not settle is false, asked of `Refutation` with the proof's facts as
-     * premises and the goal as the conclusion.
+     * Whether a goal that did not settle is false, asked of `Refutation` with the proof's facts and
+     * the theory's axioms as premises and the goal as the conclusion.
+     *
+     * **The axioms are premises because the goal was to follow from them.** Until 2026-12-24 only the
+     * proof's facts were, and `F` was called false in a document whose axioms contradict each other,
+     * where it is a consequence: the point shown was one the axioms do not hold at. All of them are
+     * asked and none is chosen for bearing on the goal, since a contradictory set proves every goal,
+     * the ones it shares no name with included. A theorem the step names is not a premise: it holds
+     * wherever the axioms do, and one quantified over the reals has no value in the model, so taking
+     * it would silence the answer on every false goal somebody tried to prove from a true lemma.
+     *
+     * An axiom has no free variable, so its value is one and is read once. An axiom that holds
+     * constrains nothing and is not handed over, since an equation between reals among the premises
+     * makes `Refutation` decline a question it could answer. One that fails is handed over, and
+     * nothing refutes a goal under it. **One with no value leaves the question unasked**: the point
+     * found may be one where the axiom fails. What stands beside it is a decision that no point
+     * refutes the goal, which a further premise cannot undo.
+     *
+     * What it costs is said in `docs/language.md`: the model gives no value to a constant a document
+     * declares, so a document with an axiom about one calls no goal false.
+     *
+     * A goal or a premise naming a declaration that was refused is not asked about either. The parser
+     * reads the name as a variable, and what a point would refute is a claim nobody wrote.
      *
      * The answer is attached to the refusal and never replaces it: the method refused either way,
      * and what this adds is which situation the refusal is in. Only a found or a solved point says
@@ -741,10 +765,42 @@ final class Elaborate private (
         case Some((left, right)) => split(left) ++ split(right)
         case None => Vector(term)
       }
-      val premises = context.facts.map(_._2.conclusion).filter(Term.isProposition).flatMap(split).distinct
-      val outcome = refutation.counterexample(premises, goal)
-      Refuted(Refuted.kind(outcome), Remedy.of(outcome).message)
+      val facts = context.facts.map(_._2.conclusion).filter(Term.isProposition).flatMap(split).distinct
+      val misread = (goal +: facts).flatMap(Term.freeVariables).distinct.filterNot(context.fixed.contains)
+        .map(_.name).distinct.flatMap(name => held.missing.get(name).map(name -> _))
+      if (misread.nonEmpty) Refuted(Refuted.NeverAsked, Remedy.misread(misread).message)
+      else {
+        val outcome = refutation.counterexample(facts ++ failing, goal)
+        outcome match {
+          case _: Refutation.Contradictory | _: Refutation.NoCounterexample => Refuted(Refuted.kind(outcome), Remedy.of(outcome).message)
+          case _ if unvalued.nonEmpty => Refuted(Refuted.NeverAsked, Remedy.unvalued(unvalued).message)
+          case _ => Refuted(Refuted.kind(outcome), Remedy.of(outcome).message)
+        }
+      }
     }
+
+    /**
+     * What the theory asserts beyond the chain, each with the value the model gives it: the axioms of
+     * the document and of its imports, and in a notebook what the session assumed. Read off the theory
+     * and not off `scope.domain`, which a session does not fill.
+     */
+    private lazy val believed: Vector[(Term, Option[Boolean])] =
+      scope.theory.axioms.toVector.filterNot(chain.widest.theory.axioms.contains).map(axiom => axiom -> refutation.truth(axiom))
+
+    /** The axioms the model says are false, under which no point refutes anything. */
+    private lazy val failing: Vector[Term] = believed.collect { case (axiom, Some(false)) => axiom }
+
+    /** The axioms the model has no value for, by name, each with the constants in it the chain does not have. */
+    private lazy val unvalued: Vector[(String, Vector[String])] =
+      believed.collect { case (axiom, None) =>
+        val name = scope.domain.axiomNamed(axiom)
+          .orElse(held.facts.collectFirst { case (known, theorem) if theorem.conclusion == axiom => known })
+          .getOrElse(scope.show(axiom))
+        val constants = Derivation.constantsIn(axiom).collect {
+          case constant: Const if !chain.widest.theory.constants.contains(constant.name) => constant.name
+        }
+        name -> constants.toVector.sorted
+      }
 
     /** A fact by name: the proof's own, the document's, its imports', then the library's. */
     private def lookup(line: Int, context: Context, goal: Term, name: String): Either[Problem, Kernel.Thm] =
@@ -1822,6 +1878,16 @@ object Elaborate {
 
     /** `axiom NAME : CLAIM`, asserted again: the importer believes what the imported document asked. */
     case Asserted(name: String, proposition: Term)
+
+    /** The names it gives a claim to write: a datatype gives its constructors, and an axiom none. */
+    def gives: Vector[String] = this match {
+      case Constant(name, _) => Vector(name)
+      case Inductive(specification) => specification.constructors.map(_.name).toVector
+      case Recursive(_, name, _, _) => Vector(name)
+      case Opaque(_) => Vector.empty
+      case Declared(name, _) => Vector(name)
+      case Asserted(_, _) => Vector.empty
+    }
   }
 
   /**
@@ -1833,7 +1899,14 @@ object Elaborate {
     failures: Map[String, Int],
     holder: String = "this document",
     /** The facts of [[facts]] in the simp set, in the order they were declared. */
-    simp: Vector[String] = Vector.empty
+    simp: Vector[String] = Vector.empty,
+    /**
+     * The names a declaration that was not accepted would have given, each with where it was
+     * declared. A claim that writes one reads it as a variable. Wider than [[failures]], which are
+     * the names a citation is told about: a constant and a constructor are names a claim writes and
+     * no proof cites.
+     */
+    missing: Map[String, String] = Map.empty
   ) {
     def has(name: String): Boolean = facts.contains(name) || failures.contains(name)
     def simplifies(names: Vector[String]): Held = copy(simp = simp ++ names)
@@ -1844,7 +1917,21 @@ object Elaborate {
      */
     def proved(name: String, theorem: Kernel.Thm): Held = copy(facts = facts + (name -> Kernel.cite(name, theorem)))
     def failed(name: String, line: Int): Held = copy(failures = failures + (name -> line))
+    def misses(names: Iterable[(String, String)]): Held = copy(missing = missing ++ names)
+
+    /** What the imported documents failed to declare, missing here too. */
+    def importing(imported: Imported): Held =
+      misses((imported.failures ++ imported.missing).map { case (name, failure) => name -> s"in ${failure.document} on line ${failure.line}" })
   }
+
+  /** The names `declaration` would have given a later claim, where its entry says it was not accepted. */
+  private[tactics] def missing(entry: Entry, declaration: Document.Declaration): Vector[String] =
+    if (Status.accepted(entry.status)) Vector.empty
+    else declaration match {
+      case _: Document.Declaration.Model => Vector.empty
+      case datatype: Document.Declaration.Datatype => entry.name +: datatype.constructors.map(_.name)
+      case _ => Vector(entry.name)
+    }
 
   private object Held {
     val empty: Held = Held(Map.empty, Map.empty)
@@ -1921,10 +2008,12 @@ object Elaborate {
    * What `Refutation` said about a goal a method did not settle.
    *
    * `kind` is one word per outcome of `Refutation` and is the part a program reads: `found` and
-   * `solved` say the goal is false at the point the message names; `contradictory` says the proof's
-   * facts cannot all hold; `no-counterexample` says the linear question was decided and nothing
+   * `solved` say the goal is false at the point the message names, where the proof's facts and the
+   * axioms hold; `contradictory` says the facts and the axioms cannot all hold; `no-counterexample` says the linear question was decided and nothing
    * refutes the goal; `survived` says no sampled point where the facts held refuted it, which is
-   * evidence; `never-asked` says no point could be evaluated; `premises-never-held` says the facts
+   * evidence; `never-asked` says no point could be evaluated, or that no
+   * point was put to the goal because an axiom has no value in the model or a name in it was
+   * refused; `premises-never-held` says the facts
    * failed at every point that answered, so the goal was tested at none; `undecided` says sampling
    * cannot settle a question of this shape.
    */
@@ -1933,13 +2022,17 @@ object Elaborate {
   }
 
   object Refuted {
+
+    /** The kind of a question that was not put, whether `Refutation` says so or the elaborator does. */
+    private[tactics] val NeverAsked: String = "never-asked"
+
     def kind(outcome: Refutation.Outcome): String = outcome match {
       case _: Refutation.Found => "found"
       case _: Refutation.Solved => "solved"
       case _: Refutation.Contradictory => "contradictory"
       case _: Refutation.NoCounterexample => "no-counterexample"
       case _: Refutation.Survived => "survived"
-      case _: Refutation.NeverAsked => "never-asked"
+      case _: Refutation.NeverAsked => NeverAsked
       case _: Refutation.PremisesNeverHeld => "premises-never-held"
       case _: Refutation.Undecided => "undecided"
     }
@@ -1995,7 +2088,9 @@ object Elaborate {
   final case class Imported(
     definitions: Vector[Imported.Definition],
     facts: Map[String, Imported.Fact],
-    failures: Map[String, Imported.Failure]
+    failures: Map[String, Imported.Failure],
+    /** The names a claim may write that those documents declared and this one does not have; see `Elaborate.missing`. */
+    missing: Map[String, Imported.Failure] = Map.empty
   ) {
 
     /** Every document this holds anything of, by name. */

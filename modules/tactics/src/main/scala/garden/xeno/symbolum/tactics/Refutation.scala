@@ -282,6 +282,15 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
   }
 
   /**
+   * What the model says of a proposition with no free variable, or nothing where it says nothing.
+   *
+   * With and without the tolerance, as a point this reports has to satisfy both: an equation that
+   * holds only within it is not one the model vouches for.
+   */
+  def truth(closed: Term): Option[Boolean] =
+    evaluate.proposition(closed, Map.empty).filter(answer => unbanded.proposition(closed, Map.empty).contains(answer))
+
+  /**
    * Whether a point found among these terms would be a refutation rather than a sample.
    *
    * `Evaluate.exact` is the question; this is the door onto it, because a caller holding a search

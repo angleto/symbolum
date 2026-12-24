@@ -690,6 +690,29 @@ object Remedy {
   }
 
   /**
+   * What to do where the claim was to follow from axioms the model gives no value, each by name with
+   * the constants in it nothing interprets. The first [[Named]] are named: one is enough to leave the
+   * question unasked, and a domain of forty axioms would put forty names on every refusal.
+   */
+  def unvalued(axioms: Vector[(String, Vector[String])]): Remedy = {
+    val named = axioms.take(Named).map {
+      case (name, Vector()) => name
+      case (name, constants) => s"$name (no value for ${constants.mkString(", ")})"
+    }
+    val more = if (axioms.size > Named) s" and ${axioms.size - Named} more" else ""
+    InterpretMore(s"${if (axioms.size == 1) "axiom" else "axioms"} ${named.mkString(", ")}$more, and a point where an axiom " +
+      "may fail refutes nothing that was to follow from it")
+  }
+
+  /** How many axioms [[unvalued]] names. */
+  private val Named: Int = 3
+
+  /** What to do where a claim names declarations that were not accepted, each with where it was declared. */
+  def misread(names: Vector[(String, String)]): Remedy =
+    ExtendTheTheory(names.map { case (name, where) => s"$name, whose declaration $where was not accepted here" }.mkString("; ") +
+      s", so the claim reads ${if (names.size == 1) "it as a variable" else "them as variables"} and was not put to the model")
+
+  /**
    * What to do about a decision on the propositional fragment.
    *
    * `Consistency` stands where `Refutation` and `Quantified` stand, under `docs/adr/0005`: it
