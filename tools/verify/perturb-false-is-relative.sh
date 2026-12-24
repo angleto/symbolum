@@ -5,7 +5,9 @@
 # The control is the unperturbed suite. The first perturbation asks no axiom, which is the defect as it
 # stood; the second asks this document's and forgets the imported ones; the third reads a refused name
 # as the variable the parser made of it; the fourth lets an axiom with no value pass as one that holds,
-# which is the defect in the form a later change would bring it back.
+# which is the defect in the form a later change would bring it back. The fifth takes the value of an
+# axiom of arithmetic from its `Double`s alone, where 10^20 + 1 is 10^20; the sixth leaves out what a
+# cell of a session was refused.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -17,6 +19,7 @@ P=$ROOT/tools/verify/perturb.sh
 cd "$WT" || exit 2
 
 ELABORATE=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Elaborate.scala
+REFUTATION=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Refutation.scala
 SUITE='tactics/testOnly garden.xeno.symbolum.tactics.RelativeFalsitySpec'
 
 run() { # name, then perturb.sh args
@@ -52,6 +55,16 @@ run "3-refused-name-is-a-variable" "$ELABORATE" \
 # 4. an axiom with no value does not hold the answer back
 run "4-no-value-is-true" "$ELABORATE" \
   'case _ if unvalued.nonEmpty => Refuted' 'case _ if unvalued.size > 1000 => Refuted' \
+  -- ./tools/sbt -batch "$SUITE"
+
+# 5. an axiom of arithmetic has the value its Doubles give it
+run "5-value-of-the-doubles" "$REFUTATION" \
+  '      constraint(closed)' '      Option.empty[Vector[Vector[LinearFact]]]' \
+  -- ./tools/sbt -batch "$SUITE"
+
+# 6. a session does not say what its cells were refused
+run "6-session-forgets-a-refusal" "$ELABORATE" \
+  '.importing(imported).misses(missing)' '.importing(imported)' \
   -- ./tools/sbt -batch "$SUITE"
 
 echo "### all fired" >> "$OUT/perturb.log"

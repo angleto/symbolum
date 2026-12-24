@@ -65,14 +65,14 @@ line 22: theorem BROKEN: incomplete
 ### Whether a goal that did not close is false
 
 When a method refuses, the checker asks `Refutation` about the goal, with the facts of the proof and
-the axioms of the document and its imports as premises. The answer goes on the `false:` or `refutation:` line, and in the JSON report it is a
-`kind`, one value per answer `Refutation` gives. They are kept apart, because only the first two
-say the goal is false:
+the axioms of the document and its imports as premises. The answer goes on the `false:` or
+`refutation:` line, and in the JSON report it is a `kind`, one value per answer `Refutation` gives.
+They are kept apart, because only the first two say the goal is false:
 
 | kind | what it means |
 |---|---|
 | `found` | a sampled point where the facts and the axioms hold and the goal fails: the goal is false |
-| `solved` | an exact point, found by solving the linear facts with the goal denied: the goal is false |
+| `solved` | an exact point where the facts and the axioms hold, found by solving the linear facts with the goal denied: the goal is false |
 | `contradictory` | the facts and the axioms cannot all hold, so every goal follows from them |
 | `no-counterexample` | the linear question was decided, and nothing refutes the goal |
 | `survived` | no sampled point where the facts held refuted it, which is evidence and not a decision |
@@ -91,7 +91,8 @@ document and of every document it imports; in a notebook, what the session assum
 
 The axioms count because a contradictory set of them proves every claim, `F` included. A point where
 the axioms do not hold says nothing about a claim made under them, so all of them are asked, and not
-only the ones that seem to bear on the claim.
+only the ones that seem to bear on the claim. An axiom that was refused is not one of them: nothing
+follows from it until it is repaired, and `false:` is said under the ones that were accepted.
 
 **A theorem named in the step is not a premise.** It holds wherever the axioms do, so it rules out no
 point they allow. `!x:real. x + 1 = x by auto from ADD_SYM` is called false although the step names
@@ -114,12 +115,15 @@ The model gives no value to any constant a document declares, not even a `real` 
 `budget = 100` does. So **in a document with an axiom that names a declared constant, no claim is
 called false**, a false claim of plain arithmetic included. To ask whether such a claim is false, put
 it in a document without the axioms. An axiom of closed arithmetic, `(2:real) + 2 = 4`, has a value
-and takes nothing away. Neither is a decision taken away: `no-counterexample` stands beside any
-axiom, since one more premise cannot make a counterexample.
+and takes nothing away. Neither is a decision taken away: `no-counterexample` and `contradictory`
+stand beside any axiom, since one more premise can neither make a counterexample nor make premises
+hold that cannot.
 
 **A claim naming a declaration that was refused is not asked about either.** The name is then read as
 a variable, and what a point would refute is a claim nobody wrote. The line names what is missing
-and the line that was refused.
+and the line that was refused, or in a notebook the cell. A definition refused because its name is
+the library's is a different case: the name still reads, so the claim is about the library's
+constant, and it is called false, or proved, of that one.
 
 ### The price of a proved theorem
 

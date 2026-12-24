@@ -284,11 +284,19 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
   /**
    * What the model says of a proposition with no free variable, or nothing where it says nothing.
    *
-   * With and without the tolerance, as a point this reports has to satisfy both: an equation that
-   * holds only within it is not one the model vouches for.
+   * Where the model answers and the proposition is a linear relation, the answer is the exact one,
+   * read as [[counterexample]] reads a premise before it samples. The evaluation alone says that
+   * `10^20 + 1 = 10^20` holds, both sides being one `Double`, and an axiom saying so left the claims
+   * beside it called false, where each follows from the axiom as every claim does. Any other answer
+   * has to be the same with and without the tolerance, as a point this reports has to satisfy both:
+   * an equation that holds only within it is not one the model vouches for.
    */
   def truth(closed: Term): Option[Boolean] =
-    evaluate.proposition(closed, Map.empty).filter(answer => unbanded.proposition(closed, Map.empty).contains(answer))
+    evaluate.proposition(closed, Map.empty).flatMap { answer =>
+      constraint(closed)
+        .map(_.exists(facts => Region.satisfying(facts).isDefined))
+        .orElse(unbanded.proposition(closed, Map.empty).filter(_ == answer))
+    }
 
   /**
    * Whether a point found among these terms would be a refutation rather than a sample.

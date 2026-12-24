@@ -173,6 +173,18 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     falseAtAPoint(report, "OWN_VARIABLE")
   }
 
+  it should "be answered about the library's constant where the refused name is the library's" in {
+    // The definition is refused for its name, which still reads, so the claim is one a point can refute.
+    val report = check(
+      """define abs := \x:real. x + 1
+        |theorem AS_DEFINED : !x:real. abs x = x + 1 by auto
+        |theorem OF_THE_LIBRARY : !x:real. 0 <= abs x by auto
+        |""".stripMargin)
+    entry(report, "abs").status shouldBe Status.Refused
+    falseAtAPoint(report, "AS_DEFINED")
+    withClue(report.render) { entry(report, "OF_THE_LIBRARY").status shouldBe Status.Proved }
+  }
+
   "a false claim in a document without axioms" should "be called false at its point" in {
     falseAtAPoint(check(PlainFalse), "PLAIN_FALSE")
   }
@@ -203,6 +215,16 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     callsNothingFalse(report)
   }
 
+  it should "be answered under the exact value of a linear axiom, which a Double does not hold" in {
+    // Both sides of the first round to one `Double`, so evaluated it holds. Until 2026-12-24 the
+    // claim beside it was called false, where it follows from the axiom as every claim does.
+    val rounds = check("axiom ROUNDS : (100000000000000000000:real) + 1 = 100000000000000000000\n" + PlainFalse)
+    refuted(rounds, "PLAIN_FALSE").kind shouldBe "contradictory"
+    callsNothingFalse(rounds)
+    // The two sides of the second are two `Double`s and one number.
+    falseAtAPoint(check("axiom TENTHS : (1:real) / 10 + 2 / 10 = 3 / 10\n" + PlainFalse), "PLAIN_FALSE")
+  }
+
   it should "keep a decision that nothing refutes the claim, which a further axiom cannot undo" in {
     refuted(check(Budget + "theorem HOLDS : !x:real. x <= x + 1 by ring\n"), "HOLDS").kind shouldBe "no-counterexample"
   }
@@ -228,16 +250,27 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     notAsked(use, "FAR_SETTLE", "Q1", "no value for A, f")
   }
 
-  "A theorem in a session" should "not be called false beside what the session assumed" in {
-    val session = Session.of(Chain.standard, _ => None).runAll(
-      Vector("declare p : bool", "assume P : p", "assume Q : ~p", "theorem FALSITY : F by auto"))
-    session.entries.last.outcome match {
+  /** What the last cell of a session is told about whether its claim is false. */
+  private def refutedInSession(cells: String*): Refuted =
+    Session.of(Chain.standard, _ => None).runAll(cells.toVector).entries.last.outcome match {
       case Session.Outcome.Incomplete(_, problems) =>
-        val answer = problems.flatMap(_.refuted).headOption.getOrElse(fail("the refusal carries no refutation"))
-        answer.kind shouldBe "never-asked"
-        answer.reason should include("P (no value for p)")
+        problems.flatMap(_.refuted).headOption.getOrElse(fail("the refusal carries no refutation"))
       case other => fail(s"expected an incomplete proof, got $other")
     }
+
+  "A theorem in a session" should "not be called false beside what the session assumed" in {
+    val answer = refutedInSession("declare p : bool", "assume P : p", "assume Q : ~p", "theorem FALSITY : F by auto")
+    answer.kind shouldBe "never-asked"
+    answer.reason should include("P (no value for p)")
+  }
+
+  it should "be told which name a cell before it was refused" in {
+    val definition = refutedInSession("define TWIN := \\n:num. n = T", "theorem NAMES_IT : !n:num. TWIN n by auto")
+    definition.kind shouldBe "never-asked"
+    definition.reason should include("TWIN, whose declaration in cell 1")
+    val constant = refutedInSession("ask T", "declare limit : nowhere", "theorem NAMES_IT : limit < (3:num) by auto")
+    constant.kind shouldBe "never-asked"
+    constant.reason should include("limit, whose declaration in cell 2")
   }
 
   "The reason a question was not put" should "name three axioms and count the rest" in {

@@ -116,14 +116,23 @@ final class Elaborate private (
    * are, which is as citations: a price stops at them and names them, and what they rest on still
    * reaches the theorem through the citation. `imported` carries the facts of the documents the
    * session imported, whose definitions are already in `scope`, so its definitions are not made
-   * again here.
+   * again here. `missing` is what the session was refused: the names its refused cells would have
+   * given, each with where, which a claim writing one is told about as in a document.
    *
    * An `import` inside the text is refused on its line rather than resolved: in a session an
    * import changes the one theory every later cell is read in, which makes it a command of its
    * own and not part of one theorem.
    */
-  def within(scope: Scope, facts: Vector[(String, Kernel.Thm)], imported: Imported, document: Document.Parsed): Report = {
-    val held = facts.foldLeft(Held.empty.copy(holder = "this session").importing(imported)) { case (acc, (name, theorem)) => acc.proved(name, theorem) }
+  def within(
+    scope: Scope,
+    facts: Vector[(String, Kernel.Thm)],
+    imported: Imported,
+    missing: Map[String, String],
+    document: Document.Parsed
+  ): Report = {
+    val held = facts.foldLeft(Held.empty.copy(holder = "this session").importing(imported).misses(missing)) {
+      case (acc, (name, theorem)) => acc.proved(name, theorem)
+    }
     val refused = document.imports.map(taken =>
       Problem(taken.line, s"`import ${taken.name}` inside a cell: in a session an import is a command of its own",
         Some(s"run `import ${taken.name}` on a line of its own"), None))
