@@ -25,8 +25,12 @@ of an absolute difference, and the first term taken off a `NUM_SUM`.
    denial of a disjunct of the goal, the goal is proved under `a < b` and under `b < a`, `NUM_LT_TOTAL`
    closing the case `a = b` against the denial. A strict order crosses to the reals as a gap of one,
    which is what makes `0 < x` and `x < 2` give `x = 1`.
-2. **Second and not first**, for the reason `docs/adr/0089` gives for its proof by contradiction:
-   every theorem the procedure already produced keeps its derivation, and its price.
+2. **Second in the procedure and last on the tactic surface**, for the reason `docs/adr/0089` gives for
+   its proof by contradiction: what was proved before keeps its derivation, and its price. Inside
+   `numLin` the split comes after the attempt without it. That covers what the procedure proved and not
+   what it refused and another route proved, so `Prove` asks `NaturalLinear.withoutCases` where the
+   shape sends the goal, and `byCases` only when the chaining search, the premises and the skeleton have
+   all refused. `arith` in the proof language asks for this procedure by name and gets all of it.
 3. **The search is bounded by the facts it hands to `Linarith`**, `NumberSteps.Budget`, and a goal
    that reaches the bound is refused naming it. Facts and not attempts, because an attempt
    costs more the more it is handed: 0.2 s with a few facts and 1.5 s with twenty-four, measured on a
@@ -43,6 +47,13 @@ of an absolute difference, and the first term taken off a `NUM_SUM`.
   that differ are those of the `GilbreathPascal` facts, which now read the published lemmas.
   `GILBREATH_XOR` went from 41746 inferences to 41497, `GILBREATH_PASCAL` from 31559 to 26293 and
   `GILBREATH_PASCAL_MAP` from 85452 to 85202.
+- **A goal another route proves is not charged for the split.** Until 2026-12-24 `Prove` asked the whole
+  procedure where the shape sends the goal. Ten of fourteen goals with a denied equation for a premise
+  were already proved at `467c5451`, by routes that spend the premise without reading it, and the split
+  answered before them: `~(x = y) ==> ~(x = y)` went from 142 inferences and no axiom to 6501 and three.
+  `ProveSpec` holds the ten to the price they have with no arithmetic over the naturals at all.
+- **The split is not asked of a subgoal.** A goal that needs a lemma or a premise first and the split
+  after it is refused; written with `have` and `arith` it is two steps.
 - `x < n ==> x = 0 \/ ... \/ x = n - 1` is charged about `n * n + 2 * n`, which the budget should admit up
   to `n = 21`; `n = 5` is the largest put to it. A claim whose orders multiply is stopped: six numbers
   below five, pairwise distinct, is refused naming the bound.
@@ -59,6 +70,8 @@ of an absolute difference, and the first term taken off a `NUM_SUM`.
   case split and closes `x mod 2`, where `0 <= x` is always known. It does nothing for two unknowns,
   `~(x = y) /\ x < 2 /\ y < 2 ==> x + y = 1`, and the split closes both: the order that cannot hold is
   contradictory and closes at once.
+- **Asking the whole procedure where the shape sends the goal.** What was done first, and withdrawn for
+  the prices above.
 - **Splitting before the direct attempt.** Fewer calls on the goals that need the split, and a new
   derivation and a new price for every goal that does not.
 - **Publishing `x mod 2 = 0 \/ x mod 2 = 1` as a lemma and leaving the procedure alone.** It repairs

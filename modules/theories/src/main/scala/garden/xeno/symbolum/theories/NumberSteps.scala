@@ -198,7 +198,7 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
   def numLin(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     separated(facts).flatMap { case (rest, apart) =>
       unsplit(rest, goal).left.flatMap { refusal =>
-        if (apart.isEmpty && !offersEquation(goal)) Left(refusal)
+        if (!spends(apart, goal)) Left(refusal)
         else
           splitting(rest, apart, goal)(0).map(_._1).left.map {
             case BoundReached(NumberSteps.BudgetName, reached, budget, _) =>
@@ -207,6 +207,12 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
           }
       }
     }
+
+  /** Whether [[numLin]] has a denied equation to spend that [[unsplit]] does not. */
+  def deniesAnEquation(facts: Seq[Kernel.Thm], goal: Term): Boolean =
+    separated(facts).exists { case (_, apart) => spends(apart, goal) }
+
+  private def spends(apart: Vector[Kernel.Thm], goal: Term): Boolean = apart.nonEmpty || offersEquation(goal)
 
   /** Whether some disjunct of `goal`, other than the last of its disjunction, is an equation of naturals. */
   private def offersEquation(goal: Term): Boolean =
@@ -297,8 +303,8 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
       out <- rules.disjElim(total, below._1, others)
     } yield (out, above._2)
 
-  /** [[numLin]] with no denied equation spent. */
-  private def unsplit(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
+  /** [[numLin]] with no denied equation spent: one among the facts is refused as no comparison. */
+  def unsplit(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     logic.destConj(goal) match {
       case Some((l, r)) => for { a <- unsplit(facts, l); b <- unsplit(facts, r); out <- conj(a, b) } yield out
       case None if logic.destDisj(goal).isDefined =>

@@ -185,7 +185,9 @@ final class Prove private (
               .orElse(underHypotheses(goal))
               .map(Prove.Outcome.Settled.apply)
               .orElse(lastResort(goal))
-              .toRight(refusal)
+              .map(Right(_))
+              .orElse(byCases(goal))
+              .getOrElse(Left(refusal))
         }
     }
 
@@ -483,7 +485,7 @@ final class Prove private (
               case None =>
                 Left(FromLogic(NotOfForm("a prover built over a chain; this one has no naturals in it", goal)))
               case Some(procedure) =>
-                TacticError.lift(Activity.within("naturals")(procedure.prove(goal))).map(Prove.Outcome.Settled.apply)
+                TacticError.lift(Activity.within("naturals")(procedure.withoutCases(goal))).map(Prove.Outcome.Settled.apply)
             }
         }
 
@@ -552,6 +554,24 @@ final class Prove private (
   private def lastResort(goal: Term): Option[Prove.Outcome] =
     propositionally(goal).toOption
       .orElse(Activity.within("congruence")(congruence.prove(goal)).toOption.map(Prove.Outcome.Settled.apply))
+
+  /**
+   * A goal of the naturals' address by cases on its denied equations, `~(a = b)` read as `a < b` and
+   * as `b < a`, after every route above has refused.
+   *
+   * Asked where the address is chosen, it answered before the routes that spend a premise without
+   * reading it: `~(x = y) ==> ~(x = y)` went from no axiom to three. Last, it can only add a theorem,
+   * on the terms [[lastResort]] has, and `ProveSpec` compares the prices. Its refusal is the one
+   * reported, since it is the same procedure's as the one the shape chose and has read the premise
+   * that one could not. `None` where the goal has no denied equation to spend.
+   *
+   * **Not asked of a subgoal**: a chain or a premise route whose leaf needs the split is refused.
+   */
+  private def byCases(goal: Term): Option[Either[TacticError, Prove.Outcome]] =
+    naturals
+      .filter(_ => addressOf(goal) == Prove.Address.Naturals)
+      .flatMap(procedure => Activity.within("naturals")(procedure.byCases(goal)))
+      .map(answer => TacticError.lift(answer).map(Prove.Outcome.Settled.apply))
 
   /**
    * Ground equational reasoning over the premises of a goal, with the propositional address on what

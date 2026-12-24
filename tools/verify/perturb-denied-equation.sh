@@ -27,9 +27,15 @@ echo "################ 0-control" >> "$LOG"
 echo "### exit $? for 0-control" >> "$LOG"
 
 echo "################ 1-without-the-split" >> "$LOG"
-"$P" "$SRC/NumberSteps.scala" '  private def unsplit(' '  def unsplit(' -- \
-  "$P" "$SRC/NaturalLinear.scala" 'steps.numLin(facts ++ assumed, conclusion)' 'steps.unsplit(facts ++ assumed, conclusion)' -- \
+"$P" "$SRC/NaturalLinear.scala" 'opened(facts, goal).flatMap(claim => claim.closing(steps.numLin(' \
+  'opened(facts, goal).flatMap(claim => claim.closing(steps.unsplit(' -- \
   ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 1-without-the-split" >> "$LOG"
+
+echo "################ 2-the-split-asked-first" >> "$LOG"
+"$P" modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Prove.scala \
+  'procedure.withoutCases(goal)' 'procedure.prove(goal)' -- \
+  ./tools/sbt -batch 'tactics/testOnly garden.xeno.symbolum.tactics.ProveSpec' >> "$LOG" 2>&1
+echo "### exit $? for 2-the-split-asked-first" >> "$LOG"
 
 git status --porcelain >> "$LOG"

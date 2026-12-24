@@ -49,7 +49,39 @@ final class NaturalLinear private (steps: NumberSteps) {
    * `assume`. It moved here rather than being copied, so the two callers cannot come to disagree
    * about what a goal with a premise means.
    */
-  def apply(facts: Seq[Kernel.Thm], goal: Term): Either[LogicError, Kernel.Thm] = {
+  def apply(facts: Seq[Kernel.Thm], goal: Term): Either[LogicError, Kernel.Thm] =
+    opened(facts, goal).flatMap(claim => claim.closing(steps.numLin(claim.facts, claim.conclusion)))
+
+  /** `goal` from nothing, by everything the procedure has. */
+  def prove(goal: Term): Either[LogicError, Kernel.Thm] = apply(Vector.empty, goal)
+
+  /**
+   * `goal` from nothing with no denied equation spent, so that a goal with one among its premises is
+   * refused.
+   *
+   * What the tactic surface asks first. Its other routes prove some of those goals for a fraction of
+   * what the case split costs, and asked first the split would answer before them.
+   */
+  def withoutCases(goal: Term): Either[LogicError, Kernel.Thm] =
+    opened(Vector.empty, goal).flatMap(claim => claim.closing(steps.unsplit(claim.facts, claim.conclusion)))
+
+  /** [[prove]] where it has a denied equation to spend, and `None` where it would repeat [[withoutCases]]. */
+  def byCases(goal: Term): Option[Either[LogicError, Kernel.Thm]] =
+    opened(Vector.empty, goal).toOption
+      .filter(claim => steps.deniesAnEquation(claim.facts, claim.conclusion))
+      .map(claim => claim.closing(steps.numLin(claim.facts, claim.conclusion)))
+
+  /** A goal with its quantifiers opened and its antecedents among the facts. */
+  private final case class Opened(variables: List[FVar], antecedents: List[Term], facts: Seq[Kernel.Thm], conclusion: Term) {
+
+    /** The goal, from a proof of its conclusion. */
+    def closing(proof: Either[LogicError, Kernel.Thm]): Either[LogicError, Kernel.Thm] =
+      antecedents.reverse
+        .foldLeft(proof)((acc, a) => acc.flatMap(logic.rules.disch(a, _)))
+        .flatMap(logic.rules.genAll(_, variables))
+  }
+
+  private def opened(facts: Seq[Kernel.Thm], goal: Term): Either[LogicError, Opened] = {
     def premisesOf(body: Term): (List[Term], Term) =
       logic.destImp(body) match {
         case Some((antecedent, rest)) =>
@@ -62,18 +94,12 @@ final class NaturalLinear private (steps: NumberSteps) {
       stripped <- Logic.stripForall(goal)
       fresh = stripped._1.foldLeft(Vector.empty[FVar])((chosen, v) => chosen :+ Conv.freshVariable(v.name, v.ty, avoid ++ chosen))
       held <- LogicError.lift(Kernel.assume(goal))
-      opened <- logic.rules.specPrefix(held, fresh.toList)
-      (antecedents, conclusion) = premisesOf(opened.conclusion)
+      body <- logic.rules.specPrefix(held, fresh.toList)
+      (antecedents, conclusion) = premisesOf(body.conclusion)
       assumed <- antecedents.foldLeft[Either[LogicError, Vector[Kernel.Thm]]](Right(Vector.empty))((acc, a) =>
         for { done <- acc; h <- LogicError.lift(Kernel.assume(a)) } yield done :+ h)
-      proved <- steps.numLin(facts ++ assumed, conclusion)
-      discharged <- antecedents.reverse.foldLeft[Either[LogicError, Kernel.Thm]](Right(proved))((acc, a) => acc.flatMap(logic.rules.disch(a, _)))
-      closed <- logic.rules.genAll(discharged, fresh.toList)
-    } yield closed
+    } yield Opened(fresh.toList, antecedents, facts ++ assumed, conclusion)
   }
-
-  /** `goal` from nothing: what the tactic surface asks. */
-  def prove(goal: Term): Either[LogicError, Kernel.Thm] = apply(Vector.empty, goal)
 }
 
 object NaturalLinear {

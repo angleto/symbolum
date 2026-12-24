@@ -381,6 +381,38 @@ class ProveSpec extends AnyFlatSpec with Matchers {
     wider(short).isLeft shouldBe true
   }
 
+  it should "cost what it cost without the case split, wherever another route proves it" in {
+    val chain = garden.xeno.symbolum.theories.Chain.standard
+    val wider = force(Prove.construct(chain))
+    val procedure = force(garden.xeno.symbolum.theories.NaturalLinear.of(chain).left.map(FromLogic.apply))
+    def price(theorem: Kernel.Thm): (Int, Int) = (Derivation.size(theorem), Derivation.axiomsOf(theorem).toSet.size)
+
+    // Each has a denied equation among its premises and is proved by a route that never reads it as
+    // two orders. While the split was asked where the shape sends the goal, all ten were proved by it.
+    Vector(
+      "!x:num. !y:num. ~(x = y) ==> ~(x = y)",
+      "!x:num. !y:num. !z:num. ~(x = y) /\\ y = z ==> ~(x = z)",
+      "!x:num. !y:num. !z:num. ~(x = y) ==> x = z ==> ~(z = y)",
+      "!x:num. !y:num. !z:num. x = z ==> ~(x = y) ==> ~(z = y)",
+      "!x:num. !y:num. ~(x = 0) ==> x <= x + y",
+      "!x:num. ~(x = 0) ==> 0 <= x",
+      "!x:num. !y:num. !z:num. ~(x = y) ==> x < z ==> x <= z",
+      "!x:num. !y:num. ~(x = 0) ==> x + y = y + x",
+      "!x:num. ~(x = 0) ==> x < SUC x",
+      "!x:num. !y:num. ~(x = y) ==> x <= y \\/ y <= x"
+    ).foreach { text =>
+      withClue(s"$text: ") {
+        val goal = force(wider.reals.proposition(text))
+        wider.addressOf(goal) shouldBe Prove.Address.Naturals
+        val found = force(wider(goal)).theorem
+        found.conclusion shouldBe goal
+        price(found) shouldBe price(force(wider.withNaturals(None)(goal)).theorem)
+        // The split proves it too and charges more, so the order the routes are asked in is what is read.
+        price(force(procedure.prove(goal).left.map(FromLogic.apply)))._1 should be > price(found)._1
+      }
+    }
+  }
+
   it should "keep a valid skeleton on the free route it took before the address existed" in {
     // The arithmetic costs the three axioms the reals are built on, and `n < m ==> n < m` cost
     // nothing on the intuitionistic route that settled it while goals over `num` were the
