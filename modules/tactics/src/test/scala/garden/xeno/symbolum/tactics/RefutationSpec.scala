@@ -408,6 +408,44 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     (Model.Numbers.constants.keySet ++ Model.Numbers.families.keySet -- tested) shouldBe Untested
   }
 
+  "A coincidence of two rounded reals" should "refute nothing" in {
+    // Each is true, and each came back `Found` at `x = 93.4` until 2026-12-24: the two sides are
+    // computed, they are apart by less than a `Double` can hold, and one value was read as equality.
+    // `Survived` and not only "not `Found`", because a model that declined them everywhere would
+    // pass the weaker assertion.
+    Vector(
+      "!x:real. sinh x < cosh x",
+      "!x:real. ~(sinh x = cosh x)",
+      "!x:real. x < x + exp (neg x)",
+      // The same coincidence as an antecedent, which is false everywhere: read as true at one point,
+      // it refutes whatever it implies.
+      "!x:real. x + exp (neg x) = x ==> x = 0",
+      // The coincidence is nought here, and its error to a high power is too small for a `Double`:
+      // read as an error of nought, that called the power nought exactly.
+      "!x:real. 0 < Power (x + exp (neg x) - x) 30",
+      "!x:real. ~(Prod (\\k:num. x + exp (neg x) - x) 40 = 0)"
+    ).foreach(text => withClue(s"$text: ") { aboutNumbers(text) shouldBe a[Refutation.Survived] })
+  }
+
+  it should "still refute where both are known exactly" in {
+    // Every one is false, and false only where a bound is attained, at nought or at one, so what
+    // refutes it is an equality at a point the arithmetic computes without rounding.
+    Vector(
+      "!x:real. ~(x * x = x)",
+      "!x:real. 0 <= x ==> x < x + x * x",
+      "!x:real. !y:real. 0 < x /\\ x <= y ==> inv y < inv x",
+      "!m:num. !n:num. NUM_LT m n ==> real_of_num m + 1 < real_of_num n",
+      "!x:real. 1 - x * x / 2 < cos x",
+      "!x:real. 1 + x < exp x",
+      "!x:real. 0 <= x ==> sin x < x",
+      "!x:real. 1 <= x ==> 0 < ln x",
+      "!x:real. 1 <= x ==> sqrt x < x",
+      "!x:real. 1 <= x ==> x < Power x 2",
+      "!x:real. x < 0 ==> ~(Power x 2 = 1)",
+      "!z:complex. ~(z = complex_of_real 0) ==> 0 < complex_arg z"
+    ).foreach(text => withClue(s"$text: ") { aboutNumbers(text) shouldBe a[Refutation.Found] })
+  }
+
   /**
    * One false claim and one theorem for each family interpreted on 2026-12-22, so that an
    * interpretation lost comes back here by name and not only as a count.

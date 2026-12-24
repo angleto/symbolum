@@ -207,12 +207,18 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
     val (antecedents, consequent) = peeled(opened, Vector.empty)
 
     denied(consequent).flatMap { negation =>
-      new Tabulation(evaluate.reals, evaluate, unfoldings)
+      val tabulation = new Tabulation(evaluate.reals, evaluate, unfoldings)
+      def point(reading: Tabulation.Reading): Option[Map[String, Model.Value]] =
+        solved(reading.premises, refuting = true).collect { case Refutation.Solved(witness, _) =>
+          reading.back(witness)
+        }
+
+      // The corner first, and a point off it only where the corner was not confirmed: `++` takes
+      // its right side by name, so a claim whose corner is a counterexample never asks for it.
+      tabulation
         .systems(premises ++ antecedents, negation, points)
         .flatMap(reading =>
-          solved(reading.premises, refuting = true).collect { case Refutation.Solved(witness, _) =>
-            reading.back(witness)
-          }
+          point(reading).iterator.flatMap(corner => Iterator(corner) ++ tabulation.inside(reading).flatMap(point))
         )
         .find(assignment =>
           evaluate.all(premises, assignment).contains(true) &&

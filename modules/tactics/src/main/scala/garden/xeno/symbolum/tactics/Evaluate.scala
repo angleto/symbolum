@@ -62,7 +62,8 @@ final class Evaluate private (
 ) {
 
   /**
-   * The same evaluator comparing reals with no tolerance at all, `==` and `<` on the doubles.
+   * The same evaluator comparing reals with no tolerance at all: two are equal only where both are
+   * known exactly, and apart only by more than their errors, [[Evaluate.compared]].
    *
    * Not a better model, a second reading of the same point. The tolerance is what makes this model
    * usable for identities, since `(x + y) * (x + y)` and its expansion differ in the last bits; it
@@ -298,13 +299,16 @@ final class Evaluate private (
     case (Whole(first), Whole(second)) => Some(first == second)
     case (Signed(first), Signed(second)) => Some(first == second)
 
-    // Two pairs are one pair exactly where their components agree, `PAIR_INJECTIVE`. Both have to
-    // answer, as every point of a function's domain does below.
+    // Two pairs are one pair exactly where their components agree, `PAIR_INJECTIVE`. So one
+    // component told apart settles it whatever the other says, since the other has a value and only
+    // its comparison is open: two matrices differing in a corner differ, even where another corner
+    // is a coincidence of rounding. That they are equal needs both to answer.
     case (Couple(first, second), Couple(third, fourth)) =>
-      for {
-        left <- equal(first, third)
-        right <- equal(second, fourth)
-      } yield left && right
+      (equal(first, third), equal(second, fourth)) match {
+        case (Some(false), _) | (_, Some(false)) => Some(false)
+        case (Some(true), Some(true)) => Some(true)
+        case _ => None
+      }
 
     case (Mapping(domain, _), Mapping(_, _)) =>
       carrier(domain).flatMap { points =>
@@ -425,14 +429,27 @@ object Evaluate {
    * The order of two computed reals, negative, nought or positive, or `None` where their errors
    * leave it open.
    *
-   * `banded` counts two within the tolerance as equal; without it only two of one value are. What
-   * neither calls equal is told apart only where the difference is more than **twice** what the
-   * errors allow, twice because the bounds are themselves computed in `Double`. That is the one
-   * answer here that can make an equation false, and so the one that can refute a theorem.
+   * What is not called equal is told apart only where the difference is more than **twice** what
+   * the errors allow, twice because the bounds are themselves computed in `Double`.
+   *
+   * **The two readings call two different things equal, because their answers are used for two
+   * different things.** `banded` is the reading a claim survives by, and counts two within the
+   * tolerance as equal: `(x + y) * (x + y)` and its expansion differ in the last bits, and a model
+   * that could not say they agree would test no identity. Without it is the reading a refutation is
+   * confirmed by ([[Evaluate.unbanded]]), and there two reals are equal only where both are known
+   * exactly. Two that merely round to one `Double` are neither equal nor apart, which is `None`
+   * and not `false`: `sinh x < cosh x` is true at `x = 93.4`, where the two agree to every digit a
+   * `Double` has, and until 2026-12-24 that coincidence was read as equality and refuted it.
+   *
+   * Declining a coincidence in both readings was measured and is not what this does: over the 1302
+   * lemmas of the library, that day, it answered 516 where this answers 528, and refuted no false
+   * claim that this does not. What a survival rests on cannot make a claim false, so it was twelve
+   * true equations unasked for nothing.
    */
   def compared(left: Model.Quantity, right: Model.Quantity, banded: Boolean): Option[Int] = {
     val difference = left.value - right.value
-    if (difference == 0.0 || (banded && indistinguishable(left.value, right.value))) Some(0)
+    val exact = left.error == 0.0 && right.error == 0.0
+    if ((difference == 0.0 && exact) || (banded && indistinguishable(left.value, right.value))) Some(0)
     else Option.when(difference.abs > 2 * (left.error + right.error))(difference.sign.toInt)
   }
 
