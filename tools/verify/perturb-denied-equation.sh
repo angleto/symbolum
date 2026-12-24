@@ -1,15 +1,18 @@
 #!/bin/sh
-# A denied equation of naturals is spent as its two strict orders: take the split out of the linear
-# procedure over the naturals, and expect `NaturalLinearSpec` RED on every claim that needed it.
+# A denied equation of naturals is spent as its two strict orders, and only after every other route:
+# take the split out of the linear procedure over the naturals, and expect `NaturalLinearSpec` RED on
+# every claim that needed it; then have the prover ask for the split first, and expect `ProveSpec`
+# RED on the price of a claim another route proves for less.
 #
 # The split is taken out where a caller outside the chain asks, `NaturalLinear`, and not inside
 # `numLin`: `Parity` needs it to build, so taken out there the run would stop on the chain and say
 # nothing about the claims.
 #
-# WHAT WAS SEEN, 2026-12-22, at `eefa45f0`: the control green, 5 of 5. Without the split, exit 1 and
-# 3 of 5 red: "spend a denied equation one order at a time", "keep a hypothesis it was given and add
-# none" and "stop at its bound and say which", the last two on the refusal of `~(x = y)` as no
-# comparison. The tree was restored after it.
+# WHAT WAS SEEN, 2026-12-24, at `fbf83c51`: the control green, 5 of 5. Without the split, exit 1 and
+# 3 of 5 red, as on 2026-12-22 at `eefa45f0`, where this harness had that case alone. With the split
+# asked first, exit 1 and 1 of 31 red, "cost what it cost without the case split, wherever another
+# route proves it": `~(x = y) ==> ~(x = y)` read 6501 inferences and three axioms against 142 and
+# none. The tree was restored after each.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
