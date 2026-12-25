@@ -35,7 +35,9 @@ run() { # name, then perturb.sh args
 # without it.
 echo "################ 0-control" >> "$OUT/perturb.log"
 ./tools/sbt -batch "$SUITE" >> "$OUT/perturb.log" 2>&1
-echo "### exit $? for 0-control" >> "$OUT/perturb.log"
+# On a line of its own whatever the build left: with its colours on, as on a CI runner, sbt ends on an
+# escape and no newline, and a reader looking for `### exit 0` at the start of a line missed it.
+printf '\n### exit %s for 0-control\n' "$?" >> "$OUT/perturb.log"
 
 # 1. no axiom is a premise
 run "1-no-axiom" "$ELABORATE" \
