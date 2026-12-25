@@ -553,12 +553,21 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     quantity(aboutNumbers("0 < exp (x:real - 700) /\\ x < 790"), "x") should be >= 790.0
   }
 
+  /** The points of a search that is not drawn on: the near ones and a third as many wide. */
+  private val Once = Refutation.Points + Refutation.Points / Refutation.WideShare
+
   it should "still have asked nothing, where no point is told apart" in {
-    val once = Refutation.Points + Refutation.Points / Refutation.WideShare
-    // True at every point, by `exp (-40)`, so what is offered is all there is to offer.
-    aboutNumbers("x:real < x + exp (neg 40)") shouldBe Refutation.NeverAsked(once * Refutation.Draws)
-    // With no variable the first point is every point, and drawing on would only repeat it.
-    aboutNumbers("sinh 94 < cosh 94") shouldBe Refutation.NeverAsked(once)
+    // True everywhere, by `exp (-40)`, so what is offered is all a search has to offer.
+    aboutNumbers("x:real < x + exp (neg 40)") shouldBe Refutation.NeverAsked(Once * Refutation.Draws)
+  }
+
+  "A claim with no variable" should "not be drawn on, since its first point is every point" in {
+    // The count is printed to whoever asked, so it is held where the premise is false, where only
+    // the tolerance answers about the claim, and where it does about a premise. Until 2026-12-25
+    // the first read 2660, one evaluation told two thousand times over.
+    under(Vector("cosh 1 < sinh 1", "sinh 94 < cosh 94"), "(0:real) = 1") shouldBe Refutation.PremisesNeverHeld(Once)
+    aboutNumbers("sinh 94 < cosh 94") shouldBe Refutation.NeverAsked(Once)
+    under(Vector("0 < exp (neg 40)"), "(0:real) = 1") shouldBe Refutation.NeverAsked(Once)
   }
 
   /**
