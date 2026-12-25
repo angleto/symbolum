@@ -235,6 +235,11 @@ is the escape from it. What the allowlist keeps out is the mains that regenerate
 you unpacked the tarball. They are still reachable through `bin/symbolum -main`, which is a
 different thing from being offered.
 
+`LICENSE` is at the root of the archive, and `THIRD-PARTY-LICENCES.txt` lists every jar that is
+somebody else's, with its version, its licence and where the text of it is. That list is generated
+when the archive is packaged, and a library it cannot account for stops the packaging: see
+[0105](docs/adr/0105-the-distribution-is-packaged-only-with-the-licences-of-what-it-carries.md).
+
 From a checkout instead of a distribution, each of them is
 `sbt "tactics/runMain garden.xeno.symbolum.tactics.Ask ..."` and its siblings, and the checker and
 the notebook are `published/runMain` with `garden.xeno.symbolum.published.Check` and `...Notebook`,

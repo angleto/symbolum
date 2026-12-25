@@ -1,0 +1,216 @@
+# What the build cannot read for itself about the licences of the libraries the distribution carries.
+#
+# Everything else about them is read when the distribution is packaged: the library and its version
+# from the resolution, its licence from its POM or a parent's, its notices from its jar.
+# `project/ThirdParty.scala` does that, and `docs/adr/0105` says why these entries exist.
+#
+# An entry is about the versions it names and no others. When a library moves, the packaging stops and
+# says which entry to read again: open `source` at the new version, replace the text if it changed,
+# and move the version here. An entry about a library no longer carried stops it too.
+#
+# Entries are separated by a blank line. `library` and `text` may repeat, a `text` is a file beside
+# this one, and a line starting with a space continues the line above. An entry with a `part` is about
+# somebody else's work inside that library's jar, found at the path `at`.
+
+# ---- The licence asks for its notice, and the jar does not carry it ----
+
+library: com.github.wendykierp:JTransforms:3.1
+text: jtransforms.txt
+source: https://repo1.maven.org/maven2/com/github/wendykierp/JTransforms/3.1/JTransforms-3.1-sources.jar
+reason: No text in the jar and no tag for 3.1 in its repository. The text is the header every file of
+  the published source jar opens with.
+
+library: pl.edu.icm:JLargeArrays:1.5
+text: jlargearrays.txt
+source: https://repo1.maven.org/maven2/pl/edu/icm/JLargeArrays/1.5/JLargeArrays-1.5-sources.jar
+reason: No text in the jar. The text is the header every file of the published source jar opens with.
+
+library: com.google.protobuf:protobuf-java:3.25.9
+library: com.google.protobuf:protobuf-java-util:3.25.9
+text: protobuf.txt
+source: https://github.com/protocolbuffers/protobuf/blob/v25.9/LICENSE
+reason: No text in the jar. The Java library 3.25.9 is released from the tag v25.9.
+
+library: com.uber.m3:tally-core:0.13.0
+text: tally.txt
+source: https://github.com/uber-java/tally/blob/v0.13.0/LICENSE.md
+reason: No text in the jar.
+
+library: io.nexusrpc:nexus-sdk:0.6.0-alpha
+text: nexus-sdk.txt
+source: https://github.com/nexus-rpc/sdk-java/blob/v0.6.0-alpha/LICENSE
+reason: No text in the jar.
+
+library: org.codehaus.mojo:animal-sniffer-annotations:1.28
+text: animal-sniffer.txt
+source: https://repo1.maven.org/maven2/org/codehaus/mojo/animal-sniffer-annotations/1.28/animal-sniffer-annotations-1.28-sources.jar
+reason: No text in the jar. It holds one class, and the text is that class's own header, whose
+  copyright line names an author the LICENSE of the repository does not.
+
+library: org.jline:jline-native:3.27.1
+library: org.jline:jline-reader:3.27.1
+library: org.jline:jline-terminal:3.27.1
+library: org.jline:jline-terminal-jni:3.27.1
+text: jline.txt
+source: https://github.com/jline/jline3/blob/jline-3.27.1/LICENSE.txt
+reason: No text in the jar.
+
+library: org.scala-lang.modules:scala-asm:9.7.0-scala-2
+text: scala-asm.txt
+source: https://github.com/scala/scala-asm/blob/v9.7.0-scala-2/LICENSE.txt
+reason: No text in the jar.
+
+library: org.slf4j:slf4j-api:1.7.36
+library: org.slf4j:slf4j-simple:1.7.36
+text: slf4j.txt
+source: https://github.com/qos-ch/slf4j/blob/v_1.7.36/LICENSE.txt
+reason: No text in the jar.
+
+library: org.latencyutils:LatencyUtils:2.0.3
+text: latencyutils.txt
+source: https://github.com/LatencyUtils/LatencyUtils/blob/LatencyUtils-2.0.3/LICENSE
+reason: No text in the jar. CC0 asks for nothing; the text is carried because the list gives one for
+  every library, and an exception for one licence would be a rule nobody else needs.
+
+# ---- The POM does not say under which licence the library is taken ----
+
+library: org.eclipse.lsp4j:org.eclipse.lsp4j:1.0.0
+library: org.eclipse.lsp4j:org.eclipse.lsp4j.jsonrpc:1.0.0
+licence: BSD-3-Clause
+text: lsp4j-edl.txt
+source: https://github.com/eclipse-lsp4j/lsp4j/blob/v1.0.0/LICENSE
+reason: The POM declares the EPL 2.0 alone and the repository offers the EPL 2.0 or the EDL 1.0, which
+  is the BSD licence with three clauses. It is taken under the EDL, `docs/adr/0076`. The text is the
+  EDL's part of that LICENSE, which holds both.
+
+# ---- Under the Apache licence, with a NOTICE in the repository that the jar leaves out ----
+
+library: io.grpc:grpc-api:1.86.0
+library: io.grpc:grpc-context:1.86.0
+library: io.grpc:grpc-core:1.86.0
+library: io.grpc:grpc-inprocess:1.86.0
+library: io.grpc:grpc-netty-shaded:1.86.0
+library: io.grpc:grpc-protobuf:1.86.0
+library: io.grpc:grpc-protobuf-lite:1.86.0
+library: io.grpc:grpc-services:1.86.0
+library: io.grpc:grpc-stub:1.86.0
+library: io.grpc:grpc-util:1.86.0
+text: grpc-notice.txt
+source: https://github.com/grpc/grpc-java/blob/v1.86.0/NOTICE.txt
+reason: The NOTICE of the repository is in none of these jars. The one inside grpc-netty-shaded is
+  that of netty-tcnative.
+
+library: io.perfmark:perfmark-api:0.27.0
+text: perfmark-notice.txt
+source: https://github.com/perfmark/perfmark/blob/v0.27.0/NOTICE
+reason: The NOTICE of the repository is not in the jar.
+
+library: org.scala-lang:scala3-compiler_3:3.3.5
+library: org.scala-lang:scala3-interfaces:3.3.5
+library: org.scala-lang:scala3-library_3:3.3.5
+library: org.scala-lang:tasty-core_3:3.3.5
+text: scala3-notice.txt
+source: https://github.com/scala/scala3/blob/3.3.5/NOTICE.md
+reason: The NOTICE of the repository is in none of these jars.
+
+library: org.scala-sbt:compiler-interface:1.9.6
+text: zinc-notice.txt
+source: https://github.com/sbt/zinc/blob/v1.9.6/NOTICE
+reason: The NOTICE of the repository is not in the jar.
+
+library: org.scala-sbt:util-interface:1.9.8
+text: sbt-notice.txt
+source: https://github.com/sbt/sbt/blob/v1.9.8/NOTICE
+reason: The NOTICE of the repository is not in the jar.
+
+# ---- Somebody else's work inside a jar, which the jar does not say ----
+
+library: io.grpc:grpc-netty-shaded:1.86.0
+part: Netty 4.2.17.Final
+at: io/grpc/netty/shaded/io/netty/
+licence: Apache-2.0
+text: Apache-2.0.txt
+text: netty-notice.txt
+text: netty-harmony-notice.txt
+text: netty-webbit.txt
+text: netty-slf4j.txt
+text: netty-jbzip2.txt
+text: netty-libdivsufsort.txt
+text: netty-jfastlz.txt
+text: netty-hyper-hpack.txt
+text: netty-nghttp2-hpack.txt
+source: https://github.com/netty/netty/blob/netty-4.2.17.Final/NOTICE.txt
+reason: Netty's classes, renamed, without Netty's notice. Of the works that notice names, the texts
+  here are those whose code is in the jar and whose licence is neither Apache nor the public domain,
+  found by the names of their classes, and the notice of Apache Harmony.
+
+library: io.temporal:temporal-serviceclient:1.42.0
+part: Temporal's API, compiled from its definitions
+at: io/temporal/api/
+licence: MIT
+text: temporal-api.txt
+source: https://github.com/temporalio/api/blob/fb8922776dc847f5cbac40a24df8960793812f40/LICENSE
+reason: The client is Apache and the definitions its classes are generated from are MIT. The commit is
+  the one the tag v1.42.0 of the SDK pins.
+
+library: io.temporal:temporal-serviceclient:1.42.0
+part: Temporal's cloud API, compiled from its definitions
+at: io/temporal/api/cloud/
+licence: MIT
+text: temporal-api-cloud.txt
+source: https://github.com/temporalio/api-cloud/blob/be616d7b2cea307671483d4956e12cf98762b76f/LICENSE
+reason: As above, from a second repository the tag pins.
+
+library: io.temporal:temporal-serviceclient:1.42.0
+part: the OpenAPI options of gRPC-Gateway, compiled from their definitions
+at: grpc/gateway/protoc_gen_openapiv2/
+licence: BSD-3-Clause
+text: grpc-gateway.txt
+source: https://github.com/grpc-ecosystem/grpc-gateway/blob/v2.27.1/LICENSE
+reason: The SDK holds a copy of two definitions and does not say of which release.
+
+library: io.temporal:temporal-serviceclient:1.42.0
+part: the Nexus annotations, compiled from their definitions
+at: nexusannotations/v1/
+licence: MIT
+text: nexus-annotations.txt
+source: https://github.com/nexus-rpc/nexus-proto-annotations/blob/76486e7cc189d45cff9e02bc8deea75262a012b1/LICENSE
+reason: Temporal's API holds a copy of one definition and does not say of which commit; the text is the
+  one of the repository's main branch on 2026-12-25.
+
+library: org.scala-lang:scala3-compiler_3:3.3.5
+part: the intermediate representation of Scala.js 1.12.0
+at: org/scalajs/ir/
+licence: Apache-2.0
+text: Apache-2.0.txt
+text: scalajs-notice.txt
+source: https://github.com/scala-js/scala-js/blob/v1.12.0/NOTICE
+reason: Compiled into the compiler from the sources of the Scala.js release its build names, and in no
+  notice of the compiler's.
+
+library: org.jline:jline-native:3.27.1
+part: the loader of the native library, from an Apache project
+at: org/jline/nativ/OSInfo.class
+licence: Apache-2.0
+text: Apache-2.0.txt
+source: https://github.com/jline/jline3/blob/jline-3.27.1/native/src/main/java/org/jline/nativ/OSInfo.java
+reason: Two files, `OSInfo` and `JLineNativeLoader`, carry the header of the Apache Software
+  Foundation under JLine's own.
+
+library: com.google.guava:guava:33.7.2-jre
+part: the Public Suffix List, compiled
+at: com/google/thirdparty/publicsuffix/
+licence: MPL-2.0
+text: public-suffix-list.txt
+source: https://publicsuffix.org/list/public_suffix_list.dat
+reason: The licence of the list asks whoever passes on a compiled form to say where its source is, and
+  the jar does not.
+
+library: com.google.code.findbugs:jsr305:3.0.2
+part: the annotations of Java Concurrency in Practice
+at: javax/annotation/concurrent/
+licence: CC-BY-2.5
+text: jcip.txt
+source: https://repo1.maven.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2-sources.jar
+reason: The POM declares the Apache licence for the whole jar, and the four files of this package carry
+  this notice in the source jar.
