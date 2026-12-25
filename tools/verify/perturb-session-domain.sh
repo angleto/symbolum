@@ -2,8 +2,8 @@
 # Put back a session that holds the axioms of a document it imported as facts and not in its theory, so
 # that a claim that follows from them is called false and two documents declaring one name prove F.
 #
-# The control is the unperturbed suites. The first perturbation makes only an import's definitions, which
-# is the defect as it stood; the second declares its types and constants and forgets its axioms, which is
+# The control is the unperturbed suites. The first perturbation makes only an import's definitions and
+# compares what it declares with nothing, which is the defect as it stood; the second declares its types and constants and forgets its axioms, which is
 # the defect in the form a partial repair would leave; the third has the axioms in the theory and not in
 # the vocabulary a price and `settle` read, so that a session prices them unlike a document. The fourth
 # reads and checks again a document the session holds, so that one edited in between brings an axiom the
@@ -37,10 +37,11 @@ echo "################ 0-control" >> "$OUT/perturb.log"
 # escape and no newline, and a reader looking for `### exit 0` at the start of a line missed it.
 printf '\n### exit %s for 0-control\n' "$?" >> "$OUT/perturb.log"
 
-# 1. an import makes its definitions and nothing of its domain
+# 1. an import makes its definitions and nothing of its domain, and no clash of the domain is looked for
 run "1-definitions-alone" "$SESSION" \
-  'made <- definitions.foldLeft[Either[Outcome, State]]' \
-  'made <- definitions.filter(_.made.participle == "defined").foldLeft[Either[Outcome, State]]' \
+  'definitions <- Workspace.composed(state.imported.definitions, done, 1, shared).left.map(clash =>
+          refused(clash.problem.reason, clash.problem.next.getOrElse("rename it in one of them")))' \
+  'definitions <- Right(Workspace.offered(done, 1).filter(_.made.participle == "defined"))' \
   -- ./tools/sbt -batch "$SUITE"
 
 # 2. the axioms are the only part left out

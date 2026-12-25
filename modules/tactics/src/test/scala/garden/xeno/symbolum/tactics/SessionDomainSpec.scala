@@ -36,6 +36,7 @@ class SessionDomainSpec extends AnyFlatSpec with Matchers {
     "Fails" -> Fails,
     "Both" -> "import Holds\nimport Fails sharing p\ntheorem ABSURD : F by auto from HOLDS, FAILS\n",
     "Number" -> "constant p : num\naxiom SMALL : p < 3\n",
+    "Defines" -> "define p := (T /\\ T)\n",
     "Plain" -> "define TWICE := \\n:num. n + n\ntheorem TWICE_ZERO : TWICE 0 = 0\nproof\n  rewrite TWICE\n  by arith\nqed\n"
   )
 
@@ -103,12 +104,21 @@ class SessionDomainSpec extends AnyFlatSpec with Matchers {
     last(session.run("import Gate")) shouldBe Session.Outcome.Extended("Gate is already imported")
   }
 
-  it should "be gone from a session taken back to before it" in {
-    val session = fresh.run("import Holds").truncate(0)
-    session.state.theory shouldBe fresh.state.theory
-    session.state.fact("HOLDS") shouldBe empty
-    // And the name is free again, for a document that says the opposite of it.
-    val other = session.run("import Fails")
+  it should "be gone from a session taken back to before it, and taken again as it was" in {
+    val before = fresh.run("ask T")
+    val taken = before.run("import Holds").run("theorem P : p by exact HOLDS")
+    last(taken) shouldBe a[Session.Outcome.Proved]
+    val back = taken.truncate(1)
+    back.state.theory shouldBe fresh.state.theory
+    back.state.domain shouldBe Elaborate.Vocabulary.empty
+    back.state.documents shouldBe empty
+    Vector("HOLDS", "P").foreach(name => withClue(name)(back.state.fact(name) shouldBe empty))
+    // Taken again it is what it was, and not a document the session has already.
+    val again = back.run("import Holds")
+    last(again) shouldBe taken.entries(1).outcome
+    again.state.theory shouldBe taken.entries(1).state.theory
+    // And the name is free, for a document that says the opposite of it.
+    val other = back.run("import Fails")
     last(other) shouldBe a[Session.Outcome.Extended]
     last(other.run("theorem ABSURD : F by auto from HOLDS, FAILS")) should not be a[Session.Outcome.Proved]
   }
@@ -116,9 +126,17 @@ class SessionDomainSpec extends AnyFlatSpec with Matchers {
   "Two documents that declare one name" should "not both enter a session, where their axioms would prove F" in {
     refusedWhole(fresh.run("import Holds"), "import Fails", "p is declared by Fails and by a document imported before it")
     refusedWhole(fresh.run("import Holds"), "import Number", "p is declared by Number")
-    // The attack: one constant to the kernel, an axiom from each document, and F.
-    last(fresh.run("import Holds").run("import Fails").run("theorem ABSURD : F by auto from HOLDS, FAILS")) should
-      not be a[Session.Outcome.Proved]
+    // Declared by one and defined by the other, in either order, which are two constants of one name.
+    refusedWhole(fresh.run("import Holds"), "import Defines", "p, defined in Defines, cannot be defined in this session")
+    refusedWhole(fresh.run("import Defines"), "import Holds", "p, declared in Holds, cannot be declared in this session")
+  }
+
+  it should "prove F through no order of the imports, one constant to the kernel though they are" in {
+    // The attack itself, on its own so that a red says it was assembled and not that a message moved.
+    Vector("Holds" -> "Fails", "Fails" -> "Holds").foreach { case (first, second) =>
+      val session = fresh.runAll(Vector(s"import $first", s"import $second", "theorem ABSURD : F by auto from HOLDS, FAILS"))
+      withClue(session.render)(last(session) should not be a[Session.Outcome.Proved])
+    }
   }
 
   it should "enter it where the import says the name is one, as in a document, and both declare it alike" in {
@@ -145,8 +163,11 @@ class SessionDomainSpec extends AnyFlatSpec with Matchers {
     refusedWhole(fresh.run("define p := (T /\\ T)"), "import Holds", "p, declared in Holds, cannot be declared in this session")
     // A sharing is with a document imported before and not with a cell, whose name the reader can change.
     refusedWhole(fresh.run("declare p : bool"), "import Holds sharing p", "p, declared in Holds, cannot be declared in this session")
-    last(fresh.runAll(Vector("declare p : bool", "assume NOT_P : ~p", "import Holds", "theorem ABSURD : F by auto from HOLDS, NOT_P"))) should
-      not be a[Session.Outcome.Proved]
+  }
+
+  it should "not meet the axiom of a document about it, which would prove F" in {
+    val session = fresh.runAll(Vector("declare p : bool", "assume NOT_P : ~p", "import Holds", "theorem ABSURD : F by auto from HOLDS, NOT_P"))
+    withClue(session.render)(last(session) should not be a[Session.Outcome.Proved])
   }
 
   "A name an import declared" should "not be declared or defined again by a cell" in {
@@ -175,6 +196,11 @@ class SessionDomainSpec extends AnyFlatSpec with Matchers {
     }
     session.state.fact("OPPOSITE") shouldBe empty
     session.state.documents shouldBe Vector("Base")
+    // Taken back to before the import, the session holds nothing of the text it took, and reads the
+    // document as it is now.
+    val later = session.truncate(0).run("import Use")
+    withClue(later.render)(price(last(later.run("theorem NOT_P : ~p by exact OPPOSITE"))).domain shouldBe Vector("BASE"))
+    last(later.run("theorem P : p by exact BASE")) should not be a[Session.Outcome.Proved]
   }
 
   "An import of a document without a domain" should "answer as it did, and assume nothing" in {
