@@ -48,14 +48,17 @@ private[published] final class Resident private (address: Address, settings: Res
     Thread.ofVirtual().start(() => accept(server))
     clock.scheduleWithFixedDelay(() => look(), settings.tick.toMillis, settings.tick.toMillis, TimeUnit.MILLISECONDS)
     say(s"process ${ProcessHandle.current.pid} is building the chain; questions wait for it")
-    try {
-      chain.complete(build)
-      say(s"ready, ${settings.slots} checks at once")
-    } catch {
-      case fault: Throwable =>
-        chain.completeExceptionally(fault)
-        close(s"the chain did not build: $fault")
-    }
+    // Not on this thread, which waits for the end: told to stop, a process ends whatever it is doing.
+    Daemons.newThread { () =>
+      try {
+        chain.complete(build)
+        say(s"ready, ${settings.slots} checks at once")
+      } catch {
+        case fault: Throwable =>
+          chain.completeExceptionally(fault)
+          close(s"the chain did not build: $fault")
+      }
+    }.start()
     val why = ended.get()
     slots.shutdownNow()
     clock.shutdownNow()
@@ -93,21 +96,22 @@ private[published] final class Resident private (address: Address, settings: Res
 
   private def check(caller: SocketChannel, next: () => Option[Vector[String]], question: Question): Unit = {
     if (!intact()) close(Replaced)
-    state.getAndUpdate(_.taking(question, settings)).refusal(settings) match {
-      case Some(why) => Wire.send(caller, Refused(why))
-      case None =>
-        try {
-          Wire.send(caller, Taken)
-          slots.execute(() => work(question))
-          // A caller says nothing more, so the next thing heard from it is that it went away, and a
-          // check nobody waits for is not started.
-          Thread.ofVirtual().start { () =>
-            next()
-            if (!state.get.running.contains(question)) question.answer.complete(NoVerdict("nobody was waiting for it"))
-          }
-          Wire.send(caller, question.answer.get())
-        } finally state.updateAndGet(_.without(question))
-    }
+    val now = state.updateAndGet(_.taking(question, settings))
+    // Whether it was taken is read off the state and not asked again: how many wait goes down on its
+    // own as answers arrive, and the second look could say yes to a question the first left out.
+    if (!now.questions.contains(question)) Wire.send(caller, Refused(now.closing.fold(Full)(why => s"the process there is ending: $why")))
+    else
+      try {
+        Wire.send(caller, Taken)
+        slots.execute(() => work(question))
+        // A caller says nothing more, so the next thing heard from it is that it went away, and a
+        // check nobody waits for is not started.
+        Thread.ofVirtual().start { () =>
+          next()
+          if (!state.get.running.contains(question)) question.answer.complete(NoVerdict("nobody was waiting for it"))
+        }
+        Wire.send(caller, question.answer.get())
+      } finally state.updateAndGet(_.without(question))
   }
 
   private def work(question: Question): Unit =
@@ -233,6 +237,7 @@ private[published] object Resident {
   def Answered(outcome: Outcome): Vector[String] =
     Vector("outcome", outcome.status.toString, outcome.out.size.toString) ++ outcome.out ++ outcome.err
 
+  private val Full = "as many checks are waiting there as may wait"
   private val Replaced = "a file it was started from is no longer the same"
 
   /** One check asked for: by identity, since two callers may ask for the same thing. */
@@ -257,12 +262,9 @@ private[published] object Resident {
   ) {
     def waiting: Int = questions.count(question => !running.contains(question) && !question.answer.isDone)
 
-    def refusal(settings: Settings): Option[String] =
-      closing.map(why => s"the process there is ending: $why")
-        .orElse(Option.when(waiting >= settings.waiting)(s"$waiting checks are waiting there already"))
-
     def taking(question: Question, settings: Settings): State =
-      if (refusal(settings).isDefined) this else copy(questions = questions :+ question, touched = System.nanoTime())
+      if (closing.isDefined || waiting >= settings.waiting) this
+      else copy(questions = questions :+ question, touched = System.nanoTime())
 
     def starting(question: Question, at: Running): State = copy(running = running + (question -> at))
     def finished(question: Question): State = copy(running = running - question, answered = answered + 1, touched = System.nanoTime())

@@ -126,6 +126,19 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     }
   }
 
+  it should "not be kept waiting by a chain nobody wants any more: told to stop, the process ends" in meeting { address =>
+    // The first version built the chain on the thread that waits for the end, and answered "stopped"
+    // with the chain still to finish: this timed out.
+    val built = new CountDownLatch(1)
+    val kept = keep(address) { built.await(); (_, _) => proved }
+    val waiting = Future(blocking(kept.ask("A.sym")))
+    eventually(kept.ask("--status").out.head should include("1 waiting"))
+    kept.ask("--stop").status shouldBe 0
+    kept.end shouldBe Right(Ended("told to stop", 0))
+    built.countDown()
+    Await.ready(waiting, 1.minute)
+  }
+
   it should "not wait for another check that is running" in {
     val held = new CountDownLatch(1)
     keeping() { (arguments, _) => if (arguments == Vector("long.sym")) held.await(); Outcome(0, arguments, Vector.empty) } { kept =>
