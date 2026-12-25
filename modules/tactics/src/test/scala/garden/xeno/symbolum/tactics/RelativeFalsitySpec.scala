@@ -225,6 +225,21 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     falseAtAPoint(check(PlainFalse), "PLAIN_FALSE")
   }
 
+  it should "be called false where it binds a variable, whatever is assumed of a fixed one" in {
+    // The bound variable has no name of its own, and the search gave it the fixed one's: the claim
+    // was asked at 5 alone, and the report said that no counterexample exists.
+    val report = check(
+      """theorem ITS_OWN : !x:real. x = 5 ==> !y:real. y <= 5
+        |proof
+        |  fix x
+        |  assume h
+        |  by auto
+        |qed
+        |""".stripMargin)
+    falseAtAPoint(report, "ITS_OWN")
+    refuted(report, "ITS_OWN").reason should include("y=")
+  }
+
   it should "be called false where the claim is F and nothing was assumed" in {
     refuted(check("theorem FALSITY : F by auto\n"), "FALSITY").refutes shouldBe true
   }

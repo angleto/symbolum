@@ -579,6 +579,26 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     outcome shouldBe a[Refutation.NeverAsked]
   }
 
+  // A bound variable has no name in a term, so the search gives it one, and the first it offers a
+  // real is `x`. Until 2026-12-25 it offered that beside a premise about `x` as well.
+  "A variable the claim binds" should "not be the premise's variable of the same name" in {
+    // The solver, at a point where `x` is what the premise says and the other is not.
+    val decided = under(Vector("x:real = 5"), "!y:real. y <= 5")
+    quantity(decided, "x") shouldBe 5.0
+    quantity(decided, "y") should be > 5.0
+
+    // The sampler, which reads no exponential into a system.
+    val sampled = under(Vector("exp (x:real) < 1"), "!y:real. exp y < 1")
+    quantity(sampled, "x") should be < 0.0
+    quantity(sampled, "y") should be >= 0.0
+  }
+
+  it should "not be one of another type either, since a point holds one value for a name" in {
+    val naturalBesideReal = under(Vector("x:num < 3"), "!y:real. y < 3")
+    quantity(naturalBesideReal, "x") should be < 3.0
+    quantity(naturalBesideReal, "y") should be >= 3.0
+  }
+
   /**
    * One false claim and one theorem for each family interpreted on 2026-12-22, so that an
    * interpretation lost comes back here by name and not only as a count.

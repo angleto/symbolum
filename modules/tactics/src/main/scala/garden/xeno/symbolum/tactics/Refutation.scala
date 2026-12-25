@@ -175,7 +175,7 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
     points: Int,
     decide: Boolean
   ): Refutation.Outcome = {
-    val opened = open(conclusion)
+    val opened = open(conclusion, premises)
 
     Option
       .when(decide)(())
@@ -865,9 +865,14 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * `Logic.stripForall` is the move and the reason is there: a quantified statement is a constant
    * applied to a lambda, and there is nothing in that to evaluate. A statement that cannot be
    * opened is returned as it stands, since the caller's next step refuses it either way.
+   *
+   * No variable opened here has the name of one the premises are about. A premise `x = 5` says
+   * nothing of the variable of `!y:real. y <= 5`, and until 2026-12-25 that variable was opened as
+   * `x` as well, the first name offered to a real: the claim was asked at 5 alone, and came back as
+   * one no counterexample exists to.
    */
-  private def open(term: Term): Term =
-    Logic.stripForall(term).map(_._2).getOrElse(term)
+  private def open(term: Term, premises: Vector[Term]): Term =
+    Logic.stripForall(term, premises.flatMap(Term.freeVariables).toSet).map(_._2).getOrElse(term)
 }
 
 object Refutation {
