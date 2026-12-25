@@ -195,10 +195,10 @@ of the two. Seven were reported as holding and two are: three of the other five 
 `sqrt 2 * sqrt 2 = 2` and `2 <= sqrt 2 * sqrt 2` do.
 
 Drawing on past what only the tolerance answers was measured on 2026-12-25 on one CI runner, over
-claims generated for the purpose: 5682 whose first points are of that kind, and 30000 of every form,
-most of them between numbers that nearly coincide, asked in four rounds whose order changed. The
-times are of the processor, and the last column is what it would be with a claim of no variable drawn
-on like any other:
+claims generated for the purpose: 5682 with a premise or a conclusion that only the tolerance
+answers at some of its points, and 30000 of every form, most of them between numbers that nearly
+coincide, asked in four rounds whose order changed. The times are of the processor, and the last
+column is what it would be with a claim of no variable drawn on like any other:
 
 | | Before | After | And with no variable |
 |---|---|---|---|
@@ -211,12 +211,12 @@ on like any other:
 | the 1302 lemmas and 17815 mutations, answers that moved | | 0 | |
 | the same, mean of two rounds | 22.8 s | 23.7 s | |
 
-Each of the 702 claims refuted since was judged apart from the model, by ball arithmetic at the point
-given, and is false there; none that was refuted is lost. Of the 30000, 2248 are still never asked
-after twenty times the points, and that is where the time goes: no point tells them apart, and the
-search has no way to know it before it has looked. The bound counts points and not work, so what a
-claim costs is up to twenty times what its first points did. The claim that slows the most compares
-two sums of forty terms.
+Each of the 702 claims refuted since was judged apart from the model, by ball arithmetic at the
+point given, and is false there; none that was refuted is lost. Of the 30000, 2248 are still never
+asked after twenty times the points, and that is where the time goes: no point looked at tells them
+apart, and the search has no way to know it before it has looked. The bound counts points and not
+work, so what a claim costs is up to twenty times what its first points did. The claim that slows
+the most compares two sums of forty terms.
 
 The strongest objection is that the guard sees an interpretation only through the lemmas that
 mention it. `RefutationSpec` therefore also asserts which interpreted constants no answered lemma
