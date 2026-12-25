@@ -347,6 +347,22 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     notAsked(use, "FAR_SETTLE", "Q1", "no value for A, f")
   }
 
+  /** The report of `Use`, the document that imports the others. */
+  private def use(sources: (String, String)*): Report = {
+    val report = new Workspace(elaborate, sources.toMap.get).check(Vector("Use")).find("Use").getOrElse(fail("Use was not checked")).report
+    withClue(report.render) { report.imports shouldBe empty }
+    report
+  }
+
+  "A claim over the axioms of an imported document" should "not be called false where another document stands between them" in {
+    val between = "import Far\ntheorem BETWEEN : (1:num) = 1 by auto\n"
+    notAsked(use("Far" -> AtAnImage, "Mid" -> between, "Use" -> ("import Mid\n" + PlainFalse)), "PLAIN_FALSE", "Q1", "no value for A, f")
+  }
+
+  it should "be told which of them it follows from where one is false" in {
+    followsFrom(use("Far" -> Rounds, "Use" -> ("import Far\n" + AnyTwo)), "ANY_TWO", "ROUNDS")
+  }
+
   /** What the last cell of a session is told about whether its claim is false. */
   private def refutedInSession(cells: String*): Refuted =
     Session.of(Chain.standard, _ => None).runAll(cells.toVector).entries.last.outcome match {
@@ -374,6 +390,14 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     val constant = refutedInSession("ask T", "declare limit : nowhere", "theorem NAMES_IT : limit < (3:num) by auto")
     constant.kind shouldBe "never-asked"
     constant.reason should include("limit, whose declaration in cell 2")
+  }
+
+  it should "be told so where a premise names it and the goal does not" in {
+    val answer = refutedInSession(
+      "define TWIN := \\n:num. n = T",
+      "theorem ASSUMES_IT : !n:num. TWIN n ==> n = n + 1\nproof\n  fix n\n  assume h\n  by arith\nqed")
+    answer.kind shouldBe "never-asked"
+    answer.reason should include("TWIN, whose declaration in cell 1")
   }
 
   "The reason a question was not put" should "name three axioms and count the rest" in {
