@@ -57,7 +57,9 @@ started from another build, it checks by itself, and says so on the error stream
 and say nothing about the document: 3, `--wait` ran out; 4, there is no verdict, because the check
 passed 15 minutes of processor time or failed for a reason of its own. `--status` says what the
 process is doing and `--stop` ends it; it ends by itself after 2 hours without a question. `--serve`
-takes how many documents to check at once, 2 unless told otherwise.
+takes how many documents to check at once, 2 unless told otherwise. Each user has processes of their
+own, and so has each installed version: after an upgrade the command no longer finds the old one, which
+goes on until its own `--stop` or those 2 hours.
 [Decision 0106](adr/0106-a-document-is-checked-again-by-a-process-that-keeps-the-chain.md) has the
 rest.
 

@@ -285,6 +285,18 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     }
   }
 
+  it should "stand beside the one of another build, each asked by its own" in meeting { address =>
+    // Two versions installed on one machine, or one upgraded while its process was up.
+    val other = address.copy(build = address.build.reverse)
+    val kept = Vector(address, other).map(at => keep(at)((_, _) => Outcome(0, Vector(at.build), Vector.empty)))
+    kept.map(_.ask("A.sym").out) shouldBe Vector(Vector(address.build), Vector(other.build))
+    kept.head.ask("--stop").status shouldBe 0
+    kept.head.end.map(_.status) shouldBe Right(0)
+    kept.last.ask("A.sym").out shouldBe Vector(other.build)
+    kept.last.ask("--stop").status shouldBe 0
+    kept.last.end.map(_.status) shouldBe Right(0)
+  }
+
   it should "end after a check past its limit, whose caller alone has no verdict" in {
     val held = new CountDownLatch(1)
     val over = new AtomicBoolean

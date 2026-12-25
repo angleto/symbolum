@@ -12,7 +12,9 @@
 # 8. one thread serves every caller, so one check that runs holds every other question;
 # 9. the leaves of a proof stop being shared past 8192 atoms, as they did until 2026-12-25, so the
 #    price a process prints depends on what it met before;
-# 10. a process counts as idle while it is still building its chain.
+# 10. a process counts as idle while it is still building its chain;
+# 11. the chain is built on the thread that waits for the end, so `--stop` during the build is answered
+#     and the process goes on.
 #
 # The control runs every test. A case runs the one test that is about it and no other: a broken
 # process makes the others wait their limits out, and case 8, which stops almost everything, turned
@@ -70,5 +72,10 @@ run 9-a-price-with-a-memory "print the bytes the checker prints" \
 
 run 10-idle-while-it-builds "neither while it builds" "$SRC/Resident.scala" \
   'if (chain.isDone && now.idle' 'if (now.idle'
+
+run 11-a-stop-waits-for-the-chain "told to stop, the process ends" "$SRC/Resident.scala" \
+  '    }.start()
+    val why = ended.get()' '    }.run()
+    val why = ended.get()'
 
 git status --porcelain >> "$LOG"

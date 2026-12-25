@@ -66,16 +66,17 @@ so the processor times are worth something and the times on the wall are not:
 - **A report does not depend on what the process does beside it or did before.** Four documents of
   seven theorems, checked four at once and one by one, twice each: the same bytes. Five documents
   of a consumer, 31 theorems, checked twice in one process and a third time after it had met more than
-  8192 atoms: the same bytes. A claim over atoms first met after those 8192 did become dearer: proved
-  by rewriting, 47 inferences where the same claim over names met before cost 46. That was measured on
-  the rewriting of 7.0.17 called directly and not through `symbolum-check`, and it is repaired where it
-  was, in the leaves `Conv.refl` shares. A claim proved by `ring` does not move, whatever came before.
+  8192 atoms: the same bytes. `symbolum-check` itself did not hold this on 7.0.17: a claim proved by
+  rewriting cost 80 inferences alone, and 81 in the same command after a document with more names than
+  the 8192 it shared the leaves of. That is repaired where it was, in the leaves `Conv.refl` shares,
+  and the same two commands now print the same report.
 - **Memory.** After a full collection the heap held 578 MB with the chain built, 594 after five documents
   and 594 after ten, checked one at a time. The two heaviest of them checked at once, in the two
   gigabytes the launcher gives, never left more than 651 MB behind a collection in 376 of them, and 594
-  after a full one: a document leaves next to nothing, and what a check makes is mostly gone at the
-  next collection. So the two gigabytes are three times what was seen live. They are not a bound: a
-  search can make a term of any size, and an exhausted heap ends the process.
+  after a full one. On a quiet runner, with a full collection forced every half second while two
+  documents of 1200 claims were checked, the most found live was 664, and the same two were checked in
+  one gigabyte with no full collection. So the two gigabytes are three times what was seen live. They
+  are not a bound: a search can make a term of any size, and an exhausted heap ends the process.
 - **What a second check costs.** The same five documents took 90 s of processor together the first time and
   87 the second, with the chain already there: what is saved is the chain, 104 s, and not the
   document.
@@ -85,11 +86,11 @@ the command to its verdict, each document alone:
 
 | Document | `symbolum-check` | `symbolum-recheck` |
 | --- | --- | --- |
-| three claims | 31.5 s | 0.8 s |
-| `Reproduced`, published here | 32.5 s | 1.1 to 1.4 s |
-| 3000 claims by `ring` | 36.0 s | 4.4 to 4.8 s |
+| two claims | 32.9 s | 0.7 to 0.8 s |
+| `Reproduced`, published here | 33.3 s | 1.2 to 1.7 s |
+| 1200 claims by rewriting | 35.4 s | 2.7 to 3.3 s |
 
-The process was ready 37 s after it was started. About 0.7 s of each answer is the command's own Java.
+The process was ready 38 s after it was started. About 0.7 s of each answer is the command's own Java.
 
 ## What this does not do
 
