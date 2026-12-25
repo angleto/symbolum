@@ -88,7 +88,7 @@ sampling did not look. The report says which of these it is and claims nothing m
 `false:` means there is a point where everything the claim was to follow from holds and the claim
 does not. What it was to follow from is the facts of the proof at that step, the axioms written above
 it in the document and the axioms of every document it imports; in a notebook, what the session
-assumed.
+assumed and the axioms of every document it imported.
 
 The axioms count because a contradictory set of them proves every claim, `F` included. A point where
 the axioms do not hold says nothing about a claim made under them, so all of them are asked, and not
@@ -702,6 +702,17 @@ It is all of that or nothing. A document that does not check, a definition the s
 made differently, or a theorem whose name the session already holds leaves the session as it was.
 `import` is a cell of its own, and inside a `theorem` cell it is refused. `docs/adr/0074` is the
 decision.
+
+A document that declares a domain brings it whole as well: its types and constants are declared in
+the session's theory and its axioms asserted there, as in a document that imports it. The cell says
+which axioms the session now assumes, a price names the ones a theorem spends under `domain axioms`,
+`settle` decides from them, and a claim is asked about under them before it is called false. A name
+declared by two documents, or by a document and a cell, is refused by name, because a session holds
+one theory and the two would be one constant whatever each meant by it. `import NAME sharing A, B`
+says, as it does in a document, that `A` and `B` are one with the names an earlier import declared.
+A document the session holds is not read again: a later import that reaches it is checked against
+what the session took. No published document declares a domain, so in the notebook as it is shipped
+none of this arises; it does in a session given documents of another source.
 
 ## In an editor
 

@@ -1916,6 +1916,13 @@ object Elaborate {
       case Declared(name, _) => Vector(name)
       case Asserted(_, _) => Vector.empty
     }
+
+    /** What was done to it where it was declared, as a refusal to do it again says it. */
+    def participle: String = this match {
+      case Constant(_, _) | Inductive(_) | Recursive(_, _, _, _) => "defined"
+      case Opaque(_) | Declared(_, _) => "declared"
+      case Asserted(_, _) => "asserted"
+    }
   }
 
   /**
