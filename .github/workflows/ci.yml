@@ -257,10 +257,31 @@ jobs:
       # nothing about whether the floors had been asked or the suite had simply broken. Here that
       # is the difference between a red job somebody reads and a red job somebody reruns. The
       # script's last line is the verdict, and it names which of the three happened.
+      #
+      # `COVERAGE_GATE_STATE` is where it leaves what the step after this one reads.
       - name: Coverage, with the floors enforced
         env:
           SYMBOLUM_LEAN_REQUIRED: '1'
+          COVERAGE_GATE_STATE: ${{ runner.temp }}/coverage-gate
         run: SYMBOLUM_LEAN="$HOME/.elan/bin/lean" sh tools/coverage-gate.sh
+
+      # The same verdict, asked from outside the run it is about, because a run that was taken away
+      # does not say it. The script prints it from a signal handler, and on this runner that reached
+      # nobody: 16 coverage jobs were cancelled at the limit between 2026-11-06 and 2026-12-22 and 0
+      # of their logs carry a `coverage-gate:` line, where the same search finds one in all 75 that
+      # ended. The step that always runs after the gate ran in all 16, so this is one of those. It
+      # reads whether reports of this run exist, which is the script's own rule and is written there
+      # and nowhere here, and it puts the answer in the log, in an annotation of the run and in the
+      # job's summary.
+      #
+      # It covers a job cancelled by a person as well as by the limit, and a job that broke before
+      # it compiled anything. What it cannot cover is a checkout that failed, which leaves no script
+      # to ask, and a runner that was lost: those are red with nothing about coverage in them.
+      - name: Whether the floors were asked, whatever became of the run
+        if: always()
+        env:
+          COVERAGE_GATE_STATE: ${{ runner.temp }}/coverage-gate
+        run: sh tools/coverage-gate.sh --verdict
 
       # The second gate, and it answers a question the one above cannot: the floors are on a
       # module's AVERAGE, which is a property of the pair (module, suites that ran) rather than of

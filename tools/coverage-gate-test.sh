@@ -153,4 +153,110 @@ STUB_ROOT="$root" STUB_REPORTS=0 STUB_EXIT=7 COVERAGE_GATE_SBT="$work/bin/sbt-st
     sh "$subject" >/dev/null 2>&1 || passed=$?
 check "the build's exit status reaches the caller" "${passed:-0}" "7"
 
+# 8. KILLED WITH NOTHING LEFT TO SPEAK, which is what a cancelled job is on the CI runner. Case 6 is
+# the half a trap covers, a supervisor that delivers the signal to this script and waits for it. The
+# runner signals the step's own shell and then kills the tree, and of the sixteen coverage jobs it
+# cancelled between 2026-11-06 and 2026-12-22 none carried a line of the verdict. SIGKILL is that
+# state produced in a second: the first check is the defect, and the ones after it are the step that
+# always runs, asking the same script what the dead run left.
+#
+# `GITHUB_*` are set on every call below because this file runs in CI too, where an inherited
+# `GITHUB_STEP_SUMMARY` would put a stub's verdict on the page of a real run.
+#
+# The stub build is handed to every question as well, which a question never uses. A subject that
+# does not know `--verdict` ignores it and starts the gate: run against the script as it was before
+# this case, on 2026-12-25, that was a real build.
+state="$work/state"
+ask() {
+    status=0
+    report=$(GITHUB_ACTIONS="${1:-}" GITHUB_STEP_SUMMARY="${2:-}" COVERAGE_GATE_STATE="$state" \
+        STUB_ROOT="$root" STUB_REPORTS=0 STUB_EXIT=0 COVERAGE_GATE_SBT="$work/bin/sbt-stub" \
+        sh "$subject" --verdict 2>&1) || status=$?
+}
+run_with_state() {
+    age_them
+    rm -rf "$state"
+    STUB_ROOT="$root" STUB_REPORTS="$1" STUB_EXIT="$2" COVERAGE_GATE_STATE="$state" \
+        COVERAGE_GATE_SBT="$work/bin/sbt-stub" sh "$subject" >/dev/null 2>&1 || true
+}
+
+age_them
+rm -rf "$state"
+STUB_ROOT="$root" COVERAGE_GATE_STATE="$state" COVERAGE_GATE_SBT="$work/bin/slow-stub" \
+    sh "$subject" > "$work/dead.log" 2>&1 &
+dead=$!
+sleep 1
+kill -KILL "$dead" 2>/dev/null || true
+wait "$dead" 2>/dev/null || true
+report=$(cat "$work/dead.log")
+lacks "a run killed outright prints no verdict of its own" "NEVER ASKED"
+: > "$work/summary"
+ask true "$work/summary"
+holds "asked afterwards, the script says the floors were never asked" "^coverage-gate: THE FLOORS WERE NEVER ASKED"
+check "and the step that asked is red" "$status" "1"
+holds "and the run's own page carries it as an annotation" "^::error .*THE FLOORS WERE NEVER ASKED"
+report=$(cat "$work/summary")
+holds "and the run's summary carries it" "THE FLOORS WERE NEVER ASKED"
+
+# 9. THE SAME QUESTION AFTER A RUN THAT ENDED, one case per answer, because a step that always runs
+# also runs after the healthy ones and must not contradict what they said.
+run_with_state "$modules" 0
+: > "$work/summary"
+ask true "$work/summary"
+holds "after a green run it says the floors held" "asked of all $modules modules and they held"
+lacks "and annotates nothing" "^::error"
+check "and is green" "$status" "0"
+
+run_with_state "$modules" 1
+ask
+holds "after a floor fell it says the floors were asked" "asked of all $modules modules and the build exited"
+lacks "and does not say they went unasked" "NEVER ASKED"
+lacks "and writes no annotation outside a runner" "^::error"
+check "and is red" "$status" "1"
+
+run_with_state 1 1
+ask
+holds "after a partial run it names the shortfall" "ASKED OF 1 MODULE(S) OF $modules"
+check "and is red as well" "$status" "1"
+
+# 10. THE VINTAGE, for this path too. The gate never started, a job that broke while it was being
+# set up, and an earlier run left every report: existence alone would read as a pass.
+age_them
+rm -rf "$state"
+ask
+holds "reports of an earlier run and a gate that never started are unasked floors" "THE FLOORS WERE NEVER ASKED"
+check "and that is red" "$status" "1"
+
+# 11. CUT AFTER THE LAST REPORT and before the build gave its exit status. Whether a floor fell is
+# not known, so neither of the two sentences that claim to know may be printed.
+run_with_state "$modules" 0
+rm -f "$state/exit-status"
+ask
+holds "a run cut after its last report says the outcome is not known" "before the build gave its exit status"
+lacks "and does not claim they held" "they held"
+lacks "nor that one fell" "A floor fell"
+check "and is not a green step" "$status" "1"
+
+# 12. ASKED WITH NOWHERE TO LOOK, which is a caller that forgot the variable and not a run that
+# measured nothing.
+status=0
+report=$(COVERAGE_GATE_STATE='' STUB_ROOT="$root" STUB_REPORTS=0 STUB_EXIT=0 \
+    COVERAGE_GATE_SBT="$work/bin/sbt-stub" sh "$subject" --verdict 2>&1) || status=$?
+holds "a question with no state directory is refused by name" "COVERAGE_GATE_STATE"
+lacks "and is not answered" "NEVER ASKED"
+check "with a status of its own" "$status" "2"
+
+# And a word it does not know is refused rather than read as the gate, since the gate is a build of
+# most of an hour that a misspelt question would start.
+status=0
+report=$(STUB_ROOT="$root" STUB_REPORTS=0 STUB_EXIT=0 COVERAGE_GATE_SBT="$work/bin/sbt-stub" \
+    sh "$subject" --verdit 2>&1) || status=$?
+lacks "a misspelt question starts no build" "STUB-SBT"
+check "and is refused with the same status" "$status" "2"
+
+# 13. AND THE QUESTION IS ASKED WHERE NOTHING SURVIVES. Everything above holds of the script and
+# says nothing about the workflow, which is where the sentence went missing.
+report=$(grep -B 3 'coverage-gate.sh --verdict' "$root/.github/workflows/ci.yml" || true)
+holds "the CI workflow asks for the verdict in a step that always runs" "if: always()"
+
 summarise

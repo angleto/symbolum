@@ -45,9 +45,37 @@
 # average sees, and a change can add badly covered code inside a module that is comfortably above
 # its floor, which only the delta sees. CI runs the two in the same job, one after the other.
 #
+# TWO WAYS TO CALL IT.
+#
+#     sh tools/coverage-gate.sh             runs the gate and ends on the verdict
+#     sh tools/coverage-gate.sh --verdict   runs nothing, and says what a gate that is over left
+#
+# The second is for a caller that outlives the first, which on the CI runner is a step of its own.
+# The trap below covers a supervisor that signals this script and waits for it. A cancelled job is
+# not that: of the sixteen coverage jobs the time limit took between 2026-11-06 and 2026-12-22 not
+# one log carries a line of the verdict, while the step after the gate, which always runs, ran in
+# all sixteen. So the verdict that has to survive the run is asked from outside it, and the rule
+# that chooses the sentence stays here, in one function that both ways call.
+#
+# What the two share is a directory named by `COVERAGE_GATE_STATE`: the gate leaves there the file
+# its reports have to be newer than, and the build's exit status once there is one. Without the
+# variable the gate keeps its marker in a temporary file and removes it, and nothing is left to ask.
+#
 # `tools/coverage-gate-test.sh` holds every branch of this against stubs, and CI runs it.
 
 set -u
+
+# why: anything unknown is refused rather than ignored, because what an ignored word starts is the
+# gate, a build of most of an hour.
+mode=${1:-gate}
+case "$mode" in
+    gate | --verdict) ;;
+    *)
+        echo "coverage-gate: $1 is not a thing this does. No argument runs the gate, and" >&2
+        echo "coverage-gate: --verdict says what a gate that is over left." >&2
+        exit 2
+        ;;
+esac
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$here/.." && pwd)
@@ -60,8 +88,23 @@ SBT="${COVERAGE_GATE_SBT:-$here/sbt}"
 # A marker file rather than a timestamp in a variable, because `find -newer` compares against a
 # file and every shell's `stat` spells the other comparison differently. It is created before the
 # build and is what "of this run's own vintage" means.
-marker=$(mktemp) || { echo "coverage-gate: cannot create a marker file" >&2; exit 2; }
-cleanup() { rm -f "$marker"; }
+state=${COVERAGE_GATE_STATE:-}
+if [ "$mode" = --verdict ]; then
+    if [ -z "$state" ]; then
+        echo "coverage-gate: --verdict reads what a gate left in the directory COVERAGE_GATE_STATE" >&2
+        echo "coverage-gate: names, and it names none, so there is no run to speak about." >&2
+        exit 2
+    fi
+    marker="$state/started"
+elif [ -n "$state" ]; then
+    marker="$state/started"
+    # The status of an earlier gate goes first, so that a run cut short cannot inherit it.
+    { mkdir -p "$state" && rm -f "$state/exit-status" && : > "$marker"; } ||
+        { echo "coverage-gate: cannot write under $state" >&2; exit 2; }
+else
+    marker=$(mktemp) || { echo "coverage-gate: cannot create a marker file" >&2; exit 2; }
+fi
+cleanup() { [ -n "$state" ] || rm -f "$marker"; }
 
 # WHICH MODULES ARE EXPECTED, asked of the disk rather than read from a list, for the reason
 # `fatalWarnings` gives about the same question: a module added without an entry in a list is
@@ -80,6 +123,7 @@ fresh() {
     # why: `find` prints nothing and exits non-zero when `modules/` does not exist, which is a
     # checkout this script has no business running in; the count of zero is the right answer and
     # is reported as "never asked" below, which names the situation better than a stack of errors.
+    # A marker that does not exist is the same answer for the same reason: no gate started here.
     #
     # sbt 2 writes every project's output under the build's own `target/out`, in a directory named
     # after the project (`modules/core` is `symbolum-core`), where sbt 1 wrote under each module.
@@ -90,7 +134,10 @@ fresh() {
 # THE VERDICT IS PRINTED ON EVERY PATH, including the signal paths, which is the half that covers
 # a run the supervising harness takes away. Without the trap, the one shape where the answer is
 # most needed -- the run that did not finish -- is the one shape that prints nothing.
+#
+# It returns 0 for the one answer that is a pass and 1 for the rest, which `--verdict` exits with.
 verdict() {
+    _held=1
     _got=$(fresh)
     _want=$(expected)
     echo
@@ -108,7 +155,13 @@ verdict() {
         echo "coverage-gate: reach the end, so the modules with no report of this vintage were"
         echo "coverage-gate: not measured and are not passing. Whatever verdict appears above is"
         echo "coverage-gate: about the $_got that reported."
+    elif [ -z "$status" ]; then
+        echo "coverage-gate: every one of the $_want modules wrote its report and the run was cut"
+        echo "coverage-gate: before the build gave its exit status, so whether every floor was"
+        echo "coverage-gate: asked is not known. This is NOT a pass. Look above for a rate below"
+        echo "coverage-gate: its floor."
     elif [ "$status" -eq 0 ]; then
+        _held=0
         echo "coverage-gate: the floors were asked of all $_want modules and they held."
     else
         echo "coverage-gate: the floors were asked of all $_want modules and the build exited"
@@ -116,7 +169,26 @@ verdict() {
         echo "coverage-gate: and target/out/jvm/scala-*/symbolum-*/scoverage-report/ says which module."
     fi
     echo "coverage-gate: ------------------------------------------------------------"
+    return "$_held"
 }
+
+# ASKED FROM OUTSIDE. On a GitHub runner the answer also goes where a reader meets the run before
+# its log: an annotation when it is not a pass, and the job's summary either way. Both are made out
+# of the verdict's own lines, so there is no second wording of it to keep in step.
+if [ "$mode" = --verdict ]; then
+    status=$(cat "$state/exit-status" 2>/dev/null) || status=
+    said=$(verdict)
+    held=$?
+    printf '%s\n' "$said"
+    words=$(printf '%s\n' "$said" | sed -n 's/^coverage-gate: \([^-]\)/\1/p' | tr '\n' ' ')
+    if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$held" -ne 0 ]; then
+        echo "::error title=coverage-gate::$words"
+    fi
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        printf '### The coverage floors\n\n%s\n' "$words" >> "$GITHUB_STEP_SUMMARY"
+    fi
+    exit "$held"
+fi
 
 # `status` is set before the traps can fire so that a signal arriving during the build finds it
 # defined under `set -u`. 143 is what a SIGTERM leaves, which is the code the run measured on
@@ -135,6 +207,7 @@ trap on_signal INT TERM
 # means at the prompt.
 "$SBT" clean coverage testFull coverageReport
 status=$?
+[ -z "$state" ] || echo "$status" > "$state/exit-status"
 
 verdict
 cleanup

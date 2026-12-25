@@ -135,10 +135,18 @@ session named would be a different tool with the same name.
   `Coverage is below` is not a pass, it is an instrument that did not read**, and a reader who
   greps for that line and does not find it concludes the floors held. The script ends on a verdict
   saying which of three things happened: the floors were asked and held, they were asked and one
-  fell, or **they were never asked**; and it prints the third one from a signal handler too, so a
-  run the supervising harness takes away says it as well. What decides which is not the exit code
+  fell, or **they were never asked**. What decides which is not the exit code
   but whether a report of this run's own vintage exists per module, since a run killed before
   `coverageReport` and a run whose floor fell are both non-zero.
+
+  **A run that is taken away says it too on this machine and not in CI, so CI asks from outside.**
+  Here the supervising harness signals the script and waits for it, and a signal handler prints the
+  verdict. The CI runner signals the step's shell and then kills what is under it, and no coverage
+  job it cancelled at the time limit has carried that line in its log. So a step of its own, which
+  runs whatever became of the gate, calls `tools/coverage-gate.sh --verdict`, which builds nothing
+  and reads whether this run left reports. A cancelled coverage job answers in that step, in the
+  run's annotations and in its summary. A log with no `coverage-gate:` line at all is a job that
+  failed at its checkout or lost its runner.
   `tools/coverage-gate-test.sh` holds every branch of that against stubs and CI runs it.
 
   **And what a change adds is a second figure, which is `tools/coverage-delta.sh`.** The floors
