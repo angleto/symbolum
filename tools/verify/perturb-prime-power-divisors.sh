@@ -6,14 +6,16 @@
 # is the same test in the same tree, and it must be green. One test and not the suite, because every
 # test builds the chain that failed again.
 #
-# WHAT WAS SEEN, 2026-12-22, on the tree that landed this. Control green, 1 of 1; the perturbation
-# red, 1 of 1, with "the standard chain does not build: in theory Modular"; the restore verified.
-#
 #   1. `1 < p` instead of `NUM_PRIME p`, so that what is lost is primality and not `0 < p`, which
 #      the proof also spends. False: 2 divides 4^1 and 2, 3, 4 and 6 divide 12^1, and none is a
-#      power of its base, which `ModularSpec` reads. Refused at `NUM_PRIME_POW_CANCEL`, where p
-#      not dividing d is what puts the whole power into the cofactor: "expected a proof of the
-#      implication's antecedent, found" `NUM_LT (SUC ZERO) p`.
+#      power of its base, which `ModularSpec` reads. **No test fails, none runs**: `ModularSpec`
+#      builds the chain in its constructor and aborts there, 0 tests run and 1 suite aborted, and
+#      that is the red. The message names the theory, `Modular`, and the term refused, `NUM_LT (SUC
+#      ZERO) p` for an antecedent, and not the lemma. That the lemma is `NUM_PRIME_POW_CANCEL`, where
+#      p not dividing d puts the whole power into the cofactor, is read in the proof: it is the one
+#      step left that asks the assumption for `NUM_PRIME p`.
+#
+# WHAT WAS SEEN: not run yet.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

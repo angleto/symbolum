@@ -1,18 +1,20 @@
 #!/bin/sh
 # Fire the proofs at weakened hypotheses: the periods of a sequence, `PERIOD_DIFFERENCE` to `LEAST_PERIOD_PRIME_POW` in `Periods`, and the least period of a bit of Rule 30's orbit, `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` in `RuleThirty`.
 #
-# Each perturbation weakens one published statement's hypothesis, or strengthens its bound, and edits
-# the proof only as far as it must to assume the weaker statement, so what goes red is the first step
-# that needed what was taken away. The control is the same test in the same tree, and it must be
+# Each perturbation weakens one published statement's hypothesis, or strengthens its bound, and
+# edits the proof only as far as it must to assume the weaker statement, so what goes red is the first
+# step that needed what was taken away. The control is the same test in the same tree, and it must be
 # green. One test and not the suite, because every test builds the chain that failed again.
 #
-# WHAT WAS SEEN, 2026-12-22, at `eefa45f0`: the control green, each of the five exit 1 on a chain that
+# WHAT WAS SEEN, 2026-12-22, at `eefa45f0`: the control green, 1, 2, 4 and 5 exit 1 on a chain that
 # does not build, and the tree restored after each. 1 stops in `PERIOD_DIFFERENCE`, 2 in
 # `LEAST_PERIOD_EXISTS`, 4 in `LEAST_PERIOD_PRIME_POW`, 5 in `RULE_THIRTY_MAP_BIT_LEAST_PERIOD`, whose
-# bound `LINARITH` no longer reaches. 3 stops on an `IndexOutOfBoundsException` and names no lemma: the
-# proof takes a third part of a premise that now has two. So 3 shows that the proof reads the
-# minimality, and not that a proof without it is impossible; that the statement is false without it
-# is seen by hand, a constant sequence having both 2 and 3 as periods.
+# bound `LINARITH` no longer reaches.
+#
+# 3 says a second time that `p` is a period where the premise said that nothing smaller is, so the
+# premise keeps its four parts. Until 2026-12-25 the edit put the first three in parentheses, which
+# made them one part, and the run stopped on an index out of bounds, before any step had asked for
+# the minimality. NOT RUN YET as it is now.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -48,9 +50,9 @@ echo "### exit $? for 2-no-period-below-zero-included" >> "$LOG"
 
 echo "################ 3-divides-without-minimality" >> "$LOG"
 "$P" "$S" '${least("p")} /\\ ${period(F, "q")} ==> NUM_DIVIDES p q' \
-  '(0 < p /\\ ${period(F, "p")} /\\ ${period(F, "p")}) /\\ ${period(F, "q")} ==> NUM_DIVIDES p q' -- \
+  '0 < p /\\ ${period(F, "p")} /\\ ${period(F, "p")} /\\ ${period(F, "q")} ==> NUM_DIVIDES p q' -- \
   "$P" "$S" 'held <- assumed(s"${least(P)} /\\ ${period(F, Q)}")' \
-  'held <- assumed(s"(0 < $P /\\ ${period(F, P)} /\\ ${period(F, P)}) /\\ ${period(F, Q)}")' -- \
+  'held <- assumed(s"0 < $P /\\ ${period(F, P)} /\\ ${period(F, P)} /\\ ${period(F, Q)}")' -- \
   ./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
 echo "### exit $? for 3-divides-without-minimality" >> "$LOG"
 
