@@ -572,10 +572,14 @@ object Model {
       // The arithmetic of `Modular`, each read off the definition it is introduced by, and each
       // **total exactly where the definition is**. Quotient and remainder at a zero modulus are
       // `0` and `m`, which `DivAtZero` and `ModAtZero` prove. The greatest common divisor of `0`
-      // and `0` and the valuation outside `1 < p` and `0 < n` are a choice over an empty set,
+      // and `0`, and the valuation at `p = 1` or at `n = 0`, are a choice over an empty set,
       // about which nothing is provable, so they have **no value** here: any number would let
       // this model refute a statement the chain cannot refute, which is the one output an
       // untrusted model must never produce.
+      //
+      // The valuation at `p = 0` and `0 < n` has no value here either, and there the definition
+      // does determine one, `0`: `0^0` is one and divides `n`, and `0^1` does not. Leaving it out is
+      // safe, since a point without a value is skipped and refutes nothing.
       Peano.Exponentiation -> onWholePair((base, exponent) =>
         Option.when(exponent <= Terms && base.bitLength.toLong * exponent.toLong <= Bits)(
           Whole(base.pow(exponent.toInt))

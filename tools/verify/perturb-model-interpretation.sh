@@ -15,6 +15,15 @@
 #   5-no-error           two reals are told apart whatever the arithmetic lost. The library guard
 #                        names `COSH_SQUARED`, and `EvaluateSpec` "what would decide it".
 #
+# The next four give nought where the model has no value. No lemma is about any of those points, so the
+# library guard cannot see them, and `EvaluateSpec` "the value ends" is run alone, with a control
+# of its own:
+#
+#   6-root-of-negative   the root of a negative number.
+#   7-log-of-nonpositive `ln` of a number that is not positive.
+#   8-gcd-of-noughts     `NUM_GCD 0 0`.
+#   9-valuation-outside  `NUM_VALUATION p n` outside `1 < p` and `0 < n`.
+#
 # WHAT WAS SEEN, 2026-12-23, at `98be28e0`: the control green, 70 of 70, and each of the five exit 1.
 # 1 refuted five theorems, `COND_TRUE` and `COND_FALSE` first; 2 refuted five of the integers and
 # failed the case about the quotient too; 3 left the library guard green and failed "no value where
@@ -63,5 +72,29 @@ run 4-factorial-early "$M" \
 run 5-no-error "$E" \
   'Option.when(difference.abs > 2 * (left.error + right.error))(difference.sign.toInt)' \
   'Some(difference.sign.toInt)'
+
+SPEC='tactics/testOnly garden.xeno.symbolum.tactics.EvaluateSpec -- -z "the value ends"'
+
+echo "################ 0-control-of-the-edges" >> "$LOG"
+./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 0-control-of-the-edges" >> "$LOG"
+
+run 6-root-of-negative "$M" \
+  'Option.when(argument.value >= 0)(root)' \
+  'Some(if (argument.value >= 0) root else 0.0)'
+
+run 7-log-of-nonpositive "$M" \
+  'Option.when(argument.value > argument.error)(math.log(argument.value))
+            .flatMap(computed(_, argument.error / (argument.value - argument.error)))' \
+  'Some(if (argument.value > argument.error) math.log(argument.value) else 0.0)
+            .flatMap(computed(_, 0.0))'
+
+run 8-gcd-of-noughts "$M" \
+  'Option.when(a != 0 || b != 0)(Whole(a.gcd(b)))' \
+  'Some(Whole(a.gcd(b)))'
+
+run 9-valuation-outside "$M" \
+  'Option.when(p > 1 && n > 0)(Whole(Iterator.iterate(n)(_ / p).takeWhile(_ % p == 0).size))' \
+  'Some(Whole(if (p > 1 && n > 0) Iterator.iterate(n)(_ / p).takeWhile(_ % p == 0).size else 0))'
 
 git status --porcelain >> "$LOG"

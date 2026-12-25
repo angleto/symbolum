@@ -709,6 +709,32 @@ class ModularSpec extends AnyFlatSpec with Matchers {
     read(4, 1, 2).holds(conclusion) shouldBe false
   }
 
+  /**
+   * The exponents the definition of `NUM_VALUATION` chooses from, read off its body. One at `1 < p`
+   * and `0 < n`, none at `n = 0` or at `p = 1`, and one again at `p = 0` and `0 < n`: nought, because
+   * `0^0` is one and divides `n`, and `0^1` does not. So the valuation is determined there too.
+   */
+  "The exponents a valuation is chosen from" should "be one, or none at p = 1 and at n = 0" in {
+    val body = force(modular.definition(Modular.ValuationName)).conclusion
+    val (p, n, k) = (force(modular.term("p:num")), force(modular.term("n:num")), force(modular.term("k:num")))
+    val applied = force(for {
+      lambda <- Term.destEq(body).map(_._2).toRight(NotOfForm("an equation", body))
+      chosen <- LogicError.lift(Term.app(lambda, p).flatMap(Term.app(_, n)))
+      reduced <- Conv.betaNormalise(chosen)
+    } yield reduced.conclusion)
+    val predicate = Term.destEq(applied).map(_._2) match {
+      case Some(App(_, inner)) => force(LogicError.lift(Term.app(inner, k)).flatMap(a => Term.betaReduce(a).toRight(NotOfForm("a redex", a))))
+      case other => fail(s"not a choice: $other")
+    }
+    val Vector(pv, nv, kv) = Vector(p, n, k).collect { case v: FVar => v }: @unchecked
+
+    for (base <- 0L to 4L; number <- 0L to 16L) withClue(s"p = $base, n = $number: ") {
+      val found = (0L to 6L).filter(e => FiniteReading(modular.logic, 6, Map(pv -> base, nv -> number, kv -> e)).holds(predicate))
+      found.size shouldBe (if (base == 1 || number == 0) 0 else 1)
+      if (base == 0 && number > 0) found shouldBe Seq(0L)
+    }
+  }
+
   /* ------------------------------------------------------------------- the price */
 
   "The cost of the transfer" should "be paid once and shared, which is why it is worth paying" in {

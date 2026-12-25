@@ -449,9 +449,10 @@ object Modular {
    * and `p^(k+1)` no longer does. Such a `k` exists when `1 < p` and `0 < n`, and it is unique for
    * every `p` and `n`, since two of them would put the larger power under the smaller one's
    * refusal. So `NUM_VALUATION_UNIQUE` carries no hypothesis at all and `NUM_VALUATION_SPEC` carries
-   * the two that existence needs. Outside them, at `n = 0` or `p <= 1`, the set chosen from is empty
-   * and the value is one nobody can name, which is the same arrangement as `NUM_GCD 0 0`: no fact is
-   * stated there, so none can be misread.
+   * those two. At `n = 0` and at `p = 1` the set chosen from is empty and the value is one nobody can
+   * name, which is the same arrangement as `NUM_GCD 0 0`: no fact is stated there, so none can be
+   * misread. At `p = 0` and `0 < n` there is one such `k`, nought, since `0^0` divides `n` and `0^1`
+   * does not: no fact is stated there either, and `NUM_VALUATION_UNIQUE` gives it.
    *
    * Here and not in `Primes`, for [[TotientName]]'s reason: `Primes` extends nothing.
    */
