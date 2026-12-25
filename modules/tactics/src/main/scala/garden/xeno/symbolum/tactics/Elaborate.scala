@@ -790,14 +790,14 @@ final class Elaborate private (
       val facts = context.facts.map(_._2.conclusion).filter(Term.isProposition).flatMap(split).distinct
       val misread = (goal +: facts).flatMap(Term.freeVariables).distinct.filterNot(context.fixed.contains)
         .map(_.name).distinct.flatMap(name => held.missing.get(name).map(name -> _))
-      if (misread.nonEmpty) Refuted(Refuted.NeverAsked, Remedy.misread(misread).message)
+      if (misread.nonEmpty) Refuted(Refuted.NeverAsked, Remedy.misread(misread))
       else {
         val outcome = refutation.counterexample(facts, goal)
         outcome match {
-          case _: Refutation.Contradictory | _: Refutation.NoCounterexample => Refuted(Refuted.kind(outcome), Remedy.of(outcome).message)
-          case _ if failing.nonEmpty => Refuted(Refuted.Contradictory, Remedy.failing(failing).message)
-          case _ if unvalued.nonEmpty => Refuted(Refuted.NeverAsked, Remedy.unvalued(unvalued).message)
-          case _ => Refuted(Refuted.kind(outcome), Remedy.of(outcome).message)
+          case _: Refutation.Contradictory | _: Refutation.NoCounterexample => Refuted(Refuted.kind(outcome), Remedy.of(outcome))
+          case _ if failing.nonEmpty => Refuted(Refuted.Contradictory, Remedy.failing(failing))
+          case _ if unvalued.nonEmpty => Refuted(Refuted.NeverAsked, Remedy.unvalued(unvalued))
+          case _ => Refuted(Refuted.kind(outcome), Remedy.of(outcome))
         }
       }
     }
@@ -2050,6 +2050,13 @@ object Elaborate {
   }
 
   object Refuted {
+
+    /**
+     * A kind with what to do about it, which is the reason a reader is given. A remedy's text is
+     * written with the theory it was handed, and the ones `refute` makes itself carry names alone:
+     * an axiom by the name it was declared under, or as the signature shows it where it has none.
+     */
+    private[tactics] def apply(kind: String, remedy: Remedy): Refuted = new Refuted(kind, remedy.message)
 
     /** The kind of a question that was not put, whether `Refutation` says so or the elaborator does. */
     private[tactics] val NeverAsked: String = "never-asked"
