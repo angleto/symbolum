@@ -145,4 +145,16 @@ run 14-failed-by-one-reading "$R" \
   'val failed = premises.exists(premise => agreed(_.proposition(premise, assignment)).contains(false))' \
   'val failed = premises.exists(premise => evaluate.proposition(premise, assignment).contains(false))'
 
+run 15-disputed-premise-uncounted "$R" \
+  'else counted.copy(disputed = walked.disputed + 1)' \
+  'else counted'
+
+run 16-disputed-claim-uncounted "$R" \
+  'walk(remaining, quota, cap, counted.copy(disputed = walked.disputed + 1), offered + 1, held)' \
+  'walk(remaining, quota, cap, counted, offered + 1, held)'
+
+run 17-one-point-drawn-again "$R" \
+  'sampled.exists(term => Term.freeVariables(term).nonEmpty)' \
+  'sampled.nonEmpty'
+
 git status --porcelain >> "$LOG"

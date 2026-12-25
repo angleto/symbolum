@@ -530,6 +530,37 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     ).filterNot(text => naturals.satisfying(numbers(Vector(text))).isInstanceOf[Refutation.Contradictory]) shouldBe empty
   }
 
+  // Near nought and near a tie the model's two readings differ, and until 2026-12-25 a search whose
+  // first points were all of that kind stopped at them, 133 in all, as one whose first points had no
+  // value does. Each claim here is false, and false only past those points.
+  "A search only the tolerance has answered" should "draw on, where it answered about a premise" in {
+    // `exp (x - 700)` is within the tolerance of nought up to about `x = 682`.
+    val far = under(Vector("0 < exp (x:real - 700)"), "x:real < 0")
+    quantity(far, "x") should be > 681.0
+
+    // The premise is told from nought only within a third of `d = e = 1`, and the claim is false only
+    // at that point itself, where every number is exact. It is the hundred-and-ninth of the 243
+    // ties five variables have, and a search that stops at its first points meets 33 of them.
+    val tie = under(
+      Vector("0 < exp (neg (200 * (Power (d:real - 1) 2 + Power (e:real - 1) 2)))"),
+      "a:real + b:real + c:real < a + b + c + (Power (d:real - 1) 2 + Power (e:real - 1) 2)"
+    )
+    Vector("a", "b", "c", "d", "e").map(quantity(tie, _)) shouldBe Vector(0.0, 0.0, 0.0, 1.0, 1.0)
+  }
+
+  it should "draw on, where it answered about the claim" in {
+    // No premise, so every point is one where the claim itself is what the two readings differ on.
+    quantity(aboutNumbers("0 < exp (x:real - 700) /\\ x < 790"), "x") should be >= 790.0
+  }
+
+  it should "still have asked nothing, where no point is told apart" in {
+    val once = Refutation.Points + Refutation.Points / Refutation.WideShare
+    // True at every point, by `exp (-40)`, so what is offered is all there is to offer.
+    aboutNumbers("x:real < x + exp (neg 40)") shouldBe Refutation.NeverAsked(once * Refutation.Draws)
+    // With no variable the first point is every point, and drawing on would only repeat it.
+    aboutNumbers("sinh 94 < cosh 94") shouldBe Refutation.NeverAsked(once)
+  }
+
   /**
    * One false claim and one theorem for each family interpreted on 2026-12-22, so that an
    * interpretation lost comes back here by name and not only as a count.

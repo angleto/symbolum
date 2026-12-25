@@ -1250,7 +1250,9 @@ Refutation(Evaluate.over(chain.reals, Model.Numbers))
 number of points at which the premises held, not the number offered: a claim is tested only where
 its premises hold, so a search whose premises held at three of a hundred points had tested the
 claim three times. It draws on from the same sequence until they have held at the count, or until
-it has been offered twenty times the count, and only if some point answered at all. Beside the
+it has been offered twenty times the count, and only if the model had an answer at some point. An
+answer the tolerance gave alone counts for that, since 2026-12-25, and for nothing else: every near
+point has `0 < exp (x - 700)` false within the tolerance, and it holds past `x = 682`. Beside the
 near points, reals in `[-3, 3]` and naturals up to eleven, a third as many again are drawn at a
 wide scale, magnitudes from one to a thousand, because `cos (min x (2 * pi)) = cos x` is false only
 past `2 * pi`. And a linear comparison or equation between naturals is a constraint of the system rather
