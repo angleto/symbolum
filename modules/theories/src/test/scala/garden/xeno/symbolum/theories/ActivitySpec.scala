@@ -387,14 +387,15 @@ class ActivitySpec extends AnyFlatSpec with Matchers {
   }
 
   /**
-   * How many hand-overs the race is given: ten times what the two wrong versions needed at most.
+   * How many hand-overs the race is given: three times the most a wrong version was seen to need.
    *
-   * Measured on 2026-12-26, on 8 cores at a load above 100, twenty runs of each. With the end in two
-   * steps, a check that nothing is recorded and then the word that nobody is looking, one recorder
-   * had a unit alone by hand-over 14 on average and by 101 in every run. With a unit that reads
-   * whether somebody is looking and is recorded after that, two recorders had one by 17 on average
-   * and by 80 in every run. The other pairing of each is slower, and missed once in twenty runs of
-   * 2000, which is why the race is run with one recorder and with two.
+   * Measured on 2026-12-26, on 8 cores at a load above 100, with each of two wrong versions. With the
+   * end in two steps, a check that nothing is recorded and then the word that nobody is looking, one
+   * recorder had a unit alone in every one of 26 runs, at hand-over 35 on average and at 306 at the
+   * latest. With a unit that reads whether somebody is looking and is recorded after that, two
+   * recorders had one in every one of 20 runs, at 17 on average and at 80 at the latest. The other
+   * pairing of each is slower, and missed once in twenty runs of 2000 hand-overs, which is why the
+   * race is run with one recorder and with two.
    */
   private val HandOvers = 1000
 
