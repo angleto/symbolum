@@ -41,9 +41,9 @@ path: its per-file headers point at one that is not in the tree. What is here is
 Apache License 2.0 text, and it is byte-identical to `../mathlib/LICENSE`, which *was* copied from
 upstream — the two hashes above and in that notice are the same string, and that is the check.
 
-This repository is under the GNU GPL v3, which Apache 2.0 material may be combined into; the
-combination is under the GPL and the Apache terms continue to govern this directory. Nothing here is
-relicensed and neither Lean file has been changed.
+This repository is under the GNU AGPL, version 3 or later, which Apache 2.0 material may be combined
+into; the combination is under the AGPL and the Apache terms continue to govern this directory. Nothing
+here is relicensed and neither Lean file has been changed.
 
 The citation, from the paper the benchmark is described in: Kunhao Zheng, Jesse Michael Han and
 Stanislas Polu, *MiniF2F: a cross-system benchmark for formal Olympiad-level mathematics*, ICLR

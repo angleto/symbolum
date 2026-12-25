@@ -1,6 +1,6 @@
 # 0068. The licence is the AGPLv3, so a network service built on this code owes its source too
 
-- **Status:** accepted, supersedes [0050](0050-the-licence-stays-gplv3-for-now.md)
+- **Status:** accepted, supersedes [0050](0050-the-licence-stays-gplv3-for-now.md), extended by [0104](0104-a-second-licence-is-the-authors-to-grant-and-a-contribution-needs-an-agreement.md)
 - **Date:** 2026-11-06
 
 ## Context
@@ -58,6 +58,8 @@ guarantees that modifications come back as source; it does not guarantee money. 
 licence offered beside the AGPL (dual licensing) is the usual way to get that, and it is open to
 the author while the author is the only copyright holder. It is not decided here; an outside
 contribution accepted without an agreement granting relicensing rights would close it.
+
+*Taken up since by [0104](0104-a-second-licence-is-the-authors-to-grant-and-a-contribution-needs-an-agreement.md).*
 
 ## Alternatives rejected
 

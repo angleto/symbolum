@@ -98,7 +98,7 @@ the rejected option attractive, and they will.
 | [0065](0065-gilbreaths-table-over-any-first-row-and-the-conjecture-as-a-condition-on-the-second-entry.md) | Gilbreath's table over any first row, and the conjecture as a condition on the second entry | accepted |
 | [0066](0066-triangular-maps-on-the-naturals-as-a-hypothesis-with-rule-30-and-odd-affine-maps-as-instances.md) | Triangular maps on the naturals as a hypothesis, with Rule 30 and the odd affine maps as instances | accepted |
 | [0067](0067-the-family-of-rules-l-xor-h-c-r-proved-once-with-rule-30-and-the-pascal-map-as-instances.md) | The family of rules `l XOR h(c, r)` proved once, with Rule 30 and the Pascal map as instances | accepted |
-| [0068](0068-the-licence-is-agplv3.md) | The licence is the AGPLv3, so a network service built on this code owes its source too | accepted, supersedes 0050 |
+| [0068](0068-the-licence-is-agplv3.md) | The licence is the AGPLv3, so a network service built on this code owes its source too | accepted, supersedes 0050, extended by 0104 |
 | [0069](0069-one-instance-per-term.md) | One instance per term, because a chain held 13.2 million applications spelling 1.68 million | accepted |
 | [0070](0070-a-proof-language-checked-by-the-kernel-and-written-without-scala.md) | A proof language, checked by the kernel and written without Scala | accepted |
 | [0071](0071-a-system-of-equations-is-decided-by-its-ideal-and-the-kernel-checks-the-cofactors.md) | A system of equations is decided by its ideal, and the kernel checks the cofactors | accepted |
@@ -134,4 +134,5 @@ the rejected option attractive, and they will.
 | [0101](0101-the-perturbation-tool-lives-beside-the-harnesses-that-call-it.md) | The perturbation tool lives beside the harnesses that call it | proposed |
 | [0102](0102-a-polynomial-over-gf2-is-a-sequence-of-bits-that-ends-carved-as-a-type.md) | A polynomial over GF(2) is a sequence of bits that ends, carved as a type | proposed |
 | [0103](0103-a-release-asks-for-the-verdict-of-ci-and-builds-its-own-artifacts.md) | A release asks for the verdict CI gave its commit, and builds its own artifacts | proposed |
+| [0104](0104-a-second-licence-is-the-authors-to-grant-and-a-contribution-needs-an-agreement.md) | A second licence beside the AGPL is the author's to grant, and an outside contribution needs an agreement first | accepted, extends 0068 |
 | [0105](0105-the-distribution-is-packaged-only-with-the-licences-of-what-it-carries.md) | The distribution is packaged only with the licences of what it carries | proposed |
