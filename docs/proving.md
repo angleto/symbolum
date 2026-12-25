@@ -1518,10 +1518,13 @@ reworded: the register is fixed, and the argument was right. The report heads th
 needed` and `cited and not assumed` for that reason. Telling them apart needs the goal's own
 premises, which is why `attribute` takes them beside the support.
 
-**A goal with leading quantifiers is refused, by name.** Its premises come back naming the variables
-the procedure opened its quantifiers into, so every one would be uncited, and "nobody said where
-these came from" is the opposite of "the question could not be asked". A claim about named
-quantities is written with free variables, which is the shape this is for.
+**A premise about a variable the goal quantifies is a fifth thing, and is reported as one no citation
+can name.** "Nobody said where this came from" is the opposite of "the question could not be asked",
+and a goal `!t:real. ...` states premises of both kinds: those about `t` are about nothing a register
+names, and those about the other quantities are cited or uncited as before. The variable is opened
+under a name no citation is about, so a source given for `0 < x` is not credited with a premise of
+`!y:real. 0 < y ==> 0 < y + 1`. A claim about named quantities is written with free variables, which
+is the shape this is for.
 
 ## What one claim costs, on one page
 

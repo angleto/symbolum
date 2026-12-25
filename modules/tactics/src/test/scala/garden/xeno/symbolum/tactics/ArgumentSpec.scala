@@ -187,6 +187,20 @@ class ArgumentSpec extends AnyFlatSpec with Matchers {
     page should include(Provenance.Unnameable)
   }
 
+  it should "not make a citation about another quantity look assumed and not needed" in {
+    // The claim assumes something of a variable of its own and does not need it. The register cites
+    // a source for that of a quantity called `x`, which is what the variable is opened as where
+    // nothing avoids it: the citation is out of date here, and the claim is not what to repair.
+    val about = forced(Provenance.of(extended, Vector("0 < x:real" -> "a table about x")))
+    val reading = forced(
+      Argument(cost, linarith, about, Real.standard.theory.axioms.toSet)
+        .read(Vector("!y:real. !z:real. 0 < y /\\ 0 < z ==> 0 < z + 1"))
+    )
+
+    reading.idle shouldBe empty
+    reading.stale.map(_.source) shouldBe Vector("a table about x")
+  }
+
   "A claim whose binder the caller named" should "come back beside the caller's own text" in {
     // `docs/adr/0002` says a bound name is not part of a term, and it names this page as covered by
     // the same cheap move `Ask` makes. It was not: `read` parsed each text and dropped it, so an

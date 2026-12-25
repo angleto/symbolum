@@ -66,6 +66,18 @@ final class Provenance private (val reals: RealTheory, val entries: Vector[Prove
     entries.find(_.proposition == proposition).map(_.source)
 
   /**
+   * A goal without its leading universals, none opened under a name a citation is about.
+   *
+   * A register says something of the quantities its author named, and a variable a claim binds is
+   * none of them. The first name offered to a real is `x`, so until 2026-12-25 a register citing a
+   * source for `0 < x` was credited with the premise of `!y:real. 0 < y ==> 0 < y + 1`.
+   */
+  def open(goal: Term): Either[LogicError, (Vector[FVar], Term)] = Logic.stripForall(goal, cited)
+
+  /** The variables the citations are about. */
+  private lazy val cited: Set[FVar] = entries.flatMap(entry => Term.freeVariables(entry.proposition)).toSet
+
+  /**
    * What a proof rests on, with the sources named.
    *
    * The premises come in the order the certificate reports them, which is the order they were
@@ -119,8 +131,9 @@ final class Provenance private (val reals: RealTheory, val entries: Vector[Prove
    */
   def trail(linarith: Linarith, goal: Term): Either[TacticError, Trail] =
     for {
-      opened <- TacticError.lift(Logic.stripForall(goal))
-      support <- TacticError.lift(linarith.support(goal))
+      opened <- TacticError.lift(open(goal))
+      // Asked of the body and not of the goal, which it would open again under names of its own.
+      support <- TacticError.lift(linarith.support(opened._2))
       // `hypotheses` and not the whole answer: a completed square is a proposition nobody wrote
       // and nobody can cite, so it has no place in a trail whose three cases are cited, uncited
       // and unnameable. `Linarith.Support` reports it in a field of its own for that reason, and

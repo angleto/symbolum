@@ -205,8 +205,7 @@ final class Argument private (
   }
 
   /** A claim with its leading quantifiers off, which is the shape a register's citations match. */
-  private def strip(claim: Term): Term =
-    garden.xeno.symbolum.logic.Logic.stripForall(claim).map(_._2).getOrElse(claim)
+  private def strip(claim: Term): Term = register.open(claim).map(_._2).getOrElse(claim)
 }
 
 object Argument {
