@@ -98,7 +98,8 @@ at the first that fails: `coverageReport` does not run when `test` is red, and t
 nothing about the floors having gone unasked. The script ends on a verdict naming which of three
 things happened — asked and held, asked and one fell, or **never asked**. A run killed part way on
 your own machine says so from a signal handler; one the CI runner cancels cannot, and there a step
-that always runs asks `sh tools/coverage-gate.sh --verdict` instead. It decides by
+that always runs asks `sh tools/coverage-gate.sh --verdict` instead, or a job of its own where the
+guards stopped the run and the coverage job never started. It decides by
 whether a report of this run's own vintage exists per module rather than by the exit code, since
 a run killed before `coverageReport` and a run whose floor fell are both non-zero.
 `tools/coverage-gate-test.sh` holds every branch of it against stubs.

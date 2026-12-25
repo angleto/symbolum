@@ -158,7 +158,9 @@ session named would be a different tool with the same name.
   runs whatever became of the gate, calls `tools/coverage-gate.sh --verdict`, which builds nothing
   and reads whether this run left reports. A cancelled coverage job answers in that step, in the
   run's annotations and in its summary. A log with no `coverage-gate:` line at all is a job that
-  failed at its checkout or lost its runner.
+  failed at its checkout or lost its runner. A coverage job that never started, because the guards it
+  waits for did not come back green, has no log: `coverage-unasked`, a job beside it, asks the same
+  question in its place, and in a green run it reads as skipped.
   `tools/coverage-gate-test.sh` holds every branch of that against stubs and CI runs it.
 
   **And what a change adds is a second figure, which is `tools/coverage-delta.sh`.** The floors

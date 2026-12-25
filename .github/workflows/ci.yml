@@ -86,13 +86,6 @@ jobs:
           sh tools/first-rung.sh --event ${{ github.event_name }}
           before=${{ github.event.before }} base=${{ github.event.pull_request.base.sha }}
 
-      # A coverage job that never starts leaves no sentence of its own, so this one leaves it.
-      - name: The coverage floors, which a red guard leaves unasked
-        if: failure()
-        env:
-          COVERAGE_GATE_STATE: ${{ runner.temp }}/coverage-gate
-        run: sh tools/coverage-gate.sh --verdict
-
   test:
     name: Test on Scala ${{ matrix.scala }} and JDK ${{ matrix.java }}
     runs-on: ubuntu-latest
@@ -354,6 +347,34 @@ jobs:
           name: scoverage-reports
           path: target/out/jvm/scala-3.3.5/symbolum-*/scoverage-report/
           retention-days: 7
+
+  # What the coverage job cannot say when it never starts. It waits for the guards, and a job whose
+  # need did not succeed is skipped without running a step, its own verdict among them. So a job
+  # beside it says it, for every ending of the guards but a green one: red, cut at the time limit,
+  # cancelled by a person, or gone with its runner. A step inside the guards' job under
+  # `if: failure()` was the first form of this, and it covers the first of the four alone.
+  #
+  # `always()` is what lets a job run after a need that failed, and the comparison is what keeps it
+  # out of a green run, where it reads as skipped. It asks the script and holds no sentence of its
+  # own. What it cannot cover is a run cancelled before any job began, as one that waited behind a
+  # newer push is.
+  coverage-unasked:
+    name: The coverage floors, when the guards stop the run before them
+    runs-on: ubuntu-latest
+    needs: first-rung
+    if: always() && needs.first-rung.result != 'success'
+    # A checkout and a script that reads whether files exist. What the limit bounds is a checkout
+    # that hangs.
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: "The guards' job ended as: ${{ needs.first-rung.result }}"
+        env:
+          COVERAGE_GATE_STATE: ${{ runner.temp }}/coverage-gate
+        run: sh tools/coverage-gate.sh --verdict
 
   # A gate, unlike the job below it, and the difference is whose work each one is about. This one
   # runs a shell tool of this repository against a repository built for the purpose; a failure here
