@@ -425,6 +425,11 @@ jobs:
       - name: first-rung, each check in each state
         run: sh tools/first-rung-test.sh
 
+      # What it says when a build stops half way, and that its lists of generators and suites still
+      # hold every one the tree has.
+      - name: rewrite-figures, the verdict and the lists
+        run: sh tools/rewrite-figures-test.sh
+
       # The merge is the case: the commits under the floor reach a line through one, and a floor
       # written as the range's lower end either reads them or misses a new commit beside them.
       - name: commit-intent, one push per answer it can give

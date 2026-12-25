@@ -960,7 +960,7 @@ lazy val logic = (project in file("modules/logic"))
   // `sat` and not just `kernel` since `Propositional` landed: the solver proposes a refutation and
   // the rules here re-derive it. The dependency points at a module that depends on nothing, so the
   // trusted base is untouched and the graph still says which half is believed.
-  .dependsOn(kernel, sat)
+  .dependsOn(kernel, sat, scan % "test->compile")
   .settings(commonSettings)
   .settings(coverageSettings)
   .settings(
