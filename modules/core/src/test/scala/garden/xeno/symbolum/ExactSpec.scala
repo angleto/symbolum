@@ -69,11 +69,16 @@ class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAf
 
   "An inverse in a large field" should "come back on the samples the properties below used to hang on" in {
     // Three samples these generators drew, from `Seed(14)`, `Seed(2)` and `Seed(0)` at 105, 239 and 180:
-    // an inverse at order 176, 560 and 840, of a divisor of 12, 7 and 2 bits. On the evaluator as it was
-    // until 2026-12-25 all three were stopped unfinished, after 58, 2 and 20 seconds of CPU, inside
-    // `Cyclotomic.inverse`, whose remainders reach 29 314, 10 141 and 6 935 bits there. Six CI runs of
-    // this suite had cost from 50 to 113 minutes or been cancelled by then, and a sample of this kind is
-    // what they are taken to have hung in, since none had printed a seed.
+    // an inverse at order 176, 560 and 840, of a divisor of 14, 13 and 7 bits. On the evaluator as it was
+    // until 2026-12-25 they took 240, 319 and 118 seconds of CPU on a CI runner, at f30553a3, inside
+    // `Cyclotomic.inverse`, whose remainders reach 29 314, 10 141 and 6 935 bits there.
+    //
+    // They are not the dearest these generators draw. Six CI runs of this suite of seventy-five had cost
+    // from 50 to 113 minutes or been cancelled by then, none had printed a seed, and that they hung in a
+    // sample of this kind is an inference: the cost of that evaluator grows with the size its remainders
+    // reach, which can be computed without it, and over three million samples it puts 292 runs of 3 000
+    // above 50 minutes. One computed at 3 021 seconds, `Seed(340)` at 316, was run and took 2 644.
+    //
     // What is asserted is the equation that defines an inverse, and a field has only one.
     val first = cos(pi * Num(-8, 11)) * Num(-1) - (x - cos(pi * Num(9, 8)))
     at(Pow(first, Num(-2)) * Pow(first, Num(2)), "x" -> q(-50)) shouldBe rational(q(1))
@@ -257,8 +262,9 @@ class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAf
   }
 
   it should "refuse an inverse by the size it would have, which no operand shows" in {
-    // Ninety bits in the operand and order 770 for the field, so `Budget` and `MaxOrder` have nothing
-    // to say; the inverse has two hundred and forty times those bits.
+    // Fifty-two bits in the operand and order 770 for the field, so `Budget` and `MaxOrder` have nothing
+    // to say; the inverse can have two hundred and forty times those bits. With the degree left out of
+    // the estimate this inverse was computed, in eight seconds, and the assertion failed on its value.
     val divisor = x * cos(pi / Num(7)) + y * cos(pi / Num(11)) + cos(pi / Num(5))
     val (p, r) = (q(BigInt(2).pow(43) + 1, 3), q(BigInt(2).pow(44) + 1, 5))
     at(divisor, "x" -> p, "y" -> r).isRight shouldBe true

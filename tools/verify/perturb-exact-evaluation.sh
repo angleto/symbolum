@@ -16,7 +16,19 @@
 #   4. rational sum: 1 failed, the double-evaluator property.
 #
 # The last two came on 2026-12-25, with the integer remainder sequence and the estimate of an
-# inverse, and neither had been fired when they were written.
+# inverse. All six were fired that day at 15cd50a9 on a CI runner, twelve tests each, the control
+# green and the six red:
+#
+#   1. reduction sign: 4 failed, the theorem values, the captured inverses, the residue property and
+#      the estimates' property.
+#   2. cosine conjugate: 3 failed, the theorem values, the captured inverses and the double-evaluator
+#      property.
+#   3. modular root: 1 failed, the residue property.
+#   4. rational sum: 1 failed, the double-evaluator property.
+#   5. inverse estimate: 2 failed, the estimates' property and the refusal of an inverse, which took
+#      eight seconds to fail because the inverse was computed.
+#   6. content of the remainder only: 3 failed, the captured inverses, the residue property and the
+#      estimates' property.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

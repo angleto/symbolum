@@ -83,17 +83,19 @@ object Exact {
 
   /**
    * The largest work one operation on field elements may be estimated to take, in steps on a machine
-   * word: [[Cyclotomic.Cost.work]].
+   * word: the `work` of a [[Cyclotomic.Cost]].
    *
-   * [[Budget]] and [[MaxOrder]] each admit what the two together cannot afford: an inverse in a field
-   * of degree 240 of an element of ninety bits is a number of twenty thousand, far under the one, in
-   * a field of order 770, under the other, and it is minutes of work. Until 2026-12-25 nothing was
-   * asked about an inverse at all.
+   * [[Budget]] and [[MaxOrder]] each admit what the two together cannot afford: at order 770 the
+   * inverse of an element of fifty-two bits can have twelve thousand, and both are far under their
+   * limits. It is estimated at 2^36 and took eight seconds on a CI runner on 2026-12-25.
+   * Until that day nothing was asked about an inverse at all.
    *
-   * Measured that day on dense elements, a step takes between 0.7 and 4 nanoseconds once an operation
-   * is long enough for its steps to be what it costs, and an inverse estimated at 2^30.6 took 1.2
-   * seconds of CPU. So this keeps the worst operation near two seconds. An estimate is an upper bound,
-   * so what is refused may have been cheaper.
+   * This is a second line and not what keeps an inverse cheap, which is how `Cyclotomic.inverse` is
+   * computed. Measured the same day on a CI runner, an inverse estimated just under this limit took
+   * 0.28 seconds of CPU, and the dearest of 756 expressions built to be dear, refused here and done
+   * all the same, took four. An estimate is an upper bound, so what is refused may have been cheaper,
+   * and little is refused: 163 of the 532 967 inverses in three million samples of `ExactSpec`'s
+   * generators.
    */
   val MaxWork: Long = 1L << 31
 
