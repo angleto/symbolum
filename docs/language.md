@@ -136,9 +136,11 @@ an axiom false, as `constant budget := (3:real)` makes `B1`, the proof that fail
 
 **A claim naming a declaration that was refused is not asked about either.** The name is then read as
 a variable, and what a point would refute is a claim nobody wrote. The line names what is missing
-and the line that was refused, or in a notebook the cell. A definition refused because its name is
-the library's is a different case: the name still reads, so the claim is about the library's
-constant, and it is called false, or proved, of that one.
+and the line that was refused, or in a notebook the cell. Two cases are not that one. A definition
+refused because its name is the library's still reads, so the claim is about the library's constant,
+and it is called false, or proved, of that one. And the name of a theorem or of an axiom is one no
+claim can write: below a theorem `x` that failed, a claim about `x` is about a variable, as it would
+be had the theorem been proved, and it is asked about.
 
 ### The price of a proved theorem
 

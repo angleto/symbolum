@@ -209,6 +209,26 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     falseAtAPoint(report, "OWN_VARIABLE")
   }
 
+  it should "still be called false where the name is a theorem's or an axiom's, which no claim can write" in {
+    val report = check(
+      """theorem x : (1:real) = 2 by auto
+        |theorem ABOUT_X : (x:real) = x + 1 by auto
+        |""".stripMargin)
+    entry(report, "x").status shouldBe Status.Incomplete
+    falseAtAPoint(report, "ABOUT_X")
+
+    val axiom = check("axiom x : (1:real) = T\ntheorem ABOUT_X : (x:real) = x + 1 by auto\n")
+    entry(axiom, "x").status shouldBe Status.Refused
+    falseAtAPoint(axiom, "ABOUT_X")
+
+    val sources = Map(
+      "Lib" -> "theorem x : (1:real) = 2 by auto\n",
+      "Use" -> "import Lib\ntheorem ABOUT_X : (x:real) = x + 1 by auto\n"
+    )
+    val use = new Workspace(elaborate, sources.get).check(Vector("Use")).find("Use").getOrElse(fail("Use was not checked")).report
+    falseAtAPoint(use, "ABOUT_X")
+  }
+
   it should "be answered about the library's constant where the refused name is the library's" in {
     // The definition is refused for its name, which still reads, so the claim is one a point can refute.
     val report = check(
