@@ -73,7 +73,12 @@ check "and the exit status is 1" "$status" "1"
 echo "$harness_name: the lists, against the tree"
 
 # Everything that writes a page: through the shared mechanism, or by a splice of its own.
-report=$(cat "$subject")
+# A page of `theories` is written through the one program that shares its chain, read here as a line of
+# the command for each generator that program calls.
+pages=modules/theories/src/test/scala/garden/xeno/symbolum/theories/Pages.scala
+report=$(cat "$subject"
+    sed -n 's|^ *\([A-Za-z]*\)\.main(Array\.empty)$|"through Pages: runMain $p.theories.\1"|p' "$repository/$pages")
+holds "the program that writes the pages of theories is run" 'runMain \$p\.theories\.Pages"'
 generators=$(cd "$repository" && git grep -lE 'Generated\.run\(|Files\.write\(.*(Document|path)\)?, ' -- 'modules/*.scala' |
     sed 's|.*/||; s|\.scala$||' | grep -v '^Generated$\|Spec$' | sort -u)
 for generator in $generators; do

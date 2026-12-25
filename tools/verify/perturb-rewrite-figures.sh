@@ -17,7 +17,6 @@ OUT=${OUT:-$WT/scratch/verify/rewrite-figures}; mkdir -p "$OUT"
 P=$ROOT/tools/verify/perturb.sh
 
 cd "$WT" || exit 2
-git diff --quiet HEAD || { echo "there are changes here that are not committed"; exit 2; }
 
 S=garden.xeno.symbolum
 LIBRARY=modules/theories/src/test/scala/garden/xeno/symbolum/theories/LibrarySpec.scala
@@ -50,6 +49,8 @@ if [ "${1:-}" = moved ]; then
     echo "$library $figures" > "$OUT/after"
     exit 0
 fi
+
+git diff --quiet HEAD || { echo "there are changes here that are not committed"; exit 2; }
 
 echo "0. a tree in step"
 sh tools/rewrite-figures.sh > "$OUT/0-command.log" 2>&1

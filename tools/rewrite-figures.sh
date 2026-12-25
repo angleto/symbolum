@@ -49,17 +49,16 @@ contents > "$work/before"
 
 # The pages first: a sentence that quotes one is measured, never read off it, so nothing depends on
 # the order, and a suite that stops the build then stops it with the pages already written.
+#
+# From the test scope, where this build gives every main a JVM of its own: inside sbt, one after
+# another, they do not fit. `Pages` in the tests of `theories` has the measurement, and writes that
+# module's pages over one chain.
 {
     SYMBOLUM_REWRITE_FIGURES=1 "$SBT" -batch \
-        "mark/runMain $p.mark.Mark" \
-        "theories/runMain $p.theories.Lemmas" \
-        "theories/runMain $p.theories.Register" \
-        "theories/runMain $p.theories.Theorems" \
-        "theories/runMain $p.theories.Examples" \
-        "theories/runMain $p.theories.Guide" \
-        "theories/runMain $p.theories.Foundation" \
+        "mark/Test/runMain $p.mark.Mark" \
+        "theories/Test/runMain $p.theories.Pages" \
         "tactics/Test/runMain $p.tactics.Evaluation" \
-        "published/runMain $p.published.Published" \
+        "published/Test/runMain $p.published.Published" \
         "logic/testOnly $p.logic.ClassicalSpec" \
         "theories/testOnly $p.theories.LibrarySpec $p.theories.RingCostSpec" \
         "tactics/testOnly $p.tactics.FiguresSpec $p.tactics.VolumeSpec $p.tactics.PropositionalRouteSpec" 2>&1
