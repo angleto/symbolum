@@ -39,14 +39,20 @@ package garden.xeno.symbolum
  *
  * == Limits stated in the resource ==
  *
- * Exact arithmetic grows: a whole power multiplies the size of its base by the exponent, and a
- * product in a cyclotomic field costs the square of its degree. [[Budget]] and [[MaxOrder]] bound
- * the two, and a candidate past either is refused as [[Exact.Refusal.TooLarge]] before the work
- * is attempted rather than after it has failed to return.
+ * Exact arithmetic grows: a whole power multiplies the size of its base by the exponent, a product
+ * in a cyclotomic field costs the square of its degree, and an inverse there has the degree times
+ * the bits of what it inverts. [[Budget]] bounds a size, [[MaxOrder]] a field and [[MaxWork]] what
+ * one operation does with the two together, each from an estimate made of the operands, and a
+ * candidate past any of them is refused as [[Exact.Refusal.TooLarge]] before the work is attempted
+ * rather than after it has failed to return. The bounds are on one operation, so what an evaluation
+ * can cost is theirs times the operations its expression writes, a whole power counting as the
+ * products it is done with.
  *
  * Nothing here is trusted: a wrong value is a wrong screening verdict, never a theorem.
  */
 object Exact {
+
+  import Cyclotomic.Cost
 
   /**
    * The largest size, in bits, a numerator, denominator or coefficient may be estimated to reach.
@@ -75,6 +81,22 @@ object Exact {
    */
   val MaxOrder: Int = 1 << 10
 
+  /**
+   * The largest work one operation on field elements may be estimated to take, in steps on a machine
+   * word: [[Cyclotomic.Cost.work]].
+   *
+   * [[Budget]] and [[MaxOrder]] each admit what the two together cannot afford: an inverse in a field
+   * of degree 240 of an element of ninety bits is a number of twenty thousand, far under the one, in
+   * a field of order 770, under the other, and it is minutes of work. Until 2026-12-25 nothing was
+   * asked about an inverse at all.
+   *
+   * Measured that day on dense elements, a step takes between 0.7 and 4 nanoseconds once an operation
+   * is long enough for its steps to be what it costs, and an inverse estimated at 2^30.6 took 1.2
+   * seconds of CPU. So this keeps the worst operation near two seconds. An estimate is an upper bound,
+   * so what is refused may have been cheaper.
+   */
+  val MaxWork: Long = 1L << 31
+
   /** Why a value was not produced. A closed set: a caller decides by matching, never by message. */
   enum Refusal:
 
@@ -96,7 +118,7 @@ object Exact {
     /** An exponent that is not a whole number. */
     case NonIntegerExponent(expression: String)
 
-    /** Estimated past [[Budget]] bits or [[MaxOrder]], and not attempted. */
+    /** Estimated past [[Budget]] bits, [[MaxOrder]] or [[MaxWork]], and not attempted. */
     case TooLarge(expression: String, estimate: Long)
 
     /** A node this evaluator does not read: see [[Exact.Declined]]. */
@@ -169,6 +191,11 @@ object Exact {
     def unity(order: Int, power: Int, at: Expr): Either[Refusal, A]
     def bits(a: A): Long
 
+    /** What `plus` and `minus`, `times`, and `inverse` are estimated to cost on these operands. */
+    def sumCost(a: A, b: A): Cost
+    def productCost(a: A, b: A): Cost
+    def inverseCost(a: A): Cost
+
     /** The order of the field `a` and `b` meet in, which is what an operation on them costs in. */
     def order(a: A, b: A): Long
   }
@@ -185,6 +212,9 @@ object Exact {
       if (order > MaxOrder) Left(Refusal.TooLarge(at.toString, order.toLong))
       else Right(Cyclotomic.unity(order, power))
     def bits(a: Cyclotomic): Long = a.bits
+    def sumCost(a: Cyclotomic, b: Cyclotomic): Cost = Cyclotomic.sumCost(a, b)
+    def productCost(a: Cyclotomic, b: Cyclotomic): Cost = Cyclotomic.productCost(a, b)
+    def inverseCost(a: Cyclotomic): Cost = Cyclotomic.inverseCost(a)
     def order(a: Cyclotomic, b: Cyclotomic): Long = {
       val g = BigInt(a.order).gcd(BigInt(b.order)).toLong
       a.order.toLong / g * b.order.toLong
@@ -235,6 +265,9 @@ object Exact {
       if (smooth % order != 0) Left(Refusal.NoRootOfUnity(order, modulus))
       else Right(generator.modPow(smooth / order, modulus).modPow(BigInt(Math.floorMod(power, order)), modulus))
     def bits(a: BigInt): Long = modulus.bitLength.toLong
+    def sumCost(a: BigInt, b: BigInt): Cost = Cost(bits(a), 1L)
+    def productCost(a: BigInt, b: BigInt): Cost = Cost(bits(a), 1L)
+    def inverseCost(a: BigInt): Cost = Cost(bits(a), 1L)
     def order(a: BigInt, b: BigInt): Long = 1L
 
     /** A field element's image under the same choice of roots, for comparing the two arithmetics. */
@@ -331,24 +364,32 @@ object Exact {
       case PiTimes(_) => Left(Refusal.UnsupportedPi(e.toString))
     }
 
-    private def both(a: Value[A], b: Value[A], e: Expr)(op: (A, A) => A): Either[Refusal, Value[A]] =
+    /** An operation on two elements, done only when the field they meet in and its cost are allowed. */
+    private def both(a: Value[A], b: Value[A], e: Expr)(
+      cost: (A, A) => Cost,
+      op: (A, A) => A
+    ): Either[Refusal, Value[A]] =
       for {
         x <- element(a, e)
         y <- element(b, e)
-        _ <- affordable(x, y, e)
+        order = ar.order(x, y)
+        // The order first: an estimate asks for the degree of the field, and so for its polynomial.
+        _ <- if (order > MaxOrder) Left(Refusal.TooLarge(e.toString, order)) else Right(())
+        _ <- affordable(cost(x, y), e)
       } yield Element(op(x, y))
 
-    private def affordable(x: A, y: A, e: Expr): Either[Refusal, Unit] = {
-      val order = ar.order(x, y)
-      if (order > MaxOrder) Left(Refusal.TooLarge(e.toString, order)) else Right(())
-    }
+    private def affordable(cost: Cost, e: Expr): Either[Refusal, Unit] =
+      if (cost.bits > Budget) Left(Refusal.TooLarge(e.toString, cost.bits))
+      else if (cost.work > MaxWork) Left(Refusal.TooLarge(e.toString, cost.work.toLong))
+      else Right(())
 
     private def add(a: Value[A], b: Value[A], e: Expr): Either[Refusal, Value[A]] = (a, b) match {
-      case (Known(p), Known(q)) => Right(Known(p + q))
+      case (Known(p), Known(q)) =>
+        sized(Known(p + q), Cyclotomic.sumBits(p.bits, p.denominator, q.bits, q.denominator), e)
       case (PiTimes(p), PiTimes(q)) => Right(if ((p + q).isZero) Known(BigRational.Zero) else PiTimes(p + q))
       case (Known(z), PiTimes(_)) if z.isZero => Right(b)
       case (PiTimes(_), Known(z)) if z.isZero => Right(a)
-      case _ => both(a, b, e)(ar.plus)
+      case _ => both(a, b, e)(ar.sumCost, ar.plus)
     }
 
     private def negate(v: Value[A]): Either[Refusal, Value[A]] = v match {
@@ -362,20 +403,19 @@ object Exact {
       case (Known(p), PiTimes(q)) => Right(if (p.isZero) Known(BigRational.Zero) else PiTimes(p * q))
       case (PiTimes(p), Known(q)) => Right(if (q.isZero) Known(BigRational.Zero) else PiTimes(p * q))
       case (PiTimes(_), _) | (_, PiTimes(_)) => Left(Refusal.UnsupportedPi(e.toString))
-      case _ =>
-        for {
-          x <- element(a, e)
-          y <- element(b, e)
-          _ <- affordable(x, y, e)
-          v <- sized(Element(ar.times(x, y)), ar.bits(x) + ar.bits(y), e)
-        } yield v
+      case _ => both(a, b, e)(ar.productCost, ar.times)
     }
 
     private def divide(a: Value[A], b: Value[A], e: Expr): Either[Refusal, Value[A]] = b match {
       case Known(q) if q.isZero => Left(Refusal.DivisionByZero(e.toString))
       case Known(q) => multiply(a, Known(BigRational.One.over(q).get), e)
       case PiTimes(_) => Left(Refusal.UnsupportedPi(e.toString))
-      case Element(y) => ar.inverse(y, e).flatMap(inverse => multiply(a, Element(inverse), e))
+      case Element(y) =>
+        for {
+          _ <- affordable(ar.inverseCost(y), e)
+          inverse <- ar.inverse(y, e)
+          v <- multiply(a, Element(inverse), e)
+        } yield v
     }
 
     private def power(base: Value[A], exponent: Value[A], e: Expr): Either[Refusal, Value[A]] =
@@ -410,7 +450,8 @@ object Exact {
           multiply(half, half, e).flatMap(square => if (k % 2 == 0) Right(square) else multiply(square, base, e))
         }
 
-    private def sized(v: Value[A], estimate: Long, e: Expr): Either[Refusal, Value[A]] =
+    /** The value when its estimated size is allowed; by name, so that it is not computed when it is not. */
+    private def sized(v: => Value[A], estimate: Long, e: Expr): Either[Refusal, Value[A]] =
       if (estimate > Budget) Left(Refusal.TooLarge(e.toString, estimate)) else Right(v)
 
     /**
