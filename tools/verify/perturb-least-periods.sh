@@ -15,7 +15,9 @@
 # of the six exit 1, and the tree restored after each. The first five stop on a chain that does not
 # build, 1 in `PERIOD_DIFFERENCE`, 2 in `LEAST_PERIOD_EXISTS`, 3 in `LEAST_PERIOD_DIVIDES`, 4 in
 # `LEAST_PERIOD_PRIME_POW`, 5 in `RULE_THIRTY_MAP_BIT_LEAST_PERIOD`, whose bound `LINARITH` no longer
-# reaches. 6 built the chain and failed the test, 1 of 1, at `j = 0`.
+# reaches. 6 built the chain and failed the test, 1 of 1, at `j = 0`. Run 51846367868, the same day,
+# with all seven: the same, and 7 built the chain and failed the same test at `j = 0, n = 1`, one
+# start past the only one it had read before.
 #
 # 3 says a second time that `p` is a period where the premise said that no smaller number is, so the
 # premise keeps its four parts, and it stops where the minimality is spent: at the instance `0 < g /\

@@ -37,7 +37,9 @@
 # AND ON 2026-12-25, on a GitHub runner, run 51823285200, with 6 to 9: both controls green, 83 of
 # 83 and 1 of 1, the nine exit 1 and the tree restored after each. The first five failed the tests
 # named above, 1 and 5 others beside them. 6 to 9 failed "the value ends", each at its first point:
-# `sqrt (neg 4)`, `ln 0`, `NUM_GCD 0 0` and `NUM_VALUATION 0 0` had the value nought.
+# `sqrt (neg 4)`, `ln 0`, `NUM_GCD 0 0` and `NUM_VALUATION 0 0` had the value nought. Run 51846367868,
+# the same day, with all eleven: the same, and 10 and 11 failed "the value ends" at `sqrt (neg pi)`
+# and at `ln (neg pi)`, which nothing had read before.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
