@@ -220,6 +220,7 @@ bin/symbolum-ask '!x:real. x + 0 = x'    # the claim, its price, and what it res
 bin/symbolum-check proof.sym            # a proof written without Scala, checked
 bin/symbolum-find SUM                    # a lemma by name, by constant or by shape
 bin/symbolum-language-server             # for an editor to start: docs/language.md says how
+bin/symbolum-recheck proof.sym          # the same check in seconds, asked of a process that keeps the theory
 bin/symbolum-notebook                    # a theory and its proofs interactively, at http://127.0.0.1:8642
 bin/symbolum-repl                        # a Scala REPL with the system on the classpath
 bin/symbolum-what-a-claim-costs          # the demonstration of the proof half

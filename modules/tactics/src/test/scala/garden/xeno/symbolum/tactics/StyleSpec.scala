@@ -349,6 +349,11 @@ class StyleSpec extends AnyFlatSpec with Matchers {
         "built in one expression"),
     "Worker.scala" ->
       ("the Temporal SDK's own builder for the client's options, filled and built in one expression"),
+    "Resident.scala" ->
+      ("one `AtomicReference` holding what the process that keeps the chain has in hand, " +
+        "`docs/adr/0106`: the questions, the slots they run on, and why it is ending. The value is " +
+        "immutable and replaced whole, so whether a question is taken and whether the process is ending " +
+        "are read in one look. No check reads it, so no report depends on it"),
     "Notebook.scala" ->
       ("one `AtomicReference` holding the current `Session`, which is the whole mutable state of " +
         "the server and is mutable because a page is a long-lived process and a session is not: " +

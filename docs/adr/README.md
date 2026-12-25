@@ -133,3 +133,4 @@ the rejected option attractive, and they will.
 | [0100](0100-the-model-reads-every-definition-that-computes-and-carries-its-own-error.md) | The model reads every definition that computes, and carries its own error | proposed |
 | [0101](0101-the-perturbation-tool-lives-beside-the-harnesses-that-call-it.md) | The perturbation tool lives beside the harnesses that call it | proposed |
 | [0102](0102-a-polynomial-over-gf2-is-a-sequence-of-bits-that-ends-carved-as-a-type.md) | A polynomial over GF(2) is a sequence of bits that ends, carved as a type | proposed |
+| [0106](0106-a-document-is-checked-again-by-a-process-that-keeps-the-chain.md) | A document is checked again by a process that keeps the chain | proposed |

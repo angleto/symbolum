@@ -263,4 +263,23 @@ class ElaborateRoutesSpec extends AnyFlatSpec with Matchers {
       Files.deleteIfExists(bad)
     }
   }
+
+  it should "read a relative path from the directory it is given, and name the file as it was asked" in {
+    val directory = Files.createTempDirectory("from-")
+    val good = directory.resolve("Good.sym")
+    try {
+      Files.write(good, "theorem T : !x:real. x + 0 = x by ring".getBytes(StandardCharsets.UTF_8))
+      val there = Check.run(Vector("Good.sym"), elaborate, from = directory)
+      there.status shouldBe 0
+      there.out.head shouldBe "== Good.sym"
+      // The control: from this process's own directory there is no such file.
+      Check.run(Vector("Good.sym"), fail("the chain was built for a missing file")) shouldBe
+        Check.Outcome(2, Vector.empty, Vector("no such file: Good.sym"))
+      // An absolute path is the file it names, whatever the directory.
+      Check.run(Vector(good.toString), elaborate, from = directory.resolve("elsewhere")).status shouldBe 0
+    } finally {
+      Files.deleteIfExists(good)
+      Files.deleteIfExists(directory)
+    }
+  }
 }

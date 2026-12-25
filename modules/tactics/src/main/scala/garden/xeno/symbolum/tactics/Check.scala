@@ -1,7 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Paths}
+import java.nio.file.{Files, Path, Paths}
 
 /**
  * What the checker command does: `published/runMain garden.xeno.symbolum.published.Check FILE...`.
@@ -62,12 +62,19 @@ object Check {
    * The invocation without the process around it, so what it prints and the status it chooses are
    * asserted rather than read off a terminal. `elaborate` is by name: a usage error or a missing
    * file is answered without building the chain. `published` answers the text of a published
-   * document by name, and nothing for any other name.
+   * document by name, and nothing for any other name. `from` is the directory a relative path is
+   * read from, this process's own unless a caller asks on behalf of a command run somewhere else;
+   * what is printed names each file as the arguments do, whatever directory that is.
    */
-  def run(arguments: Vector[String], elaborate: => Elaborate, published: String => Option[String] = _ => None): Outcome = {
+  def run(
+    arguments: Vector[String],
+    elaborate: => Elaborate,
+    published: String => Option[String] = _ => None,
+    from: Path = Paths.get("")
+  ): Outcome = {
     val (flags, paths) = arguments.partition(_.startsWith("--"))
     val unknown = flags.filterNot(_ == "--json")
-    val missing = paths.filterNot(path => Files.isRegularFile(Paths.get(path)))
+    val missing = paths.filterNot(path => Files.isRegularFile(from.resolve(path)))
     if (unknown.nonEmpty || paths.isEmpty)
       Outcome(2, Vector.empty,
         "usage: Check [--json] FILE..." +: (if (unknown.nonEmpty) Vector(s"unknown flag: ${unknown.mkString(" ")}") else Vector.empty))
@@ -76,7 +83,7 @@ object Check {
       val json = flags.contains("--json")
       val checker = elaborate
       val checked = paths.map { path =>
-        val file = Paths.get(path).toAbsolutePath
+        val file = from.resolve(path).toAbsolutePath
         val name = file.getFileName.toString.stripSuffix(".sym")
         val beside = Workspace.directory(checker, file.getParent)
         val read = document(checker, name, new String(Files.readAllBytes(file), StandardCharsets.UTF_8), published, beside.source)

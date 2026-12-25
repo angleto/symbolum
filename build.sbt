@@ -1442,6 +1442,7 @@ lazy val dist = (project in file("modules/dist"))
       "garden.xeno.symbolum.tactics.Find",
       "garden.xeno.symbolum.published.Notebook",
       "garden.xeno.symbolum.published.Check",
+      "garden.xeno.symbolum.published.Recheck",
       "garden.xeno.symbolum.lsp.LanguageServer",
       "garden.xeno.symbolum.temporal.Worker",
       "garden.xeno.symbolum.examples.WhatAClaimCosts",
@@ -1468,6 +1469,15 @@ lazy val dist = (project in file("modules/dist"))
         (file, s"bin/$renamed")
       case entry => entry
     },
+
+    // The heap of the one launcher whose process stays. The others end with their question, and take
+    // the quarter of the machine's memory Java takes by itself; this one sits in it for hours, and
+    // a default nobody chose is what the collector lets it grow to. `docs/adr/0106` has the figures
+    // two gigabytes come from. An exhausted heap ends the process, because the check that meets the
+    // error need not be the one that filled it. Only for `--serve`, whose script this is by its main
+    // class, and before the arguments are read, so a `-J-Xmx` on the command line still wins.
+    bashScriptExtraDefines +=
+      """[[ "${app_mainclass[0]}" == *.Recheck && "$1" == --serve ]] && addJava -Xmx2g && addJava -XX:+ExitOnOutOfMemoryError""",
 
     Universal / packageName := s"symbolum-${version.value}",
 

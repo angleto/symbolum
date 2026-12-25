@@ -41,6 +41,26 @@ tools/sbt "published/runMain garden.xeno.symbolum.published.Check path/to/file.s
 tools/sbt "published/runMain garden.xeno.symbolum.published.Check --json path/to/file.sym"
 ```
 
+From an unpacked distribution the same two are `bin/symbolum-check path/to/file.sym` and
+`bin/symbolum-check --json path/to/file.sym`.
+
+Each of them builds the theory first, which takes most of the time. To check a document again after
+every edit, start a process that keeps it, in a terminal of its own, and ask that one:
+
+```
+bin/symbolum-recheck --serve
+bin/symbolum-recheck [--wait SECONDS] [--json] path/to/file.sym
+```
+
+The second prints what `symbolum-check` prints and exits as it does. With no such process, or one
+started from another build, it checks by itself, and says so on the error stream. Two statuses are its own
+and say nothing about the document: 3, `--wait` ran out; 4, there is no verdict, because the check
+passed 15 minutes of processor time or failed for a reason of its own. `--status` says what the
+process is doing and `--stop` ends it; it ends by itself after 2 hours without a question. `--serve`
+takes how many documents to check at once, 2 unless told otherwise.
+[Decision 0106](adr/0106-a-document-is-checked-again-by-a-process-that-keeps-the-chain.md) has the
+rest.
+
 An import naming a published document ([published.md](published.md)) reads that one, wherever the file is.
 Any other import is read from the file's own directory: `import Geometry` is `Geometry.sym` beside
 it. A file beside it with a published name is not read, and the checker says so on the error

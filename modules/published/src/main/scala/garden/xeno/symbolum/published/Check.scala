@@ -1,5 +1,7 @@
 package garden.xeno.symbolum.published
 
+import java.nio.file.Path
+
 import garden.xeno.symbolum.tactics.Elaborate
 
 /**
@@ -13,9 +15,13 @@ import garden.xeno.symbolum.tactics.Elaborate
  */
 object Check {
 
-  /** What the command prints and the status it exits with, without the process: what `main` does. */
-  def run(arguments: Vector[String]): garden.xeno.symbolum.tactics.Check.Outcome =
-    garden.xeno.symbolum.tactics.Check.run(arguments, Elaborate.standard, Published.source)
+  /**
+   * What the command prints and the status it exits with, without the process: what `main` does.
+   * `from` is the directory a relative path is read from, for a caller that asks on behalf of
+   * another process.
+   */
+  def run(arguments: Vector[String], from: Path = Path.of("")): garden.xeno.symbolum.tactics.Check.Outcome =
+    garden.xeno.symbolum.tactics.Check.run(arguments, Elaborate.standard, Published.source, from)
 
   /**
    * One document checked as the command checks a file, given as texts: its own, and the ones beside

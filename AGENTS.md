@@ -296,6 +296,14 @@ session named would be a different tool with the same name.
   reference and `docs/adr/0070` the decision. One failed step marks its own declaration and every
   other one is still checked, so a report lists every problem in the file with its line, the
   refusal, what to try and the goal at that point.
+- **Checking one again after an edit, in seconds:** `bin/symbolum-recheck --serve` in the distribution
+  keeps the chain, and `bin/symbolum-recheck [--json] FILE...` asks it, printing the bytes
+  `symbolum-check` prints. From a checkout the two are `published/runMain
+  garden.xeno.symbolum.published.Recheck`, but sbt holds a place in the build queue for as long as the
+  first one serves, so stage the distribution instead: `tools/sbt dist/Universal/stage`. Only a process
+  of the same bytes is asked; without one the command checks by itself and says so. Nothing there may
+  make a report depend on what the process did before, and `RecheckSpec` asks. `docs/adr/0106` is the
+  decision.
 - **Having Lean check a lemma:** with `SYMBOLUM_LEAN` naming a `lean` binary,
   `tools/sbt "lean/runMain garden.xeno.symbolum.lean.Lean EXCLUDED_MIDDLE out"`. It writes
   `out/EXCLUDED_MIDDLE.ndjson` in Lean's export format, every step of the proof a theorem whose type
