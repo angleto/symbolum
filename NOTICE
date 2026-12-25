@@ -1,0 +1,56 @@
+Symbolum
+Copyright (c) 2026 Angelo Leto
+
+https://github.com/angleto/symbolum
+
+-------------------------------------------------------------------------------
+Licensing
+-------------------------------------------------------------------------------
+
+The source code in this repository is distributed under the GNU Affero
+General Public License, version 3 or (at your option) any later version
+(AGPL-3.0-or-later). The full text is in the LICENSE file. Releases up
+to 7.0.4 were published under GPL-3.0-or-later and stay under it.
+
+A separate commercial license is available for parties who cannot or do
+not wish to accept the obligations of AGPL-3.0-or-later (in particular
+the network-use source disclosure of its section 13). The commercial
+license is offered at the discretion of the copyright holder; contact
+angelo@leto.blue for terms.
+
+The copyright holder also licenses Symbolum for use in the holder's own
+closed products, separately and outside the AGPL. That gives nobody else
+a right the AGPL does not give.
+
+docs/adr/0068 and docs/adr/0104 record these decisions.
+
+-------------------------------------------------------------------------------
+Third-party material
+-------------------------------------------------------------------------------
+
+Two directories hold files from other projects. Each stays under its own
+license, whose text is in the directory beside a README that says where
+the files came from:
+
+  - third-party/mathlib: test files of Mathlib, copyright The
+    mathlib Community, Apache License 2.0;
+  - third-party/minif2f: the Lean statements of miniF2F, copyright (c)
+    2021 OpenAI, Apache License 2.0.
+
+The libraries Symbolum depends on are not part of this repository, and
+each stays under its own license. A separate license from the copyright
+holder covers none of this material.
+
+-------------------------------------------------------------------------------
+Contributions
+-------------------------------------------------------------------------------
+
+Contributions are accepted under BOTH:
+
+  (1) the Developer Certificate of Origin 1.1 (sign-off via
+      `git commit -s`); and
+  (2) the Symbolum Contributor License Agreement (see CLA.md).
+
+The agreement gives the maintainer the rights needed to release the
+project under AGPL-3.0-or-later and under the separate licenses above.
+See CONTRIBUTING.md for how to accept it.

@@ -2,11 +2,11 @@
 
 **EXCERPT — for anyone scanning the index:**
 How to set up a checkout, what the code and the documentation are expected to look like, what the
-proof half asks before anything in it is changed, how to write a test, and how to open a change. It
-is about process rather than about the system: what the prover can state is in `docs/proving.md` and
-what the algebra half does is in `README.md`. The test example below is compiled by
-`OtherDocumentsSpec`; the Scaladoc template beside it is a template, whose placeholder types are not
-names that resolve, and it says so.
+proof half asks before anything in it is changed, how to write a test, how to open a change, and the
+sign-off and the agreement an outside contribution needs before it is merged. It is about process
+rather than about the system: what the prover can state is in `docs/proving.md` and what the algebra
+half does is in `README.md`. The test example below is compiled by `OtherDocumentsSpec`; the Scaladoc
+template beside it is a template, whose placeholder types are not names that resolve, and it says so.
 
 *If you modify this file and this excerpt no longer accurately describes its content, you must
 update it.*
@@ -59,6 +59,42 @@ We love pull requests! Here's how to submit one:
    - Clear title and description
    - Reference to related issues (if any)
    - Summary of changes made
+8. **Sign off your commits and accept the agreement**, as the next section says: no pull request is
+   merged without both
+
+## Before a pull request is merged
+
+Symbolum is released under the AGPL and, beside it, under separate licences that its copyright holder
+grants: [NOTICE](NOTICE) says which, and
+[docs/adr/0104](docs/adr/0104-a-second-licence-is-the-authors-to-grant-and-a-contribution-needs-an-agreement.md)
+why. So a contribution needs two things.
+
+### The sign-off
+
+Every commit of a contribution is signed off under the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/), which says that you wrote
+it or otherwise have the right to submit it under this project's licence. `git commit -s` adds the
+line:
+
+```
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+Use your real name and an address that reaches you.
+
+### The agreement
+
+The sign-off gives no right to release your work under another licence, so a contribution is accepted
+under the [Symbolum Contributor License Agreement](CLA.md) as well. You keep your copyright, and you
+allow the maintainer to license your contribution under other terms too, commercial ones included.
+
+You accept it once. Put this exact line in the description of your first pull request, or in the body
+of its top commit:
+
+    I accept the Symbolum CLA (CLA.md)
+
+It covers what you contribute afterwards, until you revoke it in writing as section 8 of the
+agreement says. A pull request without it is asked to add it, and is not merged until it does.
 
 ## Development Setup
 
