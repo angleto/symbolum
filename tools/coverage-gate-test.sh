@@ -256,7 +256,23 @@ check "and is refused with the same status" "$status" "2"
 
 # 13. AND THE QUESTION IS ASKED WHERE NOTHING SURVIVES. Everything above holds of the script and
 # says nothing about the workflow, which is where the sentence went missing.
-report=$(grep -B 3 'coverage-gate.sh --verdict' "$root/.github/workflows/ci.yml" || true)
-holds "the CI workflow asks for the verdict in a step that always runs" "if: always()"
+workflow="$root/.github/workflows/ci.yml"
+job() { awk -v want="  $1:" '/^  [a-z-]+:$/ { on = ($0 == want) } on' "$workflow"; }
+report=$(job coverage | grep -B 3 'coverage-gate.sh --verdict' || true)
+holds "the coverage job asks for the verdict in a step that always runs" "if: always()"
+
+# 14. AND WHERE THE COVERAGE JOB NEVER STARTED, which no step inside it can say. A job that waits is
+# skipped when what it waits for did not succeed, so each of its needs has to be named by the job
+# that speaks in its place, or the day a second one is added the sentence is missing again. Seen
+# failing on the workflow that said it from a step of the guards' own job under `if: failure()`, on a
+# second need, on the condition without `always()` and on one that names `failure` alone.
+needs=$(job coverage | sed -n 's/^    needs: *//p' | tr -d '[],')
+check "the coverage job says what it waits for" "$([ -n "$needs" ] && echo yes)" "yes"
+report=$(job coverage-unasked)
+holds "a job beside it asks for the verdict" "run: sh tools/coverage-gate.sh --verdict"
+holds "whatever became of what it waits for" "^    if: always() && "
+for need in $needs; do
+    holds "and speaks unless $need succeeded" "^    if: .*needs\.$need\.result != 'success'"
+done
 
 summarise
