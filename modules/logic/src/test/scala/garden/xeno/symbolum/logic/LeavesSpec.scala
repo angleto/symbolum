@@ -1,7 +1,8 @@
 package garden.xeno.symbolum.logic
 
 import java.lang.ref.WeakReference
-import java.util.concurrent.{CyclicBarrier, TimeUnit}
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.{ConcurrentHashMap, CyclicBarrier, TimeUnit}
 
 import scala.concurrent.ExecutionContext.Implicits.global
 import scala.concurrent.duration.DurationInt
@@ -21,28 +22,46 @@ class LeavesSpec extends AnyFlatSpec with Matchers {
 
   private def atom(name: String): Term = Term.variable(name, Type.Bool)
 
-  "Two threads at one atom" should "be handed one theorem, also where the entry has lost the one it had" in {
-    // Half the atoms are new to the table. The other half have an entry whose theorem is gone and which
-    // nothing has dropped yet, which is the state between the collector's clearing it and a request's
-    // finding it on the queue.
-    val leaves = new Leaves
-    val asked = Vector.tabulate(4000)(i => atom(s"asked by both $i"))
-    asked.zipWithIndex.collect { case (one, i) if i % 2 == 0 => one }.foreach { one =>
-      leaves(one)
-      leaves.entry(one).foreach(_.clear())
-    }
-    val together = new CyclicBarrier(2)
-    def asking: Future[Vector[Kernel.Thm]] = Future(blocking(asked.map { one =>
-      together.await(1, TimeUnit.MINUTES)
-      leaves(one)
-    }))
-    val first = asking
-    val second = asking
+  /**
+   * The map under a table, holding the first four insertions two by two: each of two threads has then
+   * looked its atom up, found nothing, and has a theorem of its own in hand.
+   */
+  private final class Meeting extends ConcurrentHashMap[Term, AnyRef] {
+    private val inside = new CyclicBarrier(2)
+    val arrived = new AtomicInteger
 
-    val (mine, theirs) = Await.result(first.zip(second), 5.minutes)
-    mine.zip(theirs).count { case (one, other) => one ne other } shouldBe 0
-    // And it is what the table answers afterwards, so neither thread was left with a leaf of its own.
-    asked.zip(mine).count { case (one, theorem) => leaves(one) ne theorem } shouldBe 0
+    override def putIfAbsent(atom: Term, leaf: AnyRef): AnyRef = {
+      if (arrived.getAndIncrement() < 4) inside.await(1, TimeUnit.MINUTES)
+      super.putIfAbsent(atom, leaf)
+    }
+  }
+
+  "Two threads at one atom" should "be handed one theorem, also where the entry has lost the one it had" in {
+    // The first version started two threads together at each of 4000 atoms and left the meeting to
+    // chance, and with the losing one told to keep its own theorem it stayed green (2026-12-25): they
+    // never met. The map is put in by reflection, so that the table has no opening made for a test.
+    val leaves = new Leaves
+    val meeting = new Meeting
+    val table = classOf[Leaves].getDeclaredField("table")
+    table.setAccessible(true)
+    table.set(leaves, meeting)
+    def both(one: Term): Vector[Kernel.Thm] =
+      Await.result(Future.sequence(Vector.fill(2)(Future(blocking(leaves(one))))), 2.minutes)
+
+    val one = atom("asked by both")
+    val fresh = both(one)
+    meeting.arrived.get shouldBe 2
+    (fresh.head eq fresh.last) shouldBe true
+    // It is what the table answers afterwards, so neither was left with a leaf nobody else is given.
+    (leaves(one) eq fresh.head) shouldBe true
+
+    // The state between the collector's clearing an entry and a request's finding it on the queue.
+    leaves.entry(one).foreach(_.clear())
+    val again = both(one)
+    meeting.arrived.get shouldBe 4
+    (again.head eq again.last) shouldBe true
+    (leaves(one) eq again.head) shouldBe true
+    (again.head eq fresh.head) shouldBe false
   }
 
   "An entry dropped late" should "not take with it the one that replaced it" in {
