@@ -35,11 +35,11 @@ object Conv {
    * removes **134532 nodes, 23.4% of every proof in the library**, and nothing else about any of
    * them changes: same conclusion, same empty hypothesis list, same `Derivation.Reflexivity` node.
    *
-   * A memo over **every** term would have removed 29.0% rather than 23.4%. It is not here because
-   * the population is the difference between the two: 4287 distinct atoms against 26791 distinct
-   * terms, and a cache keyed by arbitrary terms is unbounded in the size of what anyone proves and
-   * pays an O(size) hash on every lookup. Atoms are bounded by the signature and by the variables
-   * in play, and hash in constant time.
+   * A memo over **every** term would have removed 29.0% rather than 23.4%, over a population of 26791
+   * distinct terms against 4287 distinct atoms. It is not here. The reasons it was rejected for then,
+   * a table with no bound and a hash as long as the term, are both gone: a term keeps its hash, and
+   * the table lets go of what nobody holds. What is left is that it would move the price of every
+   * proof, at a lookup per application whose cost nobody has measured: a decision of its own.
    *
    * == Why this is not a change to what a proof is ==
    *
@@ -57,41 +57,17 @@ object Conv {
    * widens it, because `Kernel.refl` would have produced an equal theorem in either theory anyway
    * and a theorem's identity here is its sequent.
    *
-   * == The bound, and what happens at it ==
+   * == How long a leaf is shared ==
    *
-   * [[Atoms]] entries. Past it the cache stops growing and the rule is called directly, so the
-   * behaviour is identical and only the saving stops. A cap rather than no cap because a session
-   * that generates fresh variables forever would otherwise retain one theorem per variable; the
-   * number is twice what the whole standard library needs, measured above.
+   * For as long as a proof holds it, which is what makes the price of a proof a function of the
+   * proof and not of what the process met before it: `Leaves` is the table, and says why.
    */
   def refl(term: Term): Kernel.Thm = term match {
     case App(_, _) | Abs(_, _) => Kernel.refl(term)
-    case atom =>
-      // `Option` at the boundary, because the map is a Java one and its two misses are both a
-      // `null`: absent from `get`, and won-the-race from `putIfAbsent`. Reading them as `null`
-      // inside Scala is how one of them eventually gets tested with `==` and the other forgotten.
-      Option(atoms.get(atom)).getOrElse {
-        val built = Kernel.refl(atom)
-        if (atoms.size < Atoms) Option(atoms.putIfAbsent(atom, built)).getOrElse(built)
-        else built
-      }
+    case atom => leaves(atom)
   }
 
-  /**
-   * How many atoms the reflexivity cache holds.
-   *
-   * Set before 2026-09-14, when this repository's history begins, at twice the 4287 distinct atoms
-   * the standard chain's 112 lemmas then reached, so that a development half as large again as
-   * everything here still shares all of its leaves, and a runaway supply of fresh variables still
-   * stops at a bounded table. Read again on 2026-09-24 through the table itself: building
-   * `Chain.standard`, which then published 622 lemmas, leaves 473 atoms in it. The two are
-   * different counts, the first over every atom the derivations name and the second over the ones
-   * this cache was asked for, and the second is the one this bound is about.
-   */
-  val Atoms: Int = 8192
-
-  private val atoms: java.util.concurrent.ConcurrentHashMap[Term, Kernel.Thm] =
-    new java.util.concurrent.ConcurrentHashMap[Term, Kernel.Thm]()
+  private val leaves: Leaves = new Leaves
 
   /** `G |- a = b` gives `G |- b = a`. */
   def sym(theorem: Kernel.Thm): Either[LogicError, Kernel.Thm] =
