@@ -10,10 +10,17 @@
 # it. Cases 6, 8 and 16 had each come back green against an earlier state of the test, which waited
 # for what it was about to count, or used a stub that ended by itself within the tool's grace.
 #
-# WHAT A BROKEN TOOL LEAVES BEHIND. A tool that does not stop its command leaves it, and case 7
-# leaves it stopped, where it would stay for ever: nine such processes were found after a run before
-# this file looked for them. So each case ends with a sweep: what the test started and is still there
-# is named in the log, killed, and looked for again, and this exits 1 if anything outlives that.
+# RUN AGAIN 2026-12-25 on a GitHub runner, run 51823285200, with case 17 and the sweep below: control
+# green, 128 checks, the seventeen cases red, nothing left behind, exit 0. Case 17 failed two checks,
+# both of the signal that lands before the command's id is noted.
+#
+# WHAT A BROKEN TOOL LEAVES BEHIND. A tool that does not stop its command leaves it. In that run cases
+# 3, 4, 5, 8, 11 and 17 left 22 processes that were running and would have ended by themselves. Case 7
+# left 18 that would not: it takes away the TERM and with it the CONT after it, so what the tool had
+# stopped to signal stays stopped. Nine of those were found after a run before this file looked for
+# them. So each case ends with a sweep: what the test started and is still there is named in the log,
+# killed, and looked for again, and this exits 1 if anything outlives that. A harness that is itself
+# killed does not get to its sweep.
 #
 # Nothing here builds, so it needs no place in a queue: about a minute a case on a quiet machine.
 set -u

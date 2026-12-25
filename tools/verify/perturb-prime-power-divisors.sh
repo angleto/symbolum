@@ -9,16 +9,21 @@
 #
 #   1. `1 < p` instead of `NUM_PRIME p`, so that what is lost is primality and not `0 < p`, which
 #      the proof also spends. False: 2 divides 4^1 and 2, 3, 4 and 6 divide 12^1, and none is a
-#      power of its base, which `ModularSpec` reads. **No test fails, none runs**: `ModularSpec`
-#      builds the chain in its constructor and aborts there, 0 tests run and 1 suite aborted, and
-#      that is the red. The message names the theory, `Modular`, and the term refused, `NUM_LT (SUC
-#      ZERO) p` for an antecedent, and not the lemma. That the lemma is `NUM_PRIME_POW_CANCEL`, where
-#      p not dividing d puts the whole power into the cofactor, is read in the proof: it is the one
-#      step left that asks the assumption for `NUM_PRIME p`.
+#      power of its base, which `ModularSpec` reads.
 #   2. `i <= e + 1` instead of `i <= e`. True of every divisor, so only a number that divides nothing
 #      here can tell: the test reads the conclusion at `p^(e + 1)` and must find it false.
 #
-# WHAT WAS SEEN: not run yet.
+# WHAT WAS SEEN, 2026-12-25, on a GitHub runner, run 51823285200. Control green, 1 of 1, both
+# perturbations exit 1, and every restore verified.
+#
+#   1. No test failed, because none ran: `ModularSpec` builds the chain in its constructor and aborted
+#      there, 0 tests run and 1 suite aborted, with "the standard chain does not build: in theory
+#      Modular: expected a proof of the implication's antecedent, found ((NUM_LT (SUC ZERO)) p)". The
+#      message names the theory and not the lemma. That the step is the one at
+#      `NUM_PRIME_POW_CANCEL`, where p not dividing d puts the whole power into the cofactor, is read
+#      in the proof: it is the only one left that asks the assumption for `NUM_PRIME p`.
+#   2. The chain built and the test failed, 1 of 1: "2, the power after 2^0: true was not equal to
+#      false".
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

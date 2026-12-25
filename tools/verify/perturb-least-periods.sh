@@ -10,15 +10,18 @@
 # builds, so what goes red is `TriangularSpec`, which reads the statement at an orbit that reaches the
 # looser bound. It has a control of its own.
 #
-# WHAT WAS SEEN, 2026-12-22, at `eefa45f0`: the control green, 1, 2, 4 and 5 exit 1 on a chain that
-# does not build, and the tree restored after each. 1 stops in `PERIOD_DIFFERENCE`, 2 in
-# `LEAST_PERIOD_EXISTS`, 4 in `LEAST_PERIOD_PRIME_POW`, 5 in `RULE_THIRTY_MAP_BIT_LEAST_PERIOD`, whose
-# bound `LINARITH` no longer reaches.
+# WHAT WAS SEEN, 2026-12-25, on a GitHub runner, run 51823285200: both controls green, 1 of 1, each
+# of the six exit 1, and the tree restored after each. The first five stop on a chain that does not
+# build, 1 in `PERIOD_DIFFERENCE`, 2 in `LEAST_PERIOD_EXISTS`, 3 in `LEAST_PERIOD_DIVIDES`, 4 in
+# `LEAST_PERIOD_PRIME_POW`, 5 in `RULE_THIRTY_MAP_BIT_LEAST_PERIOD`, whose bound `LINARITH` no longer
+# reaches. 6 built the chain and failed the test, 1 of 1, at `j = 0`.
 #
-# 3 says a second time that `p` is a period where the premise said that nothing smaller is, so the
-# premise keeps its four parts. Until 2026-12-25 the edit put the first three in parentheses, which
-# made them one part, and the run stopped on an index out of bounds, before any step had asked for
-# the minimality. NOT RUN YET as it is now.
+# 3 says a second time that `p` is a period where the premise said that no smaller number is, so the
+# premise keeps its four parts, and it stops where the minimality is spent: at the instance `0 < g /\
+# g < p ==> ~(g is a period)` for `g` the greatest common divisor, with the clause of a period where
+# that one was. Until that day the edit put the first three parts in parentheses, which made them
+# one, and the run stopped on an index out of bounds before any step had asked. That the statement
+# is false without the minimality, and not only this proof stopped, is `PeriodsSpec`'s to show.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

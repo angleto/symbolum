@@ -6,7 +6,9 @@
 # table is a photograph no test takes again, so the figures in it cannot say which was counted.
 # `VolumeSpec` "from its own standing" gives every standing a number of its own and must go red.
 #
-# WHAT WAS SEEN: not run yet.
+# WHAT WAS SEEN, 2026-12-25, on a GitHub runner, run 51823285200. Control green, 1 of 1; the
+# perturbation red, 1 of 1, the row holding `33 of 36, 91.7%` where the test has `32 of 36, 88.9%`;
+# the restore verified.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

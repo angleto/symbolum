@@ -30,6 +30,11 @@
 # the definition chooses" alone; 4 refuted `NUM_FACT_SUC` at `n = 4` and five that rest on the
 # factorial; 5 refuted `COSH_SQUARED` and `EXP_CONVOLUTION` and failed "what would decide it". The
 # library guard put 1268 lemmas to the model and 528 were answered. The tree was restored after each.
+#
+# AND ON 2026-12-25, on a GitHub runner, run 51823285200, with the last four: both controls green, 83 of
+# 83 and 1 of 1, the nine exit 1 and the tree restored after each. The first five failed the tests
+# named above, 1 and 5 others beside them. 6 to 9 failed "the value ends", each at its first point:
+# `sqrt (neg 4)`, `ln 0`, `NUM_GCD 0 0` and `NUM_VALUATION 0 0` had the value nought.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
