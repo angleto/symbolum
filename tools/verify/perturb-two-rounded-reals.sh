@@ -2,8 +2,8 @@
 # Two rounded reals that share one `Double` were read as equal, and refuted a true strict inequality.
 #
 # `!x:real. sinh x < cosh x` came back with a counterexample at `x = 93.4`, `docs/adr/0100`. Each
-# perturbation puts back one part of that. What went red is what was seen on 2026-12-25 at
-# `bf445644`, with the control green over the same three suites, 79 tests:
+# perturbation puts back one part of that. What went red under the first eight is what was seen on
+# 2026-12-25 at `bf445644`, with the control green over the three suites this ran then, 79 tests:
 #
 #   1-coincidence-is-equality  the comparison as it was, equal wherever the difference is nought.
 #                              "refute nothing" in `RefutationSpec`, on `sinh x < cosh x`, and in
@@ -31,6 +31,31 @@
 #                              exactly", on `1 <= x ==> x < Power x 2`, and "keep an error off
 #                              nought", on its control `Power 2 30`.
 #
+# The rest are about what is decided by evaluating it and not sampled, `sinh 94 < cosh 94`. The ninth
+# and the tenth were seen on 2026-12-25 at `28ec143a`, with the control green over the four suites
+# below, 98 tests:
+#
+#   9-decided-by-one-reading   the decision as it was, by the reading with the tolerance alone. "not be
+#                              called false by a coincidence of two rounded reals", "not be called
+#                              impossible, or false at any point", "decide nothing where the two
+#                              readings of an assignment differ" and "not call a premise false where
+#                              only the reading without the tolerance does" in `RefutationSpec`, and
+#                              in `AskSpec` "not be called impossible where the model cannot tell".
+#   10-natural-by-one-reading  a closed natural as it was, `COND (sinh 94 < cosh 94) 1 2` read as two.
+#                              The first two of those, each on its claims with a `COND` and no other.
+#
+# These four are written and not run yet, so what is said of them is what they change and not what
+# was seen:
+#
+#   11-no-answer-is-a-failure  an assignment with no answer is counted as one where a premise failed,
+#                              so a count that did not reach every assignment is a decision.
+#   12-strict-reading-alone    the decision by the reading without the tolerance alone.
+#   13-set-judged-whole        the two readings compared on the set and not on each premise.
+#   14-failed-by-one-reading   a premise false at a point by the tolerance alone is counted there.
+#
+# It ends with status 0 whatever was seen: what is read is the log, which says `verdict: red` and the
+# tests that failed for each case, and must say `### exit 0` for the control.
+#
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -44,7 +69,7 @@ M=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Model.scala
 E=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Evaluate.scala
 R=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Refutation.scala
 T=garden.xeno.symbolum.tactics
-SPEC="tactics/testOnly $T.RefutationSpec $T.EvaluateSpec $T.RefutationCorpusSpec"
+SPEC="tactics/testOnly $T.RefutationSpec $T.EvaluateSpec $T.RefutationCorpusSpec $T.AskSpec"
 
 run() { n="$1"; shift
   echo "################ $n" >> "$LOG"
@@ -87,5 +112,29 @@ run 7-corner-only "$R" \
 run 8-power-never-exact "$M" \
   'exact(Some(base)).flatMap(go(Quantity.One, _, exponent))' \
   'exact(Some(base)).flatMap(go(Quantity.One, _, exponent)).filter(_.error > 0.0)'
+
+run 9-decided-by-one-reading "$R" \
+  'together(rest, assignment) match {' \
+  'evaluate.all(rest, assignment) match {'
+
+run 10-natural-by-one-reading "$R" \
+  'agreed(_.value(number, Map.empty).collect { case Model.Whole(value) => value })' \
+  'evaluate.value(number, Map.empty).collect { case Model.Whole(value) => value }'
+
+run 11-no-answer-is-a-failure "$R" \
+  'case None => search(tail, answered)' \
+  'case None => search(tail, answered + 1)'
+
+run 12-strict-reading-alone "$R" \
+  'together(rest, assignment) match {' \
+  'unbanded.all(rest, assignment) match {'
+
+run 13-set-judged-whole "$R" \
+  'together(rest, assignment) match {' \
+  'agreed(_.all(rest, assignment)) match {'
+
+run 14-failed-by-one-reading "$R" \
+  'val failed = premises.exists(premise => agreed(_.proposition(premise, assignment)).contains(false))' \
+  'val failed = premises.exists(premise => evaluate.proposition(premise, assignment).contains(false))'
 
 git status --porcelain >> "$LOG"
