@@ -359,6 +359,11 @@ jobs:
       - name: commit-intent, one push per answer it can give
         run: sh tools/commit-intent-test.sh
 
+      # The `build` job points this at the archive it packages, which has one answer there. The
+      # archives that matter are the ones that must never be published, so they are made here.
+      - name: distribution-licences, one archive per answer it can give
+        run: sh tools/distribution-licences-test.sh
+
       # Nothing in CI runs the harnesses under `tools/verify`, so the tool they all call is checked
       # here or nowhere. The states that matter are a run killed part way and a run that will not
       # end, and what they must leave behind is a file identical to the one that was there.
@@ -539,6 +544,21 @@ jobs:
       # holding. One step reporting both would make a reader decode which.
       - name: Every unqualified link resolves inside the entity that writes it
         run: sh tools/scaladoc-scope.sh
+
+      # Packaged here and not only by the release, because this is what finds a library whose licence
+      # nobody has read: the packaging refuses it, on the change that brought it in.
+      #
+      # The two checks read the finished files. The archives published before this step existed fail
+      # the first and the jars on Maven Central fail the second, as the test in `shell-tools` records;
+      # what each of them says of every way a copy can be wrong is held there.
+      - name: Package the distribution and the published jars
+        run: sbt packageSrc packageDoc "dist/Universal/packageZipTarball"
+
+      - name: The distribution carries every licence it has to
+        run: python3 -I tools/distribution_licences.py archive target/out/jvm/scala-3.3.5/symbolum-dist/universal/symbolum-*.tgz
+
+      - name: Every jar of this build carries its own licence
+        run: python3 -I tools/distribution_licences.py jars target/out/jvm/scala-3.3.5/symbolum-*/*.jar
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

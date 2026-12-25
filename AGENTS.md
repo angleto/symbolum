@@ -328,6 +328,14 @@ session named would be a different tool with the same name.
   failed activity. **It cannot stop a search**: one that outlives its caller keeps its slot until it
   ends, because no procedure looks at a deadline. `docs/temporal-worker.md` is the reference and
   `docs/adr/0094` the decision.
+- **Packaging the distribution, and checking that it carries its licences:**
+  `tools/sbt dist/Universal/packageZipTarball`, then
+  `python3 -I tools/distribution_licences.py archive` with the `.tgz` it wrote under
+  `target/out/jvm/scala-3.3.5/symbolum-dist/universal/`. Packaging generates the list of the
+  libraries of others from the resolution and refuses when it cannot place one, naming it. **When a
+  library moves, the refusal names the entry of `modules/dist/licences/recorded.txt` to read again**:
+  open its `source` at the new version, replace the text if it changed, and then move the version. An
+  entry moved without that reading is a claim nobody checked. `docs/adr/0105` is the decision.
 - **Looking for a lemma, by name or by shape:**
   `tools/sbt "tactics/runMain garden.xeno.symbolum.tactics.Find SUM"`, or
   `tools/sbt "tactics/runMain garden.xeno.symbolum.tactics.Find x:real + y:real = y + x"`. It puts the query to all

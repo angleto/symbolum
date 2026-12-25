@@ -172,6 +172,17 @@ jobs:
       - name: Build the distribution
         run: sbt "dist/Universal/packageZipTarball"
 
+      # Before either artifact leaves, because neither can be taken back: Maven Central keeps a version
+      # for good, and an archive attached to a release has been downloaded by the time somebody opens
+      # it. CI asked the same of this commit's jars; these are the ones that are published.
+      - name: Both artifacts carry the licences they have to
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          python3 -I tools/distribution_licences.py archive \
+            "target/out/jvm/scala-3.3.5/symbolum-dist/universal/symbolum-${VERSION}.tgz"
+          python3 -I tools/distribution_licences.py jars target/sona-staging
+
       - name: Send the libraries to Maven Central
         env:
           SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
