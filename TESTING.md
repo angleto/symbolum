@@ -49,6 +49,9 @@ sbt compile
 # Run the whole suite
 sbt test
 
+# Before a commit: the guards over the repository's text, without building the prover
+tools/first-rung.sh
+
 # Run the suite of one module
 sbt core/test
 
@@ -93,8 +96,9 @@ sh tools/coverage-gate.sh
 **It is a script and not the four sbt commands**, because the four are a sequence and sbt stops
 at the first that fails: `coverageReport` does not run when `test` is red, and the log said
 nothing about the floors having gone unasked. The script ends on a verdict naming which of three
-things happened — asked and held, asked and one fell, or **never asked** — and prints the third
-from a signal handler too, so a run that is killed part way says so as well. It decides by
+things happened — asked and held, asked and one fell, or **never asked**. A run killed part way on
+your own machine says so from a signal handler; one the CI runner cancels cannot, and there a step
+that always runs asks `sh tools/coverage-gate.sh --verdict` instead. It decides by
 whether a report of this run's own vintage exists per module rather than by the exit code, since
 a run killed before `coverageReport` and a run whose floor fell are both non-zero.
 `tools/coverage-gate-test.sh` holds every branch of it against stubs.
