@@ -66,14 +66,30 @@ so the processor times are worth something and the times on the wall are not:
 - **A report does not depend on what the process does beside it or did before.** Four documents of
   seven theorems, checked four at once and one by one, twice each: the same bytes. Five documents
   of a consumer, 31 theorems, checked twice in one process and a third time after it had met more than
-  8192 atoms: the same bytes. A claim over atoms first met after those 8192 did become dearer, and
-  that is repaired where it was, in the leaves `Conv.refl` shares.
+  8192 atoms: the same bytes. A claim over atoms first met after those 8192 did become dearer: proved
+  by rewriting, 47 inferences where the same claim over names met before cost 46. That was measured on
+  the rewriting of 7.0.17 called directly and not through `symbolum-check`, and it is repaired where it
+  was, in the leaves `Conv.refl` shares. A claim proved by `ring` does not move, whatever came before.
 - **Memory.** After a full collection the heap held 578 MB with the chain built, 594 after five documents
-  and 594 after ten, checked one at a time. What two heavy documents at once need beside that is not
-  measured yet, and the two gigabytes the launcher gives are a guess until it is.
+  and 594 after ten, checked one at a time. The two heaviest of them checked at once, in the two
+  gigabytes the launcher gives, never left more than 651 MB behind a collection in 376 of them, and 594
+  after a full one: a document leaves next to nothing, and what a check makes is mostly gone at the
+  next collection. So the two gigabytes are three times what was seen live. They are not a bound: a
+  search can make a term of any size, and an exhausted heap ends the process.
 - **What a second check costs.** The same five documents took 90 s of processor together the first time and
   87 the second, with the chain already there: what is saved is the chain, 104 s, and not the
   document.
+
+And on the same day through the two launchers, on a runner of GitHub's with nothing else running, from
+the command to its verdict, each document alone:
+
+| Document | `symbolum-check` | `symbolum-recheck` |
+| --- | --- | --- |
+| three claims | 31.5 s | 0.8 s |
+| `Reproduced`, published here | 32.5 s | 1.1 to 1.4 s |
+| 3000 claims by `ring` | 36.0 s | 4.4 to 4.8 s |
+
+The process was ready 37 s after it was started. About 0.7 s of each answer is the command's own Java.
 
 ## What this does not do
 

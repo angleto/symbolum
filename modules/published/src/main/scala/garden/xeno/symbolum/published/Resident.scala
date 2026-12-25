@@ -51,7 +51,9 @@ private[published] final class Resident private (address: Address, settings: Res
     // Not on this thread, which waits for the end: told to stop, a process ends whatever it is doing.
     Daemons.newThread { () =>
       try {
-        chain.complete(build)
+        val built = build
+        state.updateAndGet(_.touchedNow)
+        chain.complete(built)
         say(s"ready, ${settings.slots} checks at once")
       } catch {
         case fault: Throwable =>
@@ -146,7 +148,8 @@ private[published] final class Resident private (address: Address, settings: Res
         // With every slot lost, nothing will ever start the ones that wait.
         if (lost.size == settings.slots) now.questions.foreach(_.answer.complete(NoVerdict("the process is ending, and no slot is left to check it")))
       }
-      if (now.idle(settings.idle) && state.getAndUpdate(at => if (at.idle(settings.idle)) at.ending("idle") else at).idle(settings.idle))
+      // Building is not idling: the time counts from when it could first have answered.
+      if (chain.isDone && now.idle(settings.idle) && state.getAndUpdate(at => if (at.idle(settings.idle)) at.ending("idle") else at).idle(settings.idle))
         ended.complete(Ended(s"nothing asked for ${settings.idle.toCoarsest}", 0))
       now.closing.filter(_ => now.questions.forall(_.answer.isDone)).foreach { why =>
         // Answered and not yet sent is a caller that does not read, or one being written to now.
@@ -269,6 +272,7 @@ private[published] object Resident {
     def starting(question: Question, at: Running): State = copy(running = running + (question -> at))
     def finished(question: Question): State = copy(running = running - question, answered = answered + 1, touched = System.nanoTime())
     def without(question: Question): State = copy(questions = questions.filterNot(_ == question))
+    def touchedNow: State = copy(touched = System.nanoTime())
     def ending(why: String): State = if (closing.isDefined) this else copy(closing = Some(why))
     def idle(after: FiniteDuration): Boolean =
       closing.isEmpty && questions.isEmpty && running.isEmpty && System.nanoTime() - touched > after.toNanos

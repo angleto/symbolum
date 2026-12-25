@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 import java.util.concurrent.CountDownLatch
 
 import scala.concurrent.ExecutionContext.Implicits.global
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.concurrent.{Await, Future, blocking}
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
@@ -17,7 +17,7 @@ import scala.util.Using
 import org.scalatest.concurrent.Eventually
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import org.scalatest.time.{Millis, Seconds, Span}
+import org.scalatest.time.Span
 
 import garden.xeno.symbolum.kernel.{Term, Type}
 import garden.xeno.symbolum.logic.Conv
@@ -32,7 +32,18 @@ import garden.xeno.symbolum.tactics.Elaborate
 class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
   import Resident.{Checking, Ended, Settings}
 
-  implicit override val patienceConfig: PatienceConfig = PatienceConfig(Span(60, Seconds), Span(20, Millis))
+  /**
+   * How long anything that needs no chain is waited for before the test is red. On a quiet machine
+   * the longest of these tests took 1.8 seconds in all, waits made on purpose included. At a load of
+   * 112 on 8 cores the longest took 32, several waits together, so no single one is near a minute
+   * there and half a minute would have been. It was ten in places, and a broken process waited them out.
+   */
+  private val Soon = 60.seconds
+
+  /** The same for what builds the chain: 50 seconds on a quiet machine, and 30 minutes at that load. */
+  private val WithTheChain = 2.hours
+
+  implicit override val patienceConfig: PatienceConfig = PatienceConfig(Span.convertDurationToSpan(Soon), Span.convertDurationToSpan(20.millis))
 
   private val Build = "0123456789abcdef" * 4
   private val quick = Settings(grace = 1.second, tick = 20.millis)
@@ -45,25 +56,25 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     finally Using.resource(Files.walk(parent))(_.iterator.asScala.toVector).reverse.foreach(Files.delete)
   }
 
-  private final class Kept(val address: Address, val said: java.util.Queue[String], val ending: Future[Either[String, Ended]]) {
+  private final class Kept(val address: Address, val said: java.util.Queue[String], val ending: Future[Either[String, Ended]], within: FiniteDuration = Soon) {
     def ask(arguments: String*): Outcome = from(Path.of("/"), arguments*)
     /** Bounded, because what is asked here is often whether an answer comes at all. */
     def from(directory: Path, arguments: String*): Outcome =
-      Await.result(Future(blocking(Recheck.run(arguments.toVector, address, directory, said.add(_), 30.seconds)(_ => cold))), 10.minutes)
-    def end: Either[String, Ended] = Await.result(ending, 1.minute)
+      Await.result(Future(blocking(Recheck.run(arguments.toVector, address, directory, said.add(_), Soon)(_ => cold))), within)
+    def end: Either[String, Ended] = Await.result(ending, Soon)
   }
 
-  private def keep(address: Address, settings: Settings = quick, intact: () => Boolean = () => true)(chain: => Checking): Kept = {
+  private def keep(address: Address, settings: Settings = quick, intact: () => Boolean = () => true, within: FiniteDuration = Soon)(chain: => Checking): Kept = {
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
-    val kept = new Kept(address, said, Future(blocking(Resident.serve(address, settings, intact, said.add(_))(chain))))
+    val kept = new Kept(address, said, Future(blocking(Resident.serve(address, settings, intact, said.add(_))(chain))), within)
     eventually(Files.exists(address.socket) || kept.ending.isCompleted shouldBe true)
     kept
   }
 
   /** A process at an address of its own, told to stop afterwards if it has not ended. */
-  private def keeping[A](settings: Settings = quick, intact: () => Boolean = () => true)(chain: => Checking)(body: Kept => A): A =
+  private def keeping[A](settings: Settings = quick, intact: () => Boolean = () => true, within: FiniteDuration = Soon)(chain: => Checking)(body: Kept => A): A =
     meeting { address =>
-      val kept = keep(address, settings, intact)(chain)
+      val kept = keep(address, settings, intact, within)(chain)
       try body(kept)
       finally { kept.ask("--stop"); kept.end }
     }
@@ -75,12 +86,14 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     // Every sample alone and all of them together, in both forms, then the refusals of the command
     // line. The process is asked, the test's own `Check` answers beside it, and then the process
     // meets more atoms than the 8192 at which a proof's price used to move (`Leaves` in `logic`)
-    // and is asked again; the second time with the names of the claims changed, because on the old
-    // table only a claim over atoms first met past the bound became dearer.
+    // and is asked again; the second time with the names of a claim changed, because on the old
+    // table only a claim over atoms first met past the bound became dearer. That claim is proved by
+    // rewriting, which asks the table for the names it walks over. Proved by `ring`, as it was first,
+    // it says nothing: on the released 7.0.17 such a claim keeps its price after 3000 others.
     Samples.within { directory =>
       val files = Samples.Texts.map { case (name, _) => s"$name.sym" }
       val asked = files.map(Vector(_)) ++ Vector(files, "--json" +: files, Vector("nowhere.sym"), Vector("--jsno", files.head), Vector("--json"))
-      keeping(Settings()) { Elaborate.standard; (arguments, from) => Check.run(arguments, from) } { kept =>
+      keeping(Settings(), within = WithTheChain) { Elaborate.standard; (arguments, from) => Check.run(arguments, from) } { kept =>
         def answers = asked.map(arguments => arguments -> kept.from(directory, arguments*))
         val before = answers
         before shouldBe asked.map(arguments => arguments -> Check.run(arguments, directory))
@@ -88,11 +101,18 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
         before.flatMap(_._2.err) should not be empty
 
         def renamed(name: String): String = {
-          Samples.write(directory, "Renamed", s"theorem SAME : !$name:real. !other_$name:real. $name + other_$name = other_$name + $name by ring\n")
-          kept.from(directory, "Renamed.sym").out.mkString("\n").replace(name, "x")
+          val (a, b, c) = (s"a_$name", s"b_$name", s"c_$name")
+          Samples.write(directory, "Renamed",
+            s"""theorem SAME : !$a:num. !$b:num. !$c:num. ($a + 0) * $c + ($b + 0) * $c = $a * $c + $b * $c
+               |proof
+               |  fix $a $b $c
+               |  by rewrite NUM_ADD_ZERO
+               |qed
+               |""".stripMargin)
+          kept.from(directory, "Renamed.sym").out.mkString("\n").replace(s"_$name", "")
         }
         val price = renamed("early")
-        price should include("inferences")
+        price should include("line 1: theorem SAME: proved")
         val met = Vector.tabulate(10000)(i => Conv.refl(Term.variable(s"met $i", Type.Bool)))
 
         answers shouldBe before
@@ -105,7 +125,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
 
   it should "read an import that changed on the disk since the last time" in {
     Samples.within { directory =>
-      keeping(Settings()) { Elaborate.standard; (arguments, from) => Check.run(arguments, from) } { kept =>
+      keeping(Settings(), within = WithTheChain) { Elaborate.standard; (arguments, from) => Check.run(arguments, from) } { kept =>
         kept.from(directory, "Importing.sym").status shouldBe 0
         Samples.write(directory, "Local", Samples.Local.replace("TWICE_N 0 = 0", "TWICE_N 0 = SUC 0"))
         kept.from(directory, "Importing.sym").status shouldBe 1
@@ -121,7 +141,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       val answer = Future(blocking(kept.ask("A.sym")))
       eventually(kept.ask("--status").out.head should include("building the chain; 0 of 2 slots in use, 1 waiting"))
       built.countDown()
-      Await.result(answer, 1.minute) shouldBe proved
+      Await.result(answer, Soon) shouldBe proved
       kept.ask("--status").out.head should include("ready; 0 of 2 slots in use, 0 waiting, 1 answered")
     }
   }
@@ -136,7 +156,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     kept.ask("--stop").status shouldBe 0
     kept.end shouldBe Right(Ended("told to stop", 0))
     built.countDown()
-    Await.ready(waiting, 1.minute)
+    Await.ready(waiting, Soon)
   }
 
   it should "not wait for another check that is running" in {
@@ -147,14 +167,14 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       kept.ask("short.sym").out shouldBe Vector("short.sym")
       long.isCompleted shouldBe false
       held.countDown()
-      Await.result(long, 1.minute).out shouldBe Vector("long.sym")
+      Await.result(long, Soon).out shouldBe Vector("long.sym")
     }
   }
 
   "The command" should "check by itself, and say so, where no process keeps its build" in meeting { address =>
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
     def ask(address: Address, arguments: String*) =
-      Recheck.run(arguments.toVector, address, Path.of("/"), said.add(_), 30.seconds)(files => Outcome(0, "cold" +: files, Vector.empty))
+      Recheck.run(arguments.toVector, address, Path.of("/"), said.add(_), Soon)(files => Outcome(0, "cold" +: files, Vector.empty))
 
     ask(address, "--json", "A.sym").out shouldBe Vector("cold", "--json", "A.sym")
     said.asScala.toVector shouldBe Vector("no process keeps this build's chain; checking here, which builds the chain first")
@@ -177,7 +197,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     Address.prepare(address.directory) shouldBe None
     ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(address.socket)).close()
     Files.exists(address.socket) shouldBe true
-    Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => (), 30.seconds)(_ => cold) shouldBe cold
+    Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => (), Soon)(_ => cold) shouldBe cold
 
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
     val kept = new Kept(address, said, Future(blocking(Resident.serve(address, quick, () => true, said.add(_))((_, _) => proved))))
@@ -194,7 +214,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       Using.resource(ServerSocketChannel.open(StandardProtocolFamily.UNIX)) { server =>
         server.bind(UnixDomainSocketAddress.of(address.socket))
         Future(blocking(Using.resource(server.accept()) { caller => Wire.receiver(caller)(); write(caller) }))
-        try Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => (), 30.seconds)(_ => cold)
+        try Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => (), Soon)(_ => cold)
         finally Files.delete(address.socket)
       }
 
@@ -283,7 +303,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       kept.ask("new.sym") shouldBe cold
       beside.isCompleted shouldBe false
       held.countDown()
-      Await.result(beside, 1.minute) shouldBe proved
+      Await.result(beside, Soon) shouldBe proved
       kept.end.map(_.status) shouldBe Right(1)
       over.set(true)
     }
@@ -293,7 +313,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     val over = new AtomicBoolean
     keeping(quick.copy(limit = 200.millis)) { (_, _) => Iterator.continually(over.get).find(identity); proved } { kept =>
       val asked = Vector.fill(3)(Future(blocking(kept.ask("endless.sym"))))
-      asked.map(Await.result(_, 1.minute).status).distinct shouldBe Vector(Recheck.NoVerdict)
+      asked.map(Await.result(_, Soon).status).distinct shouldBe Vector(Recheck.NoVerdict)
       kept.end.map(_.status) shouldBe Right(1)
       over.set(true)
     }
@@ -335,19 +355,24 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     val waiting = Future(blocking(kept.ask("A.sym")))
     eventually(kept.ask("--status").out.head should include("1 waiting"))
     fail.countDown()
-    Await.result(waiting, 1.minute).err.head should include("no chain today")
+    Await.result(waiting, Soon).err.head should include("no chain today")
     kept.end shouldBe Right(Ended("the chain did not build: java.lang.IllegalStateException: no chain today", 1))
   }
 
-  it should "end by itself when nobody asks, and not while a check runs" in {
-    val held = new CountDownLatch(1)
+  it should "end by itself when nobody asks, and neither while it builds nor while a check runs" in {
+    // The question is there before the chain is, so that no machine is slow enough to let the process
+    // idle in between: with a chain that took no time this was red at a load of 118 on 8 cores.
+    val (built, held) = (new CountDownLatch(1), new CountDownLatch(1))
     meeting { address =>
-      val kept = keep(address, quick.copy(idle = 300.millis)) { (_, _) => held.await(); proved }
+      val kept = keep(address, quick.copy(idle = 300.millis)) { built.await(); (_, _) => held.await(); proved }
+      Thread.sleep(1000)
       val long = Future(blocking(kept.ask("A.sym")))
+      eventually(kept.ask("--status").out.head should include("1 waiting"))
+      built.countDown()
       Thread.sleep(1500)
       kept.ending.isCompleted shouldBe false
       held.countDown()
-      Await.result(long, 1.minute) shouldBe proved
+      Await.result(long, Soon) shouldBe proved
       kept.end.map(_.status) shouldBe Right(0)
     }
   }
@@ -367,7 +392,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       eventually(kept.ask("--status").out.head should include("1 waiting"))
       kept.ask("four.sym") shouldBe cold
       held.countDown()
-      (running :+ third).map(Await.result(_, 1.minute)).distinct shouldBe Vector(proved)
+      (running :+ third).map(Await.result(_, Soon)).distinct shouldBe Vector(proved)
       ran.asScala.toVector shouldBe Vector("one.sym", "two.sym", "three.sym")
     }
   }
@@ -390,7 +415,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     Resident.serve(address, quick, () => true, _ => ())((_, _) => proved).left.getOrElse("") should include("can be entered by others")
     Files.createFile(address.socket)
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
-    Recheck.run(Vector("A.sym"), address, Path.of("/"), said.add(_), 30.seconds)(_ => cold) shouldBe cold
+    Recheck.run(Vector("A.sym"), address, Path.of("/"), said.add(_), Soon)(_ => cold) shouldBe cold
     said.peek should include("can be entered by others")
     Files.delete(address.socket)
 

@@ -9,7 +9,14 @@
 # 5. a file replaced while a check runs does not void its answer;
 # 6. a check whose caller went away is started all the same;
 # 7. what is left of an answer cut short is read as an answer;
-# 8. one thread serves every caller, so one that stops reading its answer holds the next.
+# 8. one thread serves every caller, so one check that runs holds every other question;
+# 9. the leaves of a proof stop being shared past 8192 atoms, as they did until 2026-12-25, so the
+#    price a process prints depends on what it met before;
+# 10. a process counts as idle while it is still building its chain.
+#
+# The control runs every test. A case runs the one test that is about it and no other: a broken
+# process makes the others wait their limits out, and case 8, which stops almost everything, turned
+# seven red, so its exit code did not say which of them guards the property.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -22,9 +29,9 @@ SRC=modules/published/src/main/scala/garden/xeno/symbolum/published
 SPEC='published/testOnly garden.xeno.symbolum.published.RecheckSpec'
 LOG="$OUT/recheck.log"
 
-run() { # name, file, find, replace
+run() { # name, part of the test's name, file, find, replace
   echo "################ $1" >> "$LOG"
-  "$P" "$SRC/$2" "$3" "$4" -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+  "$P" "$3" "$4" "$5" -- ./tools/sbt -batch "$SPEC -- -z \"$2\"" >> "$LOG" 2>&1
   echo "### exit $? for $1" >> "$LOG"
 }
 
@@ -32,29 +39,36 @@ echo "################ 0-control" >> "$LOG"
 ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 0-control" >> "$LOG"
 
-run 1-no-prices Resident.scala 'if (intact()) Answered(outcome)' \
+run 1-no-prices "print the bytes the checker prints" "$SRC/Resident.scala" 'if (intact()) Answered(outcome)' \
   'if (intact()) Answered(outcome.copy(out = outcome.out.map(_.replaceAll("inferences\"?: ?[0-9]+", ""))))'
 
-run 2-another-build-answered Resident.scala \
+run 2-another-build-answered "where no process keeps its build" "$SRC/Resident.scala" \
   'case build +: _ if build != address.build' 'case build +: _ if build.isEmpty'
 
-run 3-no-limit Resident.scala \
+run 3-no-limit "after a check past its limit" "$SRC/Resident.scala" \
   '> settings.limit.toNanos }.keySet' '> Long.MaxValue - 1 }.keySet'
 
-run 4-an-error-is-forgotten Resident.scala \
+run 4-an-error-is-forgotten "after one that ended in an error" "$SRC/Resident.scala" \
   'case fault: Error => close(s"a check ended in $fault"); NoVerdict' 'case fault: Error => NoVerdict'
 
-run 5-a-replaced-file-is-not-seen Resident.scala \
+run 5-a-replaced-file-is-not-seen "started from is replaced" "$SRC/Resident.scala" \
   'if (intact()) Answered(outcome)' 'if (true) Answered(outcome)'
 
-run 6-checked-for-nobody Resident.scala \
+run 6-checked-for-nobody "whose caller went away" "$SRC/Resident.scala" \
   'if (!state.get.running.contains(question)) question.answer.complete(NoVerdict("nobody was waiting for it"))' '()'
 
-run 7-half-an-answer Wire.scala \
+run 7-half-an-answer "take half an answer for none" "$SRC/Wire.scala" \
   'if (bytes.length < size) throw new EOFException(s"${bytes.length} bytes of $size") else new String(bytes, UTF_8)' \
   'new String(bytes, UTF_8)'
 
-run 8-one-thread-for-all Resident.scala \
+run 8-one-thread-for-all "not wait for another check that is running" "$SRC/Resident.scala" \
   'Thread.ofVirtual().start(() => converse(caller))' 'converse(caller)'
+
+run 9-a-price-with-a-memory "print the bytes the checker prints" \
+  modules/logic/src/main/scala/garden/xeno/symbolum/logic/Leaves.scala \
+  'if (Option(table.putIfAbsent' 'if (table.size >= 8192 || Option(table.putIfAbsent'
+
+run 10-idle-while-it-builds "neither while it builds" "$SRC/Resident.scala" \
+  'if (chain.isDone && now.idle' 'if (now.idle'
 
 git status --porcelain >> "$LOG"
