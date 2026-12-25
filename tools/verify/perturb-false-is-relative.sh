@@ -71,10 +71,10 @@ run "6-session-forgets-a-refusal" "$ELABORATE" \
 
 # 7. an axiom known to be false is a premise of the search again, and the search answers
 run "7-false-axiom-is-sampled" "$ELABORATE" \
-  'case _ if failing.nonEmpty => Refuted(Refuted.Contradictory, Remedy.failing(failing).message)' \
+  'case _ if failing.nonEmpty => Refuted(Refuted.Contradictory, Remedy.failing(failing))' \
   'case _ if failing.nonEmpty =>
             val sampled = refutation.counterexample(facts ++ believed.collect { case (axiom, Some(false)) => axiom }, goal)
-            Refuted(Refuted.kind(sampled), Remedy.of(sampled).message)' \
+            Refuted(Refuted.kind(sampled), Remedy.of(sampled))' \
   -- ./tools/sbt -batch "$SUITE"
 
 # 8. the axioms of the domain are premises of a model of it
