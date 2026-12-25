@@ -2,13 +2,28 @@
 # Put back a session that holds the axioms of a document it imported as facts and not in its theory, so
 # that a claim that follows from them is called false and two documents declaring one name prove F.
 #
-# The control is the unperturbed suites. The first perturbation makes only an import's definitions and
-# compares what it declares with nothing, which is the defect as it stood; the second declares its types and constants and forgets its axioms, which is
-# the defect in the form a partial repair would leave; the third has the axioms in the theory and not in
-# the vocabulary a price and `settle` read, so that a session prices them unlike a document. The fourth
-# reads and checks again a document the session holds, so that one edited in between brings an axiom the
-# theory does not hold. The fifth ignores what an import says is shared; the sixth leaves the first
-# document of a refused import in the session.
+# What went red is what was seen on 2026-12-25 at `4eb95297`, all six in one run on a CI runner, with
+# the control green over the two suites below, 54 tests. The two sessions of `RelativeFalsitySpec` are
+# "not be called false where they contradict each other" and "be told which axiom it follows from where
+# one is false", over the axioms of a document the session imported; the rest is `SessionDomainSpec`.
+#
+#   1-definitions-alone     an import makes its definitions and nothing of its domain, and what it
+#                           declares is compared with nothing: the defect as it stood. Fourteen, the two
+#                           sessions among them and the two where F is proved, "prove F through no order
+#                           of the imports" and "not meet the axiom of a document about it".
+#   2-axioms-not-asserted   the types and constants are declared and the axioms forgotten, which is
+#                           where a partial repair would leave it. Seven, the two sessions among them and
+#                           "price a theorem as a document that imports it does". F is not proved, since
+#                           the second declaration of the name is refused.
+#   3-domain-not-kept       the theory holds the axioms, and the vocabulary a price and `settle` read
+#                           does not. The same seven; the two sessions are red here for the axiom's name,
+#                           which the reason then does not give, and not for a `false:`.
+#   4-read-again            a document the session holds is read and checked again. "not bring other
+#                           axioms in through a later import", on a document edited in between.
+#   5-sharing-ignored       `sharing` is read and not used. "enter it where the import says the name is
+#                           one" and "be shared again by a session that imports a document sharing it".
+#   6-half-an-import        a refused import leaves its first document in the session. The second of
+#                           those two, which is the one whose refusal comes after a document was taken.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
