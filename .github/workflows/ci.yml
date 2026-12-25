@@ -356,8 +356,13 @@ jobs:
   #
   # `always()` is what lets a job run after a need that failed, and the comparison is what keeps it
   # out of a green run, where it reads as skipped. It asks the script and holds no sentence of its
-  # own. What it cannot cover is a run cancelled before any job began, as one that waited behind a
-  # newer push is.
+  # own. Seen on 2026-12-25 on two throwaway branches, the sentence in the log and in an annotation
+  # each time: run 51816140919, the guards cut by a limit of one minute, with a red job and a green
+  # one beside them as controls; and run 51816152160, cancelled as a whole while the guards ran,
+  # where this job started 6 seconds after they ended and the coverage job never did.
+  #
+  # What it cannot cover is a run cancelled before any job began, as one that waited behind a newer
+  # push is. Not measured: a run cancelled by force, which GitHub says passes over `always()`.
   coverage-unasked:
     name: The coverage floors, when the guards stop the run before them
     runs-on: ubuntu-latest
