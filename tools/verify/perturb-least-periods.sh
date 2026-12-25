@@ -1,10 +1,14 @@
 #!/bin/sh
 # Fire the proofs at weakened hypotheses: the periods of a sequence, `PERIOD_DIFFERENCE` to `LEAST_PERIOD_PRIME_POW` in `Periods`, and the least period of a bit of Rule 30's orbit, `RULE_THIRTY_MAP_BIT_LEAST_PERIOD` in `RuleThirty`.
 #
-# Each perturbation weakens one published statement's hypothesis, or strengthens its bound, and
+# Each of the first five weakens one published statement's hypothesis, or strengthens its bound, and
 # edits the proof only as far as it must to assume the weaker statement, so what goes red is the first
 # step that needed what was taken away. The control is the same test in the same tree, and it must be
 # green. One test and not the suite, because every test builds the chain that failed again.
+#
+# The sixth loosens a bound, `e <= j + 2` for `e <= j + 1`. What is left is a theorem and the chain
+# builds, so what goes red is `TriangularSpec`, which reads the statement at an orbit that reaches the
+# looser bound. It has a control of its own.
 #
 # WHAT WAS SEEN, 2026-12-22, at `eefa45f0`: the control green, 1, 2, 4 and 5 exit 1 on a chain that
 # does not build, and the tree restored after each. 1 stops in `PERIOD_DIFFERENCE`, 2 in
@@ -70,5 +74,18 @@ echo "################ 5-bit-bound-one-lower" >> "$LOG"
   "$P" "$R" 's"(i:num) <= SUC $J"' 's"(i:num) <= $J"' -- \
   ./tools/sbt -batch "$TEST" >> "$LOG" 2>&1
 echo "### exit $? for 5-bit-bound-one-lower" >> "$LOG"
+
+BOUND='theories/testOnly garden.xeno.symbolum.theories.TriangularSpec -- -z "by the bound on e alone"'
+
+echo "################ 0-control-of-the-bound" >> "$LOG"
+./tools/sbt -batch "$BOUND" >> "$LOG" 2>&1
+echo "### exit $? for 0-control-of-the-bound" >> "$LOG"
+
+echo "################ 6-bit-bound-one-higher" >> "$LOG"
+"$P" "$R" 'Periods.leastIsPower(t => bit(j, s"$It $n ($t)"), "2", s"SUC $j")' \
+  'Periods.leastIsPower(t => bit(j, s"$It $n ($t)"), "2", s"SUC (SUC $j)")' -- \
+  "$P" "$R" 's"(i:num) <= SUC $J"' 's"(i:num) <= SUC (SUC $J)"' -- \
+  ./tools/sbt -batch "$BOUND" >> "$LOG" 2>&1
+echo "### exit $? for 6-bit-bound-one-higher" >> "$LOG"
 
 git status --porcelain >> "$LOG"
