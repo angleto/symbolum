@@ -57,8 +57,9 @@ replay() { # name, the line that must be there, then perturb.sh's file, find and
     report "$name" "$?" "$line"
 }
 
-# 1. 2026-11-21 to 11-23, four pushes: an updated environment written e' in a comment, which reads as
-#    an accent somebody truncated.
+# 1. 2026-11-21 to 11-23, four pushes: an updated environment written in a comment as an e and a prime,
+#    which reads as an accent somebody truncated. Not quoted here, because this comment is read too:
+#    the first run of this file on a runner had a red control for it.
 replay 1-language "RED: SourceLanguageSpec\." "$THEORIES/Truth.scala" \
     'val update = updated(environment, x, k) // e[x := k]' "val update = updated(environment, x, k) // e'"
 
