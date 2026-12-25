@@ -10,6 +10,11 @@
 # it. Cases 6, 8 and 16 had each come back green against an earlier state of the test, which waited
 # for what it was about to count, or used a stub that ended by itself within the tool's grace.
 #
+# WHAT A BROKEN TOOL LEAVES BEHIND. A tool that does not stop its command leaves it, and case 7
+# leaves it stopped, where it would stay for ever: nine such processes were found after a run before
+# this file looked for them. So each case ends with a sweep: what the test started and is still there
+# is named in the log, killed, and looked for again, and this exits 1 if anything outlives that.
+#
 # Nothing here builds, so it needs no place in a queue: about a minute a case on a quiet machine.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -26,19 +31,60 @@ LOG="$OUT/the-perturbation-tool.log"
 # inherits that cannot trap INT: the test's own INT case would then be red in every case below, for
 # a reason that is not the perturbation. `nohup` does the same to HUP. A shell cannot undo either, so
 # the test is started by what can.
+#
+# It is also started in a session of its own, whose id it writes down. No shell without a terminal
+# moves what it starts to another process group, so that group is the list of what the test started,
+# whoever its parent is by then, and of nothing else.
+GROUP="$OUT/the-perturbation-tool.group"
+export GROUP
 HEARING='import os, signal, sys
+os.setsid()
+open(os.environ["GROUP"], "w").write(str(os.getpid()))
 for heard in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM): signal.signal(heard, signal.SIG_DFL)
 os.execvp(sys.argv[1], sys.argv[1:])'
 
+# The processes of a group that have not ended, a zombie having ended.
+remaining() {
+  ps -A -o pid= -o pgid= -o stat= -o args= | awk -v group="$1" '$2 == group && $3 !~ /^Z/'
+}
+
+behind=0
+sweep() { # name
+  if [ ! -s "$GROUP" ]; then
+    echo "### the test did not start for $1" >> "$LOG"
+    return
+  fi
+  group=$(cat "$GROUP")
+  rm -f "$GROUP"
+  found=$(remaining "$group")
+  if [ -z "$found" ]; then
+    echo "### nothing left behind by $1" >> "$LOG"
+    return
+  fi
+  printf '### left behind by %s, now killed:\n%s\n' "$1" "$found" >> "$LOG"
+  for tries in 1 2 3 4 5 6 7 8 9 10; do
+    # One at a time: one that ended since the listing must not keep the others from the signal.
+    echo "$found" | while read -r pid rest; do kill -KILL "$pid" 2>/dev/null; done
+    sleep 1
+    found=$(remaining "$group")
+    [ -n "$found" ] || return
+  done
+  printf '### STILL THERE after %s:\n%s\n' "$1" "$found" >> "$LOG"
+  behind=1
+}
+
+rm -f "$GROUP"
 echo "################ 0-control" >> "$LOG"
 python3 -c "$HEARING" sh tools/perturb-test.sh >> "$LOG" 2>&1
 echo "### exit $? for 0-control" >> "$LOG"
+sweep 0-control
 
 run() { # name, find, replace
   echo "################ $1" >> "$LOG"
   "$P" "$TOOL" "$2" "$3" -- \
     python3 -c "$HEARING" sh tools/perturb-test.sh >> "$LOG" 2>&1
   echo "### exit $? for $1" >> "$LOG"
+  sweep "$1"
 }
 
 run "1-no-match-is-accepted" 'if (count == 0) exit 7' 'if (count == 0) { print text "\n"; exit 0 }'
@@ -70,5 +116,8 @@ run "16-the-tree-is-signalled-while-it-runs" 'kill -STOP $stopping 2>/dev/null
     kill -TERM $stopping 2>/dev/null' ':
     done
     for p in $(echo "$stopping" | sort -rn); do kill -TERM "$p" 2>/dev/null; sleep 1; done'
+run "17-a-command-whose-id-is-not-noted-is-left" \
+  '[ -n "$child" ] || [ "$launched" -eq 0 ] || child="${!:-}"' ':'
 
 cd "$WT" && git status --porcelain >> "$LOG"
+exit "$behind"
