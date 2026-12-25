@@ -9,7 +9,8 @@
 #
 # WHAT WAS SEEN, 2026-12-25: at `ff04ab26` the control green, 17 of 17, and the first three red as said.
 # The fourth was GREEN: the test left two threads to meet by chance at 4000 atoms, and they did not.
-# It holds each of them between the lookup and the insertion now, until the other is there.
+# It holds each of them between the lookup and the insertion now, until the other is there, and at
+# `2ae732cd` the control was green and all four were red, each on its own assertion.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
