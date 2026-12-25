@@ -197,6 +197,24 @@ unset PERTURB_GRACE
 check "a command that ignores TERM is killed after the grace" "$(survivors)" 0
 check "and the file is identical" "$(intact)" identical
 
+# The tool starts the command and then notes its id, and a signal between the two finds none noted.
+# That is a moment nobody can aim at, so what runs here is a copy that stays in it until the signal
+# comes. The first check is that there is such a copy: a tool whose line moved would be run as it is,
+# and pass.
+echo "a signal before the id of the command is noted"
+fresh
+own="$tool"
+tool="$work/held-open"
+sed 's/^    child=\$!$/    for held in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 3; done\
+&/' "$own" > "$tool"
+check "the copy waits before it notes the id" "$(diff "$own" "$tool" | grep -c '^>     for held in')" 1
+signalled TERM file 'three' 'THREE' -- sh "$work/build"
+tool="$own"
+check "the file is identical" "$(intact)" identical
+check "the verdict" "$(verdict)" "interrupted by SIGTERM, not evidence"
+check "the command and what it started have ended" "$(survivors)" 0
+check "and they ended before the bytes went back" "$(cat seen)" "$(sed 's/three/THREE/' original | cksum)"
+
 echo "a caller that is killed"
 fresh
 cat > caller <<STUB

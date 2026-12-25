@@ -678,6 +678,11 @@ class ModularSpec extends AnyFlatSpec with Matchers {
    * without `NUM_PRIME p` is false there. Read against the powers of two instead, `1`, `2` and `4`
    * are found and `3`, `6` and `12` are not. `4` is the smallest base that shows it: `2` divides
    * `4^1`.
+   *
+   * The bound `i <= e` is read at `d = p^(e + 1)`, which is a power of `p` and does not divide
+   * `p^e`. No divisor can test it, since the statement with `i <= e + 1` is true of all of them.
+   * Seen failing with that bound proved in its place, `tools/verify/perturb-prime-power-divisors.sh`:
+   * "2, the power after 2^0: true was not equal to false".
    */
   "A divisor of a prime power" should "be a power of that prime, which a divisor of twelve need not be" in {
     val (vars, body) = force(Logic.stripForall(fact(Modular.DividesPrimePow).conclusion))
@@ -707,6 +712,45 @@ class ModularSpec extends AnyFlatSpec with Matchers {
     ofTwelve.filter(read(2, 4, _).holds(conclusion)) shouldBe Seq(1L, 2L, 4L)
     read(4, 1, 2).holds(divides) shouldBe true
     read(4, 1, 2).holds(conclusion) shouldBe false
+
+    for (base <- Seq(2L, 3L, 5L, 7L); exponent <- 0L to 4L) {
+      val next = BigInt(base).pow(exponent.toInt + 1).toLong
+      withClue(s"$next, the power after $base^$exponent: ")(read(base, exponent, next).holds(conclusion) shouldBe false)
+    }
+  }
+
+  /** Choice for the case split on whether `p` divides `d`, infinity for the naturals, and eta is not spent. */
+  it should "rest on choice and infinity" in {
+    Derivation.axiomsOf(fact(Modular.DividesPrimePow)) shouldBe Set(
+      force(chain.classical.axiom(Classical.Choice)).conclusion,
+      force(chain.naturals.axiom(Natural.Infinity)).conclusion
+    )
+  }
+
+  /**
+   * The exponents the definition of `NUM_VALUATION` chooses from, read off its body. One at `1 < p`
+   * and `0 < n`, none at `n = 0` or at `p = 1`, and one again at `p = 0` and `0 < n`: nought, because
+   * `0^0` is one and divides `n`, and `0^1` does not. So the valuation is determined there too.
+   */
+  "The exponents a valuation is chosen from" should "be one, or none at p = 1 and at n = 0" in {
+    val body = force(modular.definition(Modular.ValuationName)).conclusion
+    val (p, n, k) = (force(modular.term("p:num")), force(modular.term("n:num")), force(modular.term("k:num")))
+    val applied = force(for {
+      lambda <- Term.destEq(body).map(_._2).toRight(NotOfForm("an equation", body))
+      chosen <- LogicError.lift(Term.app(lambda, p).flatMap(Term.app(_, n)))
+      reduced <- Conv.betaNormalise(chosen)
+    } yield reduced.conclusion)
+    val predicate = Term.destEq(applied).map(_._2) match {
+      case Some(App(_, inner)) => force(LogicError.lift(Term.app(inner, k)).flatMap(a => Term.betaReduce(a).toRight(NotOfForm("a redex", a))))
+      case other => fail(s"not a choice: $other")
+    }
+    val Vector(pv, nv, kv) = Vector(p, n, k).collect { case v: FVar => v }: @unchecked
+
+    for (base <- 0L to 4L; number <- 0L to 16L) withClue(s"p = $base, n = $number: ") {
+      val found = (0L to 6L).filter(e => FiniteReading(modular.logic, 6, Map(pv -> base, nv -> number, kv -> e)).holds(predicate))
+      found.size shouldBe (if (base == 1 || number == 0) 0 else 1)
+      if (base == 0 && number > 0) found shouldBe Seq(0L)
+    }
   }
 
   /* ------------------------------------------------------------------- the price */

@@ -2,6 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import garden.xeno.symbolum.kernel.{Term, Type}
 import garden.xeno.symbolum.scan.Figures.{figures, held}
 
 /**
@@ -48,6 +49,33 @@ class VolumeSpec extends AnyFlatSpec with Matchers {
   "A share" should "say there was nothing to take one of rather than that it is nought" in {
     Volume.share(0, 0) shouldBe "none"
     Volume.share(3, 4) shouldBe "3 of 4, 75.0%"
+  }
+
+  "A row" should "count each of its columns from its own standing" in {
+    // A different number at every standing and at none, so a column counted from another one is
+    // another figure. `Not Immediate` is every claim read but the four, the refused ones among them.
+    // Seen failing with `Known` counted there, 33 of 36 for 32, `tools/verify/perturb-volume-row.sh`.
+    val standings = Vector(
+      Some(Novelty.Standing.Open) -> 1,
+      Some(Novelty.Standing.Earned) -> 2,
+      Some(Novelty.Standing.Known) -> 3,
+      Some(Novelty.Standing.Immediate) -> 4,
+      Some(Novelty.Standing.Decided) -> 5,
+      Some(Novelty.Standing.False) -> 6,
+      Some(Novelty.Standing.Unreadable) -> 7,
+      None -> 8
+    )
+    standings.flatMap(_._1).toSet shouldBe Novelty.Standing.values.toSet
+
+    val survivor = Volume.Survivor("p", Term.variable("p", Type.Bool), () => false)
+    val read = standings
+      .flatMap { case (standing, count) => Vector.fill(count)(standing) }
+      .zipWithIndex
+      .map { case (standing, index) => Volume.Read(survivor, standing, proved = index < 10) }
+    val screened = Volume.Screened(Volume.Tally(50, Vector.fill(40)(survivor), Vector.empty), 2.0)
+
+    Volume.row(Volume.Source.Family, screened, read) shouldBe
+      "| Family | 50 | 25.0 | 40 of 50, 80.0% | 32 of 36, 88.9% | 3 of 36, 8.3% | 10 of 36, 27.8% |"
   }
 
   "The sums of radicals" should "pass what holds of every choice of the roots and nothing else" in {

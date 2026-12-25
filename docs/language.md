@@ -454,7 +454,7 @@ qed
 
 | method | what settles the goal |
 |---|---|
-| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures, linear arithmetic over the naturals and the chaining search, and last, on a goal all of those refused, its propositional skeleton and the equations among its premises used everywhere |
+| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures, linear arithmetic over the naturals and the chaining search; then, on a goal all of those refused, its propositional skeleton and the equations among its premises used everywhere; and last, on a goal about naturals, the case split on a denied equation, `a < b` or `b < a` |
 | `auto from F, G` | the same, with the facts named as hypotheses |
 | `ring` | `RING`, for equations of commutative rings |
 | `linarith`, `linarith from F, G` | `LINARITH` over the reals, with the facts named |

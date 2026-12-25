@@ -50,7 +50,7 @@
 main() {
     set -u
 
-    file='' dir='' child='' applied=0 sum=''
+    file='' dir='' child='' launched=0 applied=0 sum=''
     inherited="${PERTURB_VERDICT:-}"
     budget="${PERTURB_BUDGET:-21600}"
     grace="${PERTURB_GRACE:-20}"
@@ -105,6 +105,9 @@ main() {
 
     echo "perturb: $file perturbed, its bytes kept in $dir/found, running: $*"
     started=$(date +%s)
+    # A trap may run between the next two lines, when the command has started and nothing has noted
+    # its id. `launched` is what tells `stop` that there is one to ask the shell for.
+    launched=1
     PERTURB_VERDICT="$dir/inner" PERTURB_GRACE=$((grace / 2 + 1)) "$@" &
     child=$!
 
@@ -129,7 +132,7 @@ main() {
     done
     wait "$child"
     status=$?
-    child=''
+    child='' launched=0
     echo "perturb: the command exited $status"
 
     # A perturbation inside this one that measured nothing leaves nothing for this one to report.
@@ -232,7 +235,9 @@ running() {
 # what is left after the grace.
 stop() {
     trap '' HUP INT TERM
-    [ -n "$child" ] || return 0
+    [ -n "$child" ] || [ "$launched" -eq 0 ] || child="${!:-}"
+    # Nothing was started, which some shells say with a 0 in `$!`: the tree of 0 is the machine.
+    [ "${child:-0}" -gt 0 ] || return 0
     # Unquoted on purpose, here and below: each is a list of process ids.
     stopping='' seen=none
     while [ "$stopping" != "$seen" ]; do
