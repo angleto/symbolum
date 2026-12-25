@@ -570,6 +570,15 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     under(Vector("0 < exp (neg 40)"), "(0:real) = 1") shouldBe Refutation.NeverAsked(Once)
   }
 
+  "An exponential that underflows" should "have no value where its argument is not known to a unit" in {
+    // `exp (-630)`, times `10 ^ 290`. Each `70` moves a `Double` near `10 ^ 18` by 128, so the
+    // exponent comes out as `-862`, 232 from the real, and `exp` of that as nought. The error of a
+    // product cannot say what that lost, nought being one of the factors.
+    val large = "1000000000000000000"
+    val outcome = aboutNumbers(s"1 < Power 10 290 * exp ($large - ($large + 70 + 70 + 70 + 70) - 350)")
+    outcome shouldBe a[Refutation.NeverAsked]
+  }
+
   /**
    * One false claim and one theorem for each family interpreted on 2026-12-22, so that an
    * interpretation lost comes back here by name and not only as a count.

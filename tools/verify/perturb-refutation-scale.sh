@@ -16,8 +16,8 @@
 #                        `RefutationSpec` must fail on "a fraction".
 #   6-ties-stop          the ties stop with the first points. `RefutationCorpusSpec` must fail on
 #                        `NUM_DIVISION_UNIQUE NUM_MUL->NUM_POW@0`.
-#   7-underflow-is-zero  an exponential that underflows is nought. `RefutationSpec`'s library guard
-#                        must name `EXP_POSITIVE`, refuted without the band at all.
+#   7-underflow-is-zero  an exponential that underflows is nought. `RefutationSpec` must fail on
+#                        "have no value where its argument is not known to a unit".
 #   8-no-truncation      a truncated difference is not read into the system. `RefutationSpec` must
 #                        fail on "a truncated difference".
 #
@@ -41,6 +41,12 @@
 # the control green, 47 of 47, and each of the eight exit 1 on what its line above says. 1 and 2 fail
 # the counts of points too, as before. 3 names `EXP_INJECTIVE` beside `EXP_POSITIVE`, 4 fails five
 # tests of `RefutationSpec` and none of the corpus, 5 and 8 one each, 7 names `EXP_POSITIVE` alone.
+#
+# 2026-12-25: 7 had been green since two reals that round to one `Double` stopped refuting anything,
+# earlier the same day: the nought it answers with carries the least `Double` as its error, so
+# `0 < exp x` is not called false there and the library guard has nothing to name. What still
+# rests on the line is an argument whose own error is large, where that least `Double` is no bound,
+# and the claim now in `RefutationSpec` is one.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
