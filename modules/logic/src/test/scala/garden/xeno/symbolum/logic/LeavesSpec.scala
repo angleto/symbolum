@@ -39,7 +39,8 @@ class LeavesSpec extends AnyFlatSpec with Matchers {
   "Two threads at one atom" should "be handed one theorem, also where the entry has lost the one it had" in {
     // The first version started two threads together at each of 4000 atoms and left the meeting to
     // chance, and with the losing one told to keep its own theorem it stayed green (2026-12-25): they
-    // never met. The map is put in by reflection, so that the table has no opening made for a test.
+    // never met. This one was seen red under that change the same day. The map is put in by
+    // reflection, so that the table has no opening made for a test.
     val leaves = new Leaves
     val meeting = new Meeting
     val table = classOf[Leaves].getDeclaredField("table")
