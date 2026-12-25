@@ -2,29 +2,34 @@
 # Two rounded reals that share one `Double` were read as equal, and refuted a true strict inequality.
 #
 # `!x:real. sinh x < cosh x` came back with a counterexample at `x = 93.4`, `docs/adr/0100`. Each
-# perturbation puts back one part of that, and what must go red:
+# perturbation puts back one part of that. What went red is what was seen on 2026-12-25 at
+# `bf445644`, with the control green over the same three suites, 79 tests:
 #
 #   1-coincidence-is-equality  the comparison as it was, equal wherever the difference is nought.
-#                              "refute nothing" in `RefutationSpec`, on the claims named above, and
-#                              the two readings side by side in `EvaluateSpec`.
+#                              "refute nothing" in `RefutationSpec`, on `sinh x < cosh x`, and in
+#                              `EvaluateSpec` "not read two reals of one value as equal unless both
+#                              are exact" and "tell two pairs apart by one component".
 #   2-every-sum-rounds         no operation can say it was exact. "still refute where both are known
-#                              exactly", since `m + 1 < n` is false only where `m + 1` is `n`.
+#                              exactly", on `0 < x /\ x <= y ==> inv y < inv x`, and four more, one
+#                              of them the count of exact answers in "call an error nought only where
+#                              the value is the real", 27 where it wants 1000.
 #   3-remainder-underflows     the remainder of a product is believed at any magnitude, so a tiny
 #                              product that rounded says it did not. "call an error nought only
-#                              where the value is the real".
+#                              where the value is the real", at a product near `2e-313`.
 #   4-pair-needs-both          two pairs apart in one component have no answer where the other is a
 #                              coincidence. "tell two pairs apart by one component".
 #   5-bound-never-attained     `cos 0`, `exp 0`, `sin 0` and `ln 1` are charged a rounding. "still
 #                              refute where both are known exactly", on `1 - x * x / 2 < cos x`.
 #   6-inherited-underflows     an error too small for a `Double` reads as nought, so a coincidence to
-#                              a high power is exactly nought. "refute nothing", on `0 < Power (...)
-#                              30`, and "keep an error off nought".
+#                              a high power is exactly nought. "refute nothing", on `0 < Power (x +
+#                              exp (neg x) - x) 30`, and "keep an error off nought".
 #   7-corner-only              the solver's point is asked only at the corner, where a `<=` holds as
 #                              an equality of two rounded numbers. "be refuted at the default count,
-#                              every one of them" in `RefutationCorpusSpec`.
+#                              every one of them" in `RefutationCorpusSpec`, which names three claims
+#                              made from `RECALL_PERSIST`.
 #   8-power-never-exact        `Power` never says it was exact. "still refute where both are known
-#                              exactly", on `x < 0 ==> ~(Power x 2 = 1)`, and "keep an error off
-#                              nought", on its control.
+#                              exactly", on `1 <= x ==> x < Power x 2`, and "keep an error off
+#                              nought", on its control `Power 2 30`.
 #
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
