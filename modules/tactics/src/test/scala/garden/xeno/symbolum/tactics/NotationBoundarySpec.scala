@@ -445,6 +445,8 @@ class NotationBoundarySpec extends AnyFlatSpec with Matchers {
       (Verdict.Text, "why a value asked of a series the procedure shows converges is not given, written here"),
     ("Convergence.scala", "RatioTendsToOne") ->
       (Verdict.Text, "why a rational function of the index is refused, written here"),
+    ("NumberSteps.scala", "NumberSteps.PastTheDegree") ->
+      (Verdict.Text, "why a product past the degree is refused, a constant written here with no term in it"),
     ("Language.scala", "s\"two branches that differ only by the function\"") ->
       (Verdict.Text, "a constant sentence written with an interpolator it does not use")
   )

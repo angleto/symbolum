@@ -413,6 +413,29 @@ class ProveSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  it should "not be told a true claim is decided, nor that asking again cannot change it" in {
+    // Both true, the first because a power of a number that is not zero is not zero and the second by
+    // congruence. Seen failing on 2026-12-24 at `f30553a3`, on the sentence and on the remedy.
+    val wider = force(Prove.construct(garden.xeno.symbolum.theories.Chain.standard))
+    Vector(
+      "~(x = 0) ==> ~(NUM_POW x n = 0)" -> "left out ~(x = 0)",
+      "(f:num -> num) x < f y ==> ~(x = y)" -> "f x, f y as unknowns"
+    ).foreach { case (text, said) =>
+      withClue(s"$text: ") {
+        wider(force(wider.reals.proposition(text))) match {
+          case Right(outcome) => fail(s"proved: ${wider.reals.show(outcome.theorem.conclusion)}")
+          case Left(refusal) =>
+            val message = refusal.render(wider.reals.show)
+            message should not include "decided rather than merely unproved"
+            message should include(said)
+            Remedy.of(wider.reals, refusal) should not be a[Settled]
+            // `Cost` prints the remedy and not the refusal, so it has to say as much.
+            Remedy.of(wider.reals, refusal).message should include(said)
+        }
+      }
+    }
+  }
+
   it should "keep a valid skeleton on the free route it took before the address existed" in {
     // The arithmetic costs the three axioms the reals are built on, and `n < m ==> n < m` cost
     // nothing on the intuitionistic route that settled it while goals over `num` were the

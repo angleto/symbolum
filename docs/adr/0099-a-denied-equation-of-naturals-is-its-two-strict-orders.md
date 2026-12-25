@@ -60,6 +60,15 @@ of an absolute difference, and the first term taken off a `NUM_SUM`.
 - **A refusal can take longer.** A goal refused before is now also asked with its first denied equation
   in hand, so it costs the attempts up to the first case that does not close, half a second for
   `x < 3 ==> x = 0 \/ x = 1`. Only a goal whose cases mostly close comes near the bound.
+- **A goal the split does not close is refused with the reason of the attempt made without it**, and
+  since 2026-12-24 that refusal names the denied equations it was not given, a `LeftOut`. Before, it
+  came back bare: `~(x = 0) ==> ~(NUM_POW x n = 0)`, which is true, was told that `0 + 1 <= 0` had been
+  searched to the end and was decided. "Decided" is now said only of a goal that is linear over
+  variables of the reals from end to end, or that holds no unknown at all. A natural read as a real,
+  a term nothing interprets, in a premise as much as in the goal, and a product are each named
+  instead, and so is what was left out. Over the reals a denial counts as read only where it denies one
+  relation: `0 < x ==> ~(x = 0 /\ y = 1)`, which is true, was called decided too, and is refused as a
+  shape that was not read.
 - What the relaxation to the reals cannot see it still cannot see. A disjunction is split on its
   disjuncts and on denied equations and never on a variable's value, so a goal that needs `n` to be
   one of the numbers below its bound without a disjunct saying which is refused as it was.

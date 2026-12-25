@@ -102,6 +102,67 @@ class NaturalLinearSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  /** What a refusal says, in the notation of the chain. */
+  private def refusal(goal: String): String =
+    procedure.prove(claim(goal)) match {
+      case Right(theorem) => fail(s"$goal was proved, and is here because it is refused: ${theorem.conclusion}")
+      case Left(error) => error.render(chain.widest.show)
+    }
+
+  /** The sentence only a goal the fragment decides as it is written may be refused with. */
+  private val Decided = "decided rather than merely unproved"
+
+  /**
+   * True claims it refuses, each out of its reach for a reason of its own, and what the refusal has
+   * to say. The variables are free, so that they print under the names written here.
+   *
+   * Seen failing on 2026-12-24 at `f30553a3`, all five with the sentence in [[Decided]].
+   */
+  private val TrueAndRefused: Vector[(String, List[String])] = Vector(
+    // a power is a term nothing here interprets, and the premise is a denied equation
+    "~(x = 0) ==> ~(NUM_POW x n = 0)" -> List("~(NUM_POW x n = 0)", "NUM_POW x n as unknowns", "left out ~(x = 0)"),
+    // true by congruence: the unknowns are the premise's, and the conclusion holds none
+    "(f:num -> num) x < f y ==> ~(x = y)" -> List("~(x = y)", "f x, f y as unknowns"),
+    // true by parity: nothing is left out and nothing is uninterpreted, and over the reals it is false
+    "~(2 * (x:num) = 2 * y + 1)" -> List("~(2 * x = 2 * y + 1)", "real numbers"),
+    // the same with the equation a premise, so that the conclusion alone is closed
+    "2 * (x:num) = 2 * y + 1 ==> (1:num) < 0" -> List("1 < 0", "real numbers"),
+    // no variable at all: the first half holds, and its denial is not one the search is given
+    "((0:num) = 0 /\\ (1:num) = 1) \\/ (1:num) < 0" -> List("left out ~(0 = 0 /\\ 1 = 1)")
+  )
+
+  it should "never call a claim decided that it did not read as it was written" in {
+    val said = TrueAndRefused.map { case (text, parts) => (text, parts, refusal(text)) }
+    // The whole list at once, for the reason the first test gives.
+    said.collect { case (text, _, message) if message.contains(Decided) => text } shouldBe empty
+    said.foreach { case (text, parts, message) =>
+      withClue(s"$text: $message: ") {
+        parts.foreach(part => message should include(part))
+        message should include("decides nothing about the claim")
+        // the image of the goal over the reals is the procedure's and not the reader's
+        message should not include "real_of_num"
+      }
+    }
+  }
+
+  it should "say what it left out whatever the search ended in, and not only where it finished" in {
+    // A product past the degree the premises multiplied reach: another refusal, the same premise unread.
+    val message = refusal("~((x:num) = 0) ==> 0 < x * x * x * x")
+    message should include("left out ~(x = 0)")
+    message should not include "real_of_num"
+  }
+
+  it should "speak of the whole disjunction where the half it stopped at is itself a conjunction" in {
+    // `y < x` alone is not what was asked for: it is owed only where `x < y` fails. Seen failing on
+    // 2026-12-24, when the refusal named `y < x`.
+    refusal("(x:num) < y \\/ (y < x /\\ x < 5)") should include("gives x < y \\/ y < x /\\ x < 5")
+  }
+
+  it should "still call a claim with no number unknown decided, since over numerals nothing is lost" in {
+    refusal("(1:num) < 0") should include(Decided)
+    refusal("(0:num) < 1 ==> (3:num) <= 2") should include(Decided)
+  }
+
   it should "keep a hypothesis it was given and add none" in {
     val apart = force(LogicError.lift(Kernel.assume(claim("~((x:num) = 0)"))))
     val theorem = force(procedure(Seq(apart), claim("0 < (x:num)")))

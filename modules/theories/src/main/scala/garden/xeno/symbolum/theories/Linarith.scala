@@ -781,11 +781,7 @@ final class Linarith private (
       // combination of the premises and `denied` reaches a contradiction, so `~denied` does not
       // follow. Restated here rather than at the boundary, because only this route knows that the
       // goal the caller asked about is not the goal the search was given.
-      absurd <- attempt(facts :+ fact, assumed :+ hypothesis, reals.logic.falsity).left.map {
-        case DoesNotFollow(_, procedure, _) => DoesNotFollow(conclusion, procedure, unknownsIn(conclusion))
-        case NotRebuilt(_, procedure, reason) => NotRebuilt(conclusion, procedure, reason)
-        case other => other
-      }
+      absurd <- attempt(facts :+ fact, assumed :+ hypothesis, reals.logic.falsity).left.map(about(conclusion, reals.logic.falsity))
       result <- rules.notIntro(denied, absurd)
       _ <-
         if (result.conclusion == conclusion) Right(())
@@ -1200,35 +1196,49 @@ final class Linarith private (
    * a search that stopped comes back as a `BoundReached` from somewhere else entirely.
    *
    * Only the conclusion is inspected here. Whether the HYPOTHESES were read is what decides whether
-   * that `DoesNotFollow` survives, and it is asked once at the boundary by [[read]] rather than at
-   * each of this method's callers, which see a sub-goal and not the statement.
+   * that `DoesNotFollow` survives, and as what they were read is what decides whether it says
+   * "decided". Both are asked once at the boundary by [[read]] rather than at each of this method's
+   * callers, which see a sub-goal and not the statement.
    */
   private def refusal(conclusion: Term): LogicError =
     LinearForm.obstacleIn(reals, conclusion) match {
       case Some(named) => NotOfForm(s"a goal this procedure can read: $named", conclusion)
-      case None => DoesNotFollow(conclusion, "LINARITH", unknownsIn(conclusion))
+      case None => DoesNotFollow(conclusion, "LINARITH")
     }
 
   /**
-   * The atoms of a conclusion the fragment does not name, which the search read as unknowns: what
+   * The atoms of a statement that are not variables: the terms the fragment does not name, which the
+   * search read as unknowns, and beside them the products of variables. They are what
    * `DoesNotFollow` names so that a decision over the fragment is not read as one about the claim.
-   * The denial of a comparison is read through its comparison, and a goal that is no comparison
-   * has none to name.
    *
-   * A variable is not one, and neither is a product of variables: the fragment is linear
-   * inequalities over atoms **where a product of unknowns is an atom**, and the products of the
-   * hypotheses are facts about exactly those atoms, so a decision over `x * y` is the procedure's
-   * own answer. `0 < x /\ 0 < y ==> 1 < x * y` is simply false and is told so plainly, which
-   * `RefusalSpec` asserts; an application like `f x` is what nothing here gives a meaning to.
+   * Of the premises as well as of the conclusion, and of an equation's two sides as well as of an
+   * inequality's: `f x < f y ==> ~(x = y)` holds by congruence, and until 2026-12-24 it was called
+   * decided because only an inequality in the conclusion was looked at.
+   *
+   * The products are apart because they are atoms of the fragment itself, linear inequalities over
+   * atoms **where a product of unknowns is an atom**, and the products of the hypotheses are facts
+   * about exactly those atoms. That is still not all there is to know about a product: `0 < x * x * x
+   * ==> 0 < x` is true and out of reach, so a goal holding one is not decided either.
    */
-  private def unknownsIn(conclusion: Term): Vector[Term] = {
-    def monomial(term: Term): Boolean = term match {
+  private def atomsBeyondVariables(shape: Shape): (Vector[Term], Vector[Term]) = {
+    def monomial(term: Term): Boolean = LinearForm.factorsOf(term).forall {
       case _: FVar => true
-      case App(App(Const(Real.Multiplication, _), left), right) => monomial(left) && monomial(right)
-      case _ => false
+      case _       => false
     }
-    val compared = reals.logic.destNot(conclusion).getOrElse(conclusion)
-    LinearForm.goal(reals, compared).toVector.flatMap(_._1.atoms).filterNot(monomial).sortBy(_.toString)
+    def form(left: Term, right: Term): Set[Term] =
+      Vector(left, right).flatMap(LinearForm.of(reals, _).toOption).flatMap(_.atoms).toSet
+    def atoms(term: Term): Set[Term] =
+      reals.logic.destConj(term).map(p => atoms(p._1) ++ atoms(p._2))
+        .orElse(reals.logic.destNot(term).map(atoms))
+        .orElse(Order.destOrder(reals, term).map(o => form(o._1, o._2)))
+        .orElse(Term.destEq(term).map(e => form(e._1, e._2)))
+        .getOrElse(Set.empty)
+    (shape.hypotheses :+ shape.conclusion)
+      .flatMap(atoms)
+      .distinct
+      .filter { case _: FVar => false; case _ => true }
+      .sortBy(_.toString)
+      .partition(!monomial(_))
   }
 
   /**
@@ -1252,9 +1262,12 @@ final class Linarith private (
    * decision is at stake: an unread premise is not a weak signal then, it is the whole reason there
    * is no decision, and a caller told "your goal does not follow" about a premise nobody read is
    * told the one thing this repository exists not to say.
+   *
+   * A decision that survives leaves here naming the atoms of the whole statement that are not
+   * variables, by [[atomsBeyondVariables]], so that it is called one only where there are none.
    */
   private def read(shape: Shape, refusal: LogicError): LogicError = refusal match {
-    case _: DoesNotFollow =>
+    case search: DoesNotFollow =>
       shape.hypotheses.find(LinearFact.relation(reals, _).isLeft) match {
         case Some(unread) =>
           NotOfForm(
@@ -1262,10 +1275,12 @@ final class Linarith private (
               "one, so nothing here has read it",
             shape.conclusion
           )
-        case None if readsAsGoal(shape.conclusion) => refusal
+        case None if readsAsGoal(shape.conclusion) =>
+          val (unknowns, products) = atomsBeyondVariables(shape)
+          search.copy(unknowns = unknowns, products = products)
         case None =>
           NotOfForm(
-            "a goal that is a relation between reals, or a conjunction or a denial of them",
+            "a goal that is a relation between reals, the denial of one, or a conjunction of those",
             shape.conclusion
           )
       }
@@ -1280,19 +1295,37 @@ final class Linarith private (
    * refusal a decision is that the search was about the goal, and the search is about the goal
    * exactly when the dispatch found it a route other than the fall-through to the contradiction
    * search. A predicate invented beside that dispatch would go out of step with it silently.
+   *
+   * It had, over a denial, until 2026-12-24: any goal that reads was taken to read under a denial too.
+   * [[byDenial]] gives the search what is denied as **one fact**, and only a relation is one, so
+   * `0 < x ==> ~(x = 0 /\ y = 1)`, which is true, was called decided by a search that held the
+   * conjunction as an opaque proposition.
    */
-  private def readsAsGoal(conclusion: Term): Boolean =
+  private def readsAsGoal(conclusion: Term): Boolean = {
+    def relation(term: Term): Boolean = LinearFact.relation(reals, term).isRight
     reals.logic.destConj(conclusion) match {
       case Some((left, right)) => readsAsGoal(left) && readsAsGoal(right)
-      case None =>
-        LinearForm.goal(reals, conclusion).isDefined ||
-          Term.destEq(conclusion).exists { case (left, _) =>
-            Term.typeOf(left) == Real.realType
-          } ||
-          reals.logic.destNot(conclusion).exists(readsAsGoal)
+      case None => relation(conclusion) || reals.logic.destNot(conclusion).exists(relation)
     }
+  }
 
-  /** `a = b` from `a <= b` and `b <= a`, each proved the way an inequality is. */
+  /**
+   * A refusal of the search for `asked`, made one about `goal`, which is what the caller wrote: a denial
+   * is proved by reaching falsity and an equation by proving two inequalities, and until 2026-12-24
+   * `x + y = 1 ==> x = y` was told that `x <= y` did not follow.
+   */
+  private def about(goal: Term, asked: Term*)(refusal: LogicError): LogicError = refusal match {
+    case search: DoesNotFollow => search.copy(goal = goal)
+    case stopped: BoundReached => stopped.copy(goal = goal)
+    case found: NotRebuilt => found.copy(goal = goal)
+    case unread: NotOfForm if asked.contains(unread.found) => unread.copy(found = goal)
+    case other => other
+  }
+
+  /**
+   * `a = b` from `a <= b` and `b <= a`, each proved the way an inequality is. A half that is refused is
+   * reported as the equation, by [[about]].
+   */
   private def byAntisymmetry(
     facts: Vector[LinearFact],
     assumed: Vector[Kernel.Thm],
@@ -1304,8 +1337,11 @@ final class Linarith private (
       upwards <- LogicError.lift(Term.appAll(lessEqual, List(left, right)))
       downwards <- LogicError.lift(Term.appAll(lessEqual, List(right, left)))
 
-      below <- prove(facts, assumed, upwards)
-      above <- prove(facts, assumed, downwards)
+      equation <- LogicError.lift(Term.eq(left, right))
+      half = about(equation, upwards, downwards)
+
+      below <- prove(facts, assumed, upwards).left.map(half)
+      above <- prove(facts, assumed, downwards).left.map(half)
 
       lemma <- order.antisymmetric
       instance <- specialise(lemma, List(left, right))
