@@ -42,16 +42,37 @@ echo "### exit $? for 1-prints-everything" >> "$LOG"
 
 echo "################ 3-runs-never-continue" >> "$LOG"
 "$P" "$SOURCE" \
-  '.filter(previous => now - previous.lastEnded <= gap)' \
-  '.filter(previous => false)' \
+  '.filter(last => last.frames.nonEmpty || frame.started - last.run.lastEnded <= Gap)' \
+  '.filter(last => last.frames.nonEmpty)' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 3-runs-never-continue" >> "$LOG"
 
 echo "################ 2-never-forgets" >> "$LOG"
 "$P" "$SOURCE" \
-  'if (outer.isEmpty) stacks.remove(thread) else stacks.put(thread, outer)' \
-  'if (outer.isEmpty) stacks.putIfAbsent(thread, outer) else stacks.putIfAbsent(thread, outer)' \
+  'copy(tracks = tracks.updated(thread, Track(run, outer)))' \
+  'copy(tracks = tracks.updated(thread, Track(run, track.frames)))' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 2-never-forgets" >> "$LOG"
+
+echo "################ 4-never-let-go" >> "$LOG"
+"$P" "$SOURCE" \
+  'if (!register.letGo()) looked(if (printedNow) now else printed)' \
+  'looked(if (printedNow) now else printed)' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 4-never-let-go" >> "$LOG"
+
+echo "################ 5-check-then-end" >> "$LOG"
+"$P" "$SOURCE" \
+  '!held.updateAndGet(_.rested(now)).looking' \
+  '{ val end = !held.get.rested(now).looking; if (end) unwatched(); end }' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 5-check-then-end" >> "$LOG"
+
+echo "################ 6-look-then-record" >> "$LOG"
+"$P" "$SOURCE" \
+  'val before = held.getAndUpdate(_.opened(thread, frame))' \
+  'val before = held.get; held.updateAndGet(_.opened(thread, frame))' \
+  -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 6-look-then-record" >> "$LOG"
 
 cd "$WT" && git status --porcelain >> "$LOG"

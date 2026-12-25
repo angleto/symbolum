@@ -12,7 +12,9 @@ package garden.xeno.symbolum.theories
  *
  * It sits in the test scope because this build gives a main there a JVM of its own, which ends with
  * what it holds. From the main scope they ran inside sbt, and on 2026-12-25 the fourth of them died of
- * `OutOfMemoryError` in the launcher's 2048 MB, in two runs of two.
+ * `OutOfMemoryError` in the launcher's 2048 MB, in two runs of two: the thread of
+ * [[Activity.Heartbeat]] never ended then, and kept each one's chain there. It ends now, and what a
+ * JVM of its own still saves the launcher is the one chain, beside what it holds to compile.
  *
  * A generator that cannot write its page ends the run, and the pages after it are as they were.
  */
