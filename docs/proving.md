@@ -1187,6 +1187,11 @@ assignment this model could not evaluate sends the question back to the sampler 
 sampler has. Over a declared type it is a decision about **this** model, which is what every answer
 here is: nine pairs sized at three, all nine put.
 
+Reals are compared within a tolerance and again without one, and an assignment on which the two
+answers differ is one that could not be evaluated. `sinh 94 < cosh 94` is true and its two sides are
+one `Double`, so it comes back `NeverAsked`; until 2026-12-25 it was decided within the tolerance
+alone, and called false.
+
 What is still sampled is what is neither a constraint nor enumerable: a product of two unknowns, a
 variable of type `num`, which is sampled rather than enumerated, a declared type nobody sized, and
 an enumeration larger than `Refutation.Assignments`.

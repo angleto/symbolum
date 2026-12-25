@@ -3,6 +3,7 @@ package garden.xeno.symbolum.tactics
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import garden.xeno.symbolum.kernel.*
+import garden.xeno.symbolum.logic.LogicError
 import garden.xeno.symbolum.theories.{Chain, Complex, Library, LinearFact, Rational, Real}
 
 /**
@@ -446,6 +447,89 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     ).foreach(text => withClue(s"$text: ") { aboutNumbers(text) shouldBe a[Refutation.Found] })
   }
 
+  /** The outcome of a claim read over the chain, under premises read there too. */
+  private def under(premises: Vector[String], conclusion: String): Refutation.Outcome =
+    naturals.counterexample(numbers(premises), numbers(Vector(conclusion)).head)
+
+  // A claim between closed numbers, and one whose premises and denied conclusion are linear beside
+  // closed numbers, is decided rather than sampled: its denial is evaluated once. Until 2026-12-25
+  // that one evaluation was the reading with the tolerance, which nothing confirmed, so the
+  // coincidence above came back as a decision. Each list below is asserted whole, so that a red run
+  // names every member that is wrong and not only the first.
+  "A claim decided by evaluating it" should "not be called false by a coincidence of two rounded reals" in {
+    Vector(
+      // The two sides are one `Double`.
+      Vector.empty -> "sinh 94 < cosh 94",
+      Vector.empty -> "1 < 1 + exp (neg 40)",
+      Vector.empty -> "exp 1 < exp (1 + exp (neg 40))",
+      Vector.empty -> "sqrt 2 < sqrt (2 + exp (neg 40))",
+      // They are two, within the tolerance and farther apart than their errors.
+      Vector.empty -> "exp (neg 31) < exp (neg 30)",
+      Vector.empty -> "0 < exp (neg 40)",
+      Vector("0 < x:real") -> "exp (neg 31) < exp (neg 30)",
+      // A premise that is false and was read as true, so that what follows from it was refuted.
+      Vector("pi + Power (inv 2) 60 = pi") -> "x:real < x",
+      // The same comparison choosing a natural, which then stood in the linear system as exact.
+      Vector.empty -> "COND (sinh 94 < cosh 94) 1 2 < (2:num)",
+      Vector("0 < n:num") -> "COND (0 < exp (neg 40)) 1 2 < n:num + 1"
+    ).collect { case (premises, conclusion) =>
+      (s"${premises.mkString(", ")} |- $conclusion", under(premises, conclusion))
+    }.collect { case (claim, outcome @ (_: Refutation.Solved | _: Refutation.Found)) => claim -> outcome } shouldBe empty
+  }
+
+  it should "still be decided where nothing rests on one" in {
+    // False, and computed exactly or apart by far more than the errors.
+    Vector(
+      "sqrt 4 < 2",
+      "Power 2 10 < 1024",
+      "exp 0 < 1",
+      "cos 0 < 1",
+      "Power (inv 2) 10 * 1024 < 1",
+      "cosh 1 < sinh 1",
+      "pi < 3",
+      "COND (sinh 1 < cosh 1) 1 2 < (1:num)"
+    ).filterNot(text => under(Vector.empty, text).isInstanceOf[Refutation.Solved]) shouldBe empty
+
+    // And true, which is decided as well where the sides are apart.
+    Vector(
+      "sinh 1 < cosh 1",
+      "3 < pi",
+      "COND (cosh 1 < sinh 1) 1 2 < (3:num)"
+    ).filterNot(text => under(Vector.empty, text).isInstanceOf[Refutation.NoCounterexample]) shouldBe empty
+  }
+
+  "A premise the model cannot tell from false" should "not be called impossible, or false at any point" in {
+    // Each is true, and each came back `Contradictory(1)` until 2026-12-25, asked alone and as the
+    // premise of a claim, whose answer was then that every conclusion follows. `NeverAsked` and not
+    // only "not `Contradictory`", because a search told that the set is not decided goes on to
+    // sample it, and at every point the reading with the tolerance calls the premise false.
+    val premises = Vector(
+      "sinh 94 < cosh 94",
+      "0 < exp (neg 40)",
+      "1 < 1 + exp (neg 40)",
+      "~(exp (neg 35) = 0)",
+      "COND (sinh 94 < cosh 94) 1 2 = (1:num)"
+    )
+    premises
+      .flatMap(text =>
+        Vector(
+          text -> naturals.satisfying(numbers(Vector(text))),
+          s"$text |- 0 = 1" -> under(Vector(text), "(0:real) = 1")
+        )
+      )
+      .filterNot { case (_, outcome) => outcome.isInstanceOf[Refutation.NeverAsked] } shouldBe empty
+  }
+
+  it should "still be called impossible where it is false exactly, or by more than the errors" in {
+    Vector(
+      "exp 0 < 1",
+      "~(sqrt 4 = 2)",
+      "inv 4 * 4 < 1",
+      "cosh 1 < sinh 1",
+      "COND (sinh 1 < cosh 1) 1 2 = (2:num)"
+    ).filterNot(text => naturals.satisfying(numbers(Vector(text))).isInstanceOf[Refutation.Contradictory]) shouldBe empty
+  }
+
   /**
    * One false claim and one theorem for each family interpreted on 2026-12-22, so that an
    * interpretation lost comes back here by name and not only as a count.
@@ -879,22 +963,31 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     } yield applied).fold(error => fail(s"could not build the term: ${error.message}"), identity)
   }
 
+  /** The equation `text`, whose `x` is the `risk` of the entity `a`. */
+  private def aboutRisk(text: String): Term =
+    (for {
+      equation <- reals.proposition(text)
+      measured <- LogicError.lift(Term.app(risk, Term.variable("a", entityType)))
+      placed <- LogicError.lift(Term.substitute(Map(Term.variable("x", Real.realType) -> measured), equation))
+    } yield placed).fold(error => fail(s"could not build the term: ${error.message}"), identity)
+
   /** The same search over a model that sizes `entity` at three, with or without a `risk` to read. */
-  private def entities(interpreted: Boolean): Refutation = {
+  private def entities(interpreted: Boolean): Refutation =
     // Distinct and increasing with the index, so the order over the three is total and a reader can
     // check the witness by reading the index off it.
+    if (interpreted) measuring(0.0, 1.0, 2.0)
+    else Refutation(Evaluate.over(reals, Model.Reals.sizing("entity", 3)))
+
+  /** The search over a model with one entity for each of these, which is its `risk`. */
+  private def measuring(risks: Double*): Refutation = {
     val measure: Value = Mapping(
       entityType,
       {
-        case Element(_, index) => Quantity.of(index.toDouble)
+        case Element(_, index) => Quantity.of(risks(index))
         case _ => None
       }
     )
-
-    val sized = Model.Reals.sizing("entity", 3)
-    Refutation(
-      Evaluate.over(reals, if (interpreted) sized.interpreting("risk", measure) else sized)
-    )
+    Refutation(Evaluate.over(reals, Model.Reals.sizing("entity", risks.length).interpreting("risk", measure)))
   }
 
   "A premise set that is half a system and half a domain" should "be decided as both" in {
@@ -959,6 +1052,36 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
       .satisfying(Vector(riskBelow("a", "b"), riskBelow("b", "a"))) should matchPattern {
       case Refutation.NeverAsked(_) =>
     }
+  }
+
+  it should "decide nothing where the two readings of an assignment differ" in {
+    // The first entity's `risk` is the `Double` nearest one tenth and is not one tenth, so there the
+    // equation holds within the tolerance and not without it; at the other two it is false. Until
+    // 2026-12-25 the first was reported as a point satisfying the premise exactly. It is not that,
+    // and it is not an assignment that failed either: counted as one it would have made the three a
+    // decision, and the set `Contradictory`.
+    val outcome = measuring(0.1, 1.0, 2.0).satisfying(Vector(aboutRisk("x:real = 1 / 10")))
+    outcome should not be a[Refutation.Solved]
+    outcome should not be a[Refutation.Contradictory]
+
+    // The control, on the same model: where no entity is near, all three answer and it is decided.
+    measuring(0.1, 1.0, 2.0).satisfying(Vector(aboutRisk("x:real = 1 / 2"))) shouldBe a[Refutation.Contradictory]
+    measuring(0.1, 0.5, 2.0).satisfying(Vector(aboutRisk("x:real = 1 / 2"))) shouldBe a[Refutation.Solved]
+  }
+
+  it should "not call a premise false where only the reading without the tolerance does" in {
+    // Why both readings are asked and not the stricter alone. An error is what the model's own
+    // operations lost, and it says nothing of a value the model was handed. `102.4` here is the
+    // nearest `Double` and not the decimal, `102.4 - 102` is computed without rounding, and what is
+    // left is apart from two fifths by more than every error there is.
+    measuring(102.4).satisfying(Vector(aboutRisk("x:real - 102 = 2 / 5"))) should not be a[Refutation.Contradictory]
+
+    // Premise by premise, too: here the tolerance fails the first, which is `102.4 / 10^15` above
+    // nought, and only the other reading fails the second. Each reading calls the set false, and no
+    // premise of it is false in both.
+    measuring(102.4).satisfying(
+      Vector(aboutRisk("0 < x:real * inv 1000000000000000"), aboutRisk("x:real - 102 = 2 / 5"))
+    ) should not be a[Refutation.Contradictory]
   }
 
   "The bound on how many assignments are enumerated" should "be where the number says it is" in {

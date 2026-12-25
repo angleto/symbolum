@@ -70,7 +70,8 @@ final class Evaluate private (
    * is also an absolute band below a magnitude of one, `Evaluate.indistinguishable` says why, so
    * the model cannot tell `exp (-35)`, about `6e-16`, from nought. What this is for is telling a
    * point whose answer rests on that band from one whose answer does not: a counterexample that is
-   * still one here was not made by the tolerance. `Refutation` asks it of every point it reports.
+   * still one here was not made by the tolerance. `Refutation.agreed` asks both readings, for every
+   * point reported and for every claim and premise set decided by evaluating it.
    *
    * Measured on 2026-12-11, when the refutation search began drawing reals out to a thousand: the
    * library guard in `RefutationSpec` came back with `EXP_POSITIVE` refuted at `x = -35`,
@@ -435,16 +436,22 @@ object Evaluate {
    * **The two readings call two different things equal, because their answers are used for two
    * different things.** `banded` is the reading a claim survives by, and counts two within the
    * tolerance as equal: `(x + y) * (x + y)` and its expansion differ in the last bits, and a model
-   * that could not say they agree would test no identity. Without it is the reading a refutation is
-   * confirmed by ([[Evaluate.unbanded]]), and there two reals are equal only where both are known
-   * exactly. Two that merely round to one `Double` are neither equal nor apart, which is `None`
-   * and not `false`: `sinh x < cosh x` is true at `x = 93.4`, where the two agree to every digit a
-   * `Double` has, and until 2026-12-24 that coincidence was read as equality and refuted it.
+   * that could not say they agree would test no identity. Without it is the second reading
+   * ([[Evaluate.unbanded]]), and there two reals are equal only where both are known exactly. Two
+   * that merely round to one `Double` are neither equal nor apart, which is `None` and not `false`:
+   * `sinh x < cosh x` is true at `x = 93.4`, where the two agree to every digit a `Double` has, and
+   * until 2026-12-24 that coincidence was read as equality and refuted it.
+   *
+   * **Neither reading calls anything false by itself.** `Refutation` reports a point, a decision or
+   * a premise that failed only where both give it, `Refutation.agreed`; a count of points survived is
+   * the first reading's alone. Two reals farther apart than their errors and nearer than the
+   * tolerance are therefore two answers and none: `exp (-31) < exp (-30)` is not decided, and
+   * neither is `sin pi <= 0`, whose sides are equal and not known exactly.
    *
    * Declining a coincidence in both readings was measured and is not what this does: over the 1302
-   * lemmas of the library, that day, it answered 516 where this answers 528, and refuted no false
-   * claim that this does not. What a survival rests on cannot make a claim false, so it was twelve
-   * true equations unasked for nothing.
+   * lemmas of the library, on 2026-12-24, it answered 516 where this answers 528, and refuted no
+   * false claim that this does not. What a survival rests on cannot make a claim false, so it was
+   * twelve true equations unasked for nothing.
    */
   def compared(left: Model.Quantity, right: Model.Quantity, banded: Boolean): Option[Int] = {
     val difference = left.value - right.value
