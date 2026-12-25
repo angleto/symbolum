@@ -56,8 +56,9 @@ jobs:
   first-rung:
     name: The guards that need no prover
     runs-on: ubuntu-latest
-    # A guess and not a measurement, which the limits below are: the job is new on 2026-12-25 and has
-    # no runs to take a distribution from. To be taken again from its own.
+    # Two readings and not a distribution, which the limits below are taken from: on 2026-12-25 the
+    # command took 71 and 72 seconds from a fresh checkout on this runner, after some 20 of set-up. To
+    # be taken again from this job's own runs.
     timeout-minutes: 15
 
     steps:

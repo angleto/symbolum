@@ -16,9 +16,13 @@
 # there too.
 #
 # The sixth case is not a recorded failure. It gives `scan` a dependency, which is the one line that
-# would put the prover back in front of all of these with nothing else going red.
+# would put the prover back in front of all of these with nothing else going red. It comes after the
+# others so that the tree is already built when it is asked: on 2026-12-25 `IsolationSpec` was red after
+# `scan/clean` and green from here, because it put its question to the compiler. The seventh is the
+# sixth with no module writing the record of itself, which is where a reading of those records would
+# find nothing.
 #
-# One run is two builds, so all of it is fourteen. Where the machine queues its builds, put the queue in
+# One run is two builds, so all of it is sixteen. Where the machine queues its builds, put the queue in
 # front of this file and `SYMBOLUM_BUILD_WRAPPER=env` in the environment, and it waits once.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -32,7 +36,9 @@ THEORIES=modules/theories/src/main/scala/garden/xeno/symbolum/theories
 PUSHED_ONTO=60340094
 wrong=0
 
-# What a run said, and which modules it compiled. The build names the module in front of the line.
+# What a run said, and which modules it compiled. The build names the module in front of the line, and
+# writes no line for a module it takes from its disk cache, so a zero here is the smaller half of the
+# evidence. The other is `IsolationSpec`, green in the control: it reads the classpath.
 report() { # name, exit status, the line that must be there, and `any` where other modules may compile
     other=$(grep '\] compiling ' "$OUT/$1.log" | grep -vc '\[scan\]')
     said=$(grep -c "first-rung: $3" "$OUT/$1.log")
@@ -88,11 +94,15 @@ replay 4-count "RED: StaleCount\." docs/releases/7.0.10.md \
 replay 5-library-unseen "the guards over the text are green" AGENTS.md \
     "caller meant: of the library's " "caller meant: of the library's 1"
 
-# 6. The property all of this is quick for, taken away.
-"$P" build.sbt 'lazy val scan = (project in file("modules/scan"))' \
-    'lazy val scan = (project in file("modules/scan")).dependsOn(kernel)' \
+# 6 and 7. The property all of this is quick for, taken away.
+SCAN='lazy val scan = (project in file("modules/scan"))'
+"$P" build.sbt "$SCAN" "$SCAN.dependsOn(kernel)" \
     -- sh tools/first-rung.sh "$PUSHED_ONTO" > "$OUT/6-dependency.log" 2>&1
 report 6-dependency "$?" "RED: IsolationSpec\." any
+
+"$P" build.sbt "$SCAN" "$SCAN.dependsOn(kernel)" -- "$P" build.sbt ') ++ identitySettings' ')' \
+    -- sh tools/first-rung.sh "$PUSHED_ONTO" > "$OUT/7-no-record.log" 2>&1
+report 7-no-record "$?" "RED: IsolationSpec\." any
 
 git status --porcelain -- modules docs/releases AGENTS.md build.sbt
 echo "cases that did not go as written: $wrong"
