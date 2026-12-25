@@ -7,7 +7,9 @@
 # as the variable the parser made of it; the fourth lets an axiom with no value pass as one that holds,
 # which is the defect in the form a later change would bring it back. The fifth takes the value of an
 # axiom of arithmetic from its `Double`s alone, where 10^20 + 1 is 10^20; the sixth leaves out what a
-# cell of a session was refused.
+# cell of a session was refused. The seventh hands an axiom known to be false back to the sampler,
+# which reads it as true where its two sides are one `Double`; the eighth has a proof in a `model`
+# block answered under the axioms it may not rest on.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -65,6 +67,19 @@ run "5-value-of-the-doubles" "$REFUTATION" \
 # 6. a session does not say what its cells were refused
 run "6-session-forgets-a-refusal" "$ELABORATE" \
   '.importing(imported).misses(missing)' '.importing(imported)' \
+  -- ./tools/sbt -batch "$SUITE"
+
+# 7. an axiom known to be false is a premise of the search again, and the search answers
+run "7-false-axiom-is-sampled" "$ELABORATE" \
+  'case _ if failing.nonEmpty => Refuted(Refuted.Contradictory, Remedy.failing(failing).message)' \
+  'case _ if failing.nonEmpty =>
+            val sampled = refutation.counterexample(facts ++ believed.collect { case (axiom, Some(false)) => axiom }, goal)
+            Refuted(Refuted.kind(sampled), Remedy.of(sampled).message)' \
+  -- ./tools/sbt -batch "$SUITE"
+
+# 8. the axioms of the domain are premises of a model of it
+run "8-model-under-the-axioms" "$ELABORATE" \
+  '.filterNot(barred.contains)' '' \
   -- ./tools/sbt -batch "$SUITE"
 
 echo "### all fired" >> "$OUT/perturb.log"

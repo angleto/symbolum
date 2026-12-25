@@ -691,20 +691,31 @@ object Remedy {
 
   /**
    * What to do where the claim was to follow from axioms the model gives no value, each by name with
-   * the constants in it nothing interprets. The first [[Named]] are named: one is enough to leave the
+   * the constants in it nothing interprets. The first `Named` are named: one is enough to leave the
    * question unasked, and a domain of forty axioms would put forty names on every refusal.
    */
   def unvalued(axioms: Vector[(String, Vector[String])]): Remedy = {
-    val named = axioms.take(Named).map {
+    val described = axioms.map {
       case (name, Vector()) => name
       case (name, constants) => s"$name (no value for ${constants.mkString(", ")})"
     }
-    val more = if (axioms.size > Named) s" and ${axioms.size - Named} more" else ""
-    InterpretMore(s"${if (axioms.size == 1) "axiom" else "axioms"} ${named.mkString(", ")}$more, and a point where an axiom " +
-      "may fail refutes nothing that was to follow from it")
+    InterpretMore(s"${listed(described)}, and a point where an axiom may fail refutes nothing that was to follow from it")
   }
 
-  /** How many axioms [[unvalued]] names. */
+  /**
+   * What to do where the claim was to follow from axioms that are false in the model, by name. The
+   * claim follows from each of them as every claim does, so an axiom is what has to change.
+   */
+  def failing(axioms: Vector[String]): Remedy =
+    RestateTheProblem(s"axioms that can hold; ${listed(axioms)} cannot, so every conclusion follows from " +
+      (if (axioms.size == 1) "it" else "them"))
+
+  /** Axioms as a reason lists them, the first `Named` and a count of the rest. */
+  private def listed(axioms: Vector[String]): String =
+    s"${if (axioms.size == 1) "axiom" else "axioms"} ${axioms.take(Named).mkString(", ")}" +
+      (if (axioms.size > Named) s" and ${axioms.size - Named} more" else "")
+
+  /** How many axioms a reason names. */
   private val Named: Int = 3
 
   /** What to do where a claim names declarations that were not accepted, each with where it was declared. */

@@ -86,8 +86,9 @@ sampling did not look. The report says which of these it is and claims nothing m
 ### What a claim is called false relative to
 
 `false:` means there is a point where everything the claim was to follow from holds and the claim
-does not. What it was to follow from is the facts of the proof at that step and the axioms of the
-document and of every document it imports; in a notebook, what the session assumed.
+does not. What it was to follow from is the facts of the proof at that step, the axioms written above
+it in the document and the axioms of every document it imports; in a notebook, what the session
+assumed.
 
 The axioms count because a contradictory set of them proves every claim, `F` included. A point where
 the axioms do not hold says nothing about a claim made under them, so all of them are asked, and not
@@ -112,12 +113,21 @@ refutation: the model says nothing about axiom B1 (no value for budget), and a p
 ```
 
 The model gives no value to any constant a document declares, not even a `real` an axiom fixes, as
-`budget = 100` does. So **in a document with an axiom that names a declared constant, no claim is
-called false**, a false claim of plain arithmetic included. To ask whether such a claim is false, put
-it in a document without the axioms. An axiom of closed arithmetic, `(2:real) + 2 = 4`, has a value
-and takes nothing away. Neither is a decision taken away: `no-counterexample` and `contradictory`
-stand beside any axiom, since one more premise can neither make a counterexample nor make premises
-hold that cannot.
+`budget = 100` does. So **in a document with an axiom that names a declared constant, no claim below
+the axiom is called false**, a false claim of plain arithmetic included, and in a document that
+imports such an axiom no claim is. A claim above the axiom was not to follow from it, and is still
+called false where it fails. To ask whether a claim below it is false, put the claim in a document
+without the axioms. Neither is a decision taken away: `no-counterexample` and `contradictory` stand
+beside any axiom, since one more premise can neither make a counterexample nor make premises hold
+that cannot.
+
+**Under an axiom that is false, a claim is `contradictory`.** Everything follows from
+`(2:real) + 2 = 5`, so no point is looked for, and the line names the axiom. An axiom that is true,
+`(2:real) + 2 = 4`, has a value as well and takes nothing away.
+
+**A proof in a `model` block is the exception: no axiom, the document's or an import's, is a premise
+of it**, since it may rest on none of them ("A domain theory" below). Where the interpretation makes
+an axiom false, as `constant budget := (3:real)` makes `B1`, the proof that fails there is called false.
 
 **A claim naming a declaration that was refused is not asked about either.** The name is then read as
 a variable, and what a point would refute is a claim nobody wrote. The line names what is missing

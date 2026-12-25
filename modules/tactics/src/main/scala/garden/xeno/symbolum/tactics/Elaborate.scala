@@ -435,7 +435,7 @@ final class Elaborate private (
                   Some("leave `[simp]` off, and name it where it is wanted: `simp [NAME]` is refused for the same reason, and `rewrite` takes an equation"), None)), None),
                 scope, held.failed(name, line))
             case Right(claim) =>
-              val checked = new Run(scope, held, imported).establish(Context.empty, claim, proof).flatMap { theorem =>
+              val checked = new Run(scope, held, imported, barred = Set.empty).establish(Context.empty, claim, proof).flatMap { theorem =>
                 if (theorem.conclusion != claim)
                   Checked.failed(Problem(line, s"the proof ends with ${scope.show(theorem.conclusion)}, and the claim is ${scope.show(claim)}",
                     None, None))
@@ -572,7 +572,7 @@ final class Elaborate private (
           } yield (normal, claim)
           read.left.map(error => Vector(refusal(p.line, s"${p.name} cannot be read through the model: ${error.render(scope.show)}")))
             .flatMap { case (normal, claim) =>
-              val checked = new Run(scope, held, imported).establish(Context.empty, claim, p.proof)
+              val checked = new Run(scope, held, imported, barred = ours).establish(Context.empty, claim, p.proof)
                 .flatMap(theorem => Conv.sym(normal).flatMap(back => LogicError.lift(Kernel.eqMp(back, theorem))).fold(
                   error => Checked.failed(refusal(p.line, s"the proof of ${p.name} cannot be read back as the translation: ${error.render(scope.show)}")),
                   Checked.ok))
@@ -714,8 +714,14 @@ final class Elaborate private (
 
   /* ------------------------------------------------------------------ one proof */
 
-  /** The checking of one declaration's proof. Every method is a function of its arguments. */
-  private final class Run(scope: Scope, held: Held, imported: Imported) {
+  /**
+   * The checking of one declaration's proof. Every method is a function of its arguments.
+   *
+   * `barred` is the axioms of the theory the proof may not rest on, so that a goal of it is not
+   * answered as though it could: none for a theorem, and in a `model` block the domain's, which
+   * [[model]] refuses a proof for reaching.
+   */
+  private final class Run(scope: Scope, held: Held, imported: Imported, barred: Set[Term]) {
 
     private def rules: Rules = scope.logic.rules
     private def logic: Logic = scope.logic
@@ -735,29 +741,36 @@ final class Elaborate private (
       attempt(line, context, goal)(Parser.term(scope.theory, scope.notation, text, expected, context.types))
 
     /**
-     * Whether a goal that did not settle is false, asked of `Refutation` with the proof's facts and
-     * the theory's axioms as premises and the goal as the conclusion.
+     * Whether a goal that did not settle is false, asked of `Refutation` with the proof's facts as
+     * premises and the goal as the conclusion, and answered under the axioms the goal may rest on.
      *
-     * **The axioms are premises because the goal was to follow from them.** Until 2026-12-24 only the
-     * proof's facts were, and `F` was called false in a document whose axioms contradict each other,
-     * where it is a consequence: the point shown was one the axioms do not hold at. All of them are
-     * asked and none is chosen for bearing on the goal, since a contradictory set proves every goal,
+     * **The axioms count because the goal was to follow from them.** Until 2026-12-24 only the
+     * proof's facts did, and `F` was called false in a document whose axioms contradict each other,
+     * where it is a consequence: the point shown was one the axioms do not hold at. All of them
+     * count and none is chosen for bearing on the goal, since a contradictory set proves every goal,
      * the ones it shares no name with included. A theorem the step names is not a premise: it holds
      * wherever the axioms do, and one quantified over the reals has no value in the model, so taking
      * it would silence the answer on every false goal somebody tried to prove from a true lemma.
      *
-     * An axiom has no free variable, so its value is one and is read once. An axiom that holds
-     * constrains nothing and is not handed over, since an equation between reals among the premises
-     * makes `Refutation` decline a question it could answer. One that fails is handed over, and
-     * nothing refutes a goal under it. **One with no value leaves the question unasked**: the point
-     * found may be one where the axiom fails. What stands beside it is a decision that no point
-     * refutes the goal, which a further premise cannot undo.
+     * **An axiom is read once, and none is a premise of the search.** It has no free variable, so its
+     * value is one and no point changes it. One that holds constrains nothing, and an equation
+     * between reals among the premises would make `Refutation` decline a question it could answer.
+     * One that is false leaves every goal following from it, so that is the answer and no point is
+     * weighed. Until 2026-12-25 a false one was a premise of the search, and where the question was
+     * sampled and not decided, for a type variable or a fact that is not linear, the sampler took
+     * `10^20 + 1 = 10^20` as true, both sides being one `Double`, and called the goal false under it.
+     * One with no value leaves the question unasked: the point found may be one where it fails.
+     *
+     * A decision about the facts and the goal alone comes before either, that the facts cannot all
+     * hold or that no point refutes the goal: no axiom undoes it, and it says more of the goal than an
+     * axiom does. A false axiom comes before one with no value, which cannot make it hold.
      *
      * What it costs is said in `docs/language.md`: the model gives no value to a constant a document
-     * declares, so a document with an axiom about one calls no goal false.
+     * declares, so no goal below an axiom about one is called false.
      *
-     * A goal or a premise naming a declaration that was refused is not asked about either. The parser
-     * reads the name as a variable, and what a point would refute is a claim nobody wrote.
+     * A goal or a premise naming a declaration that was refused is not asked about, whatever the
+     * axioms are. The parser reads the name as a variable, and what a point would refute is a claim
+     * nobody wrote.
      *
      * The answer is attached to the refusal and never replaces it: the method refused either way,
      * and what this adds is which situation the refusal is in. Only a found or a solved point says
@@ -779,9 +792,10 @@ final class Elaborate private (
         .map(_.name).distinct.flatMap(name => held.missing.get(name).map(name -> _))
       if (misread.nonEmpty) Refuted(Refuted.NeverAsked, Remedy.misread(misread).message)
       else {
-        val outcome = refutation.counterexample(facts ++ failing, goal)
+        val outcome = refutation.counterexample(facts, goal)
         outcome match {
           case _: Refutation.Contradictory | _: Refutation.NoCounterexample => Refuted(Refuted.kind(outcome), Remedy.of(outcome).message)
+          case _ if failing.nonEmpty => Refuted(Refuted.Contradictory, Remedy.failing(failing).message)
           case _ if unvalued.nonEmpty => Refuted(Refuted.NeverAsked, Remedy.unvalued(unvalued).message)
           case _ => Refuted(Refuted.kind(outcome), Remedy.of(outcome).message)
         }
@@ -789,26 +803,31 @@ final class Elaborate private (
     }
 
     /**
-     * What the theory asserts beyond the chain, each with the value the model gives it: the axioms of
-     * the document and of its imports, and in a notebook what the session assumed. Read off the theory
-     * and not off `scope.domain`, which a session does not fill.
+     * What a goal here may rest on beyond the chain, each with the value the model gives it: the
+     * axioms of the document and of its imports, and in a notebook what the session assumed, without
+     * the ones this proof is barred from. Read off the theory and not off `scope.domain`, which a
+     * session does not fill.
      */
     private lazy val believed: Vector[(Term, Option[Boolean])] =
-      scope.theory.axioms.toVector.filterNot(chain.widest.theory.axioms.contains).map(axiom => axiom -> refutation.truth(axiom))
+      scope.theory.axioms.toVector.filterNot(chain.widest.theory.axioms.contains).filterNot(barred.contains)
+        .map(axiom => axiom -> refutation.truth(axiom))
 
-    /** The axioms the model says are false, under which no point refutes anything. */
-    private lazy val failing: Vector[Term] = believed.collect { case (axiom, Some(false)) => axiom }
+    /** An axiom by the name it was declared or assumed under, or as it reads where nothing here names it. */
+    private def axiomName(axiom: Term): String =
+      scope.domain.axiomNamed(axiom)
+        .orElse(held.facts.collectFirst { case (known, theorem) if theorem.conclusion == axiom => known })
+        .getOrElse(scope.show(axiom))
+
+    /** The axioms the model says are false, by name: every goal follows from one, so no point refutes any. */
+    private lazy val failing: Vector[String] = believed.collect { case (axiom, Some(false)) => axiomName(axiom) }
 
     /** The axioms the model has no value for, by name, each with the constants in it the chain does not have. */
     private lazy val unvalued: Vector[(String, Vector[String])] =
       believed.collect { case (axiom, None) =>
-        val name = scope.domain.axiomNamed(axiom)
-          .orElse(held.facts.collectFirst { case (known, theorem) if theorem.conclusion == axiom => known })
-          .getOrElse(scope.show(axiom))
         val constants = Derivation.constantsIn(axiom).collect {
           case constant: Const if !chain.widest.theory.constants.contains(constant.name) => constant.name
         }
-        name -> constants.toVector.sorted
+        axiomName(axiom) -> constants.toVector.sorted
       }
 
     /** A fact by name: the proof's own, the document's, its imports', then the library's. */
@@ -2035,10 +2054,13 @@ object Elaborate {
     /** The kind of a question that was not put, whether `Refutation` says so or the elaborator does. */
     private[tactics] val NeverAsked: String = "never-asked"
 
+    /** The kind of a question whose premises cannot all hold, whether `Refutation` says so or the elaborator does. */
+    private[tactics] val Contradictory: String = "contradictory"
+
     def kind(outcome: Refutation.Outcome): String = outcome match {
       case _: Refutation.Found => "found"
       case _: Refutation.Solved => "solved"
-      case _: Refutation.Contradictory => "contradictory"
+      case _: Refutation.Contradictory => Contradictory
       case _: Refutation.NoCounterexample => "no-counterexample"
       case _: Refutation.Survived => "survived"
       case _: Refutation.NeverAsked => NeverAsked

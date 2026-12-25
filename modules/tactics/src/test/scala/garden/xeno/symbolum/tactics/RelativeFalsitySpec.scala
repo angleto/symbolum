@@ -51,7 +51,16 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
 
   private val Budget: String = "constant budget : real\naxiom B1 : budget = 100\n"
 
+  /** False by one part in 10^20, which both sides rounded to one `Double` do not show. */
+  private val Rounds: String = "axiom ROUNDS : (100000000000000000000:real) + 1 = 100000000000000000000\n"
+
+  /** A model that gives the budget a value the axiom about it excludes. */
+  private val WrongModel: String = "model\n  constant budget := (3:real)\n  axiom B1 by arith\nend\n"
+
   private val PlainFalse: String = "theorem PLAIN_FALSE : !x:real. x = x + 1 by auto\n"
+
+  /** No exact decision is formed about a claim with a type variable, so it is the sampler's. */
+  private val AnyTwo: String = "theorem ANY_TWO : !x:'a. !y:'a. x = y by auto\n"
 
   private def check(text: String): Report = {
     val report = elaborate.check(text)
@@ -87,6 +96,18 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
       mentioned.foreach(word => answer.reason should include(word))
       report.render should include(s"    refutation: ${answer.reason}")
       report.json should include("\"refutation\":{\"kind\":\"never-asked\"")
+      callsNothingFalse(report)
+    }
+  }
+
+  /** `name` follows from an axiom that does not hold, which the reason names, and the report and its JSON say so. */
+  private def followsFrom(report: Report, name: String, axiom: String): Unit = {
+    val answer = refuted(report, name)
+    withClue(report.render) {
+      answer.kind shouldBe "contradictory"
+      answer.reason should include(s"axiom $axiom cannot, so every conclusion follows from it")
+      report.render should include(s"    refutation: ${answer.reason}")
+      report.json should include("\"refutation\":{\"kind\":\"contradictory\"")
       callsNothingFalse(report)
     }
   }
@@ -229,6 +250,82 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     refuted(check(Budget + "theorem HOLDS : !x:real. x <= x + 1 by ring\n"), "HOLDS").kind shouldBe "no-counterexample"
   }
 
+  "A claim beside an axiom that is false" should "be told which axiom it follows from where no exact decision is formed" in {
+    // Until 2026-12-25 the false axiom was handed to the sampler as a premise, and the sampler reads
+    // it as true: both of these were called false. The first has a type variable and the second a
+    // fact that is not linear, and either is enough for the question to be sampled.
+    followsFrom(check(Rounds + AnyTwo), "ANY_TWO", "ROUNDS")
+    followsFrom(check(Rounds +
+      """theorem UNDER_A_SQUARE : !x:real. 0 < x * x ==> x = x + 1
+        |proof
+        |  fix x
+        |  assume h
+        |  by auto
+        |qed
+        |""".stripMargin), "UNDER_A_SQUARE", "ROUNDS")
+  }
+
+  it should "be told so beside an axiom that has no value" in {
+    val beside = check(Budget + "axiom WRONG : 1 = (2:num)\n" + AnyTwo + "theorem FALSITY : F by settle\n")
+    followsFrom(beside, "ANY_TWO", "WRONG")
+    followsFrom(beside, "FALSITY", "WRONG")
+  }
+
+  it should "be told so of a false claim whose denial is linear" in {
+    // With the axiom among the premises it was answered that no counterexample exists, which reads
+    // as a claim that is good.
+    followsFrom(check(Rounds + "theorem DESCENDS : !x:real. x + 1 < x by auto\n"), "DESCENDS", "ROUNDS")
+  }
+
+  it should "keep a decision about the claim itself, which the axiom does not make" in {
+    refuted(check(Rounds + "theorem HOLDS : !x:real. x <= x + 1 by ring\n"), "HOLDS").kind shouldBe "no-counterexample"
+  }
+
+  it should "still be told first that a name in it was refused" in {
+    notAsked(check(Rounds + "define TWIN := \\n:num. n = T\ntheorem NAMES_IT : !n:num. TWIN n by auto\n"), "NAMES_IT", "TWIN", "on line 2")
+  }
+
+  "An axiom" should "be a premise of the claims below it and of none above it" in {
+    // `docs/language.md` says so where it says that no claim is called false under such an axiom.
+    val report = check("theorem ABOVE : !x:real. x = x + 1 by auto\n" + Budget + "theorem BELOW : !x:real. x = x + 1 by auto\n")
+    falseAtAPoint(report, "ABOVE")
+    val below = refuted(report, "BELOW")
+    below.kind shouldBe "never-asked"
+    below.reason should include("axiom B1")
+  }
+
+  /** The model block of `report` is called false, once, and nothing else in the report is. */
+  private def modelCalledFalse(report: Report): Unit = {
+    refuted(report, "model").refutes shouldBe true
+    withClue(report.render) {
+      report.render.linesIterator.count(_.trim.startsWith("false:")) shouldBe 1
+    }
+    ()
+  }
+
+  "A proof in a model block" should "be called false where it fails, since it may not rest on the axioms it interprets" in {
+    // A model's proof reaching an axiom of the domain is refused, so none is a premise of it. Until
+    // 2026-12-25 all were, and `3 = 100` was not asked about for want of a value for the budget.
+    modelCalledFalse(check(Budget + WrongModel))
+    // An axiom that is false is no premise of its own proof either.
+    modelCalledFalse(check("axiom WRONG : 1 = (2:num)\nmodel\n  axiom WRONG by arith\nend\n"))
+  }
+
+  it should "be called false so in a document that imports the axioms" in {
+    val sources = Map("Base" -> Budget, "Use" -> ("import Base\n" + WrongModel))
+    val use = new Workspace(elaborate, sources.get).check(Vector("Use")).find("Use").getOrElse(fail("Use was not checked")).report
+    use.imports shouldBe empty
+    modelCalledFalse(use)
+  }
+
+  it should "leave the claims after it under the axioms" in {
+    val report = check(Budget + WrongModel + PlainFalse)
+    modelCalledFalse(report)
+    val claim = refuted(report, "PLAIN_FALSE")
+    claim.kind shouldBe "never-asked"
+    claim.reason should include("axiom B1")
+  }
+
   "a contradiction that needs a function term" should "leave no claim of the document called false" in {
     val report = check(AtAnImage +
       """theorem FAR_SETTLE : F by settle
@@ -264,6 +361,12 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     answer.reason should include("P (no value for p)")
   }
 
+  it should "be told which assumption is false where the claim is sampled" in {
+    val answer = refutedInSession(Rounds.replace("axiom", "assume").trim, AnyTwo.trim)
+    answer.kind shouldBe "contradictory"
+    answer.reason should include("axiom ROUNDS cannot")
+  }
+
   it should "be told which name a cell before it was refused" in {
     val definition = refutedInSession("define TWIN := \\n:num. n = T", "theorem NAMES_IT : !n:num. TWIN n by auto")
     definition.kind shouldBe "never-asked"
@@ -279,5 +382,10 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     message should include("K3 (no value for c) and 2 more")
     message should not include "K4"
     Remedy.unvalued(five.take(3)).message should not include "more,"
+  }
+
+  "The reason everything follows" should "name the false axioms the same way" in {
+    Remedy.failing(Vector("K1", "K2", "K3", "K4")).message should
+      include("axioms K1, K2, K3 and 1 more cannot, so every conclusion follows from them")
   }
 }
