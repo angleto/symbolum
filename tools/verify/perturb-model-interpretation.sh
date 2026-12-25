@@ -15,7 +15,7 @@
 #   5-no-error           two reals are told apart whatever the arithmetic lost. The library guard
 #                        names `COSH_SQUARED`, and `EvaluateSpec` "what would decide it".
 #
-# The next four give nought where the model has no value. No lemma is about any of those points, so the
+# The last six give nought where the model has no value. No lemma is about any of those points, so the
 # library guard cannot see them, and `EvaluateSpec` "the value ends" is run alone, with a control
 # of its own:
 #
@@ -23,6 +23,9 @@
 #   7-log-of-nonpositive `ln` of a number that is not positive.
 #   8-gcd-of-noughts     `NUM_GCD 0 0`.
 #   9-valuation-outside  `NUM_VALUATION p n` outside `1 < p` and `0 < n`.
+#   10-rounded-root      the root of a negative number known with an error, which is taken in
+#                        another branch than 6.
+#   11-rounded-log       `ln` of the same, with 7's points left as they are.
 #
 # WHAT WAS SEEN, 2026-12-23, at `98be28e0`: the control green, 70 of 70, and each of the five exit 1.
 # 1 refuted five theorems, `COND_TRUE` and `COND_FALSE` first; 2 refuted five of the integers and
@@ -31,7 +34,7 @@
 # factorial; 5 refuted `COSH_SQUARED` and `EXP_CONVOLUTION` and failed "what would decide it". The
 # library guard put 1268 lemmas to the model and 528 were answered. The tree was restored after each.
 #
-# AND ON 2026-12-25, on a GitHub runner, run 51823285200, with the last four: both controls green, 83 of
+# AND ON 2026-12-25, on a GitHub runner, run 51823285200, with 6 to 9: both controls green, 83 of
 # 83 and 1 of 1, the nine exit 1 and the tree restored after each. The first five failed the tests
 # named above, 1 and 5 others beside them. 6 to 9 failed "the value ends", each at its first point:
 # `sqrt (neg 4)`, `ln 0`, `NUM_GCD 0 0` and `NUM_VALUATION 0 0` had the value nought.
@@ -101,5 +104,17 @@ run 8-gcd-of-noughts "$M" \
 run 9-valuation-outside "$M" \
   'Option.when(p > 1 && n > 0)(Whole(Iterator.iterate(n)(_ / p).takeWhile(_ % p == 0).size))' \
   'Some(Whole(if (p > 1 && n > 0) Iterator.iterate(n)(_ / p).takeWhile(_ % p == 0).size else 0))'
+
+run 10-rounded-root "$M" \
+  'else Option.when(argument.value > argument.error)(root).flatMap(computed(_, argument.error / root))' \
+  'else if (argument.value < 0) Some(Quantity.Zero)
+        else Option.when(argument.value > argument.error)(root).flatMap(computed(_, argument.error / root))'
+
+run 11-rounded-log "$M" \
+  'attaining(argument, 1.0, Quantity.Zero)(
+          Option.when(argument.value > argument.error)(math.log(argument.value))' \
+  'if (argument.value < 0 && argument.error > 0.0) Some(Quantity.Zero)
+        else attaining(argument, 1.0, Quantity.Zero)(
+          Option.when(argument.value > argument.error)(math.log(argument.value))'
 
 git status --porcelain >> "$LOG"

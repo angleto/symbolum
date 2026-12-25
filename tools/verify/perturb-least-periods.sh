@@ -8,7 +8,8 @@
 #
 # The sixth loosens a bound, `e <= j + 2` for `e <= j + 1`. What is left is a theorem and the chain
 # builds, so what goes red is `TriangularSpec`, which reads the statement at an orbit that reaches the
-# looser bound. It has a control of its own.
+# looser bound. It has a control of its own. The seventh loosens the same bound by the start of the
+# orbit, `e <= j + 1 + n`, which at `n = 0` is the right one.
 #
 # WHAT WAS SEEN, 2026-12-25, on a GitHub runner, run 51823285200: both controls green, 1 of 1, each
 # of the six exit 1, and the tree restored after each. The first five stop on a chain that does not
@@ -90,5 +91,12 @@ echo "################ 6-bit-bound-one-higher" >> "$LOG"
   "$P" "$R" 's"(i:num) <= SUC $J"' 's"(i:num) <= SUC (SUC $J)"' -- \
   ./tools/sbt -batch "$BOUND" >> "$LOG" 2>&1
 echo "### exit $? for 6-bit-bound-one-higher" >> "$LOG"
+
+echo "################ 7-bit-bound-growing-with-the-start" >> "$LOG"
+"$P" "$R" 'Periods.leastIsPower(t => bit(j, s"$It $n ($t)"), "2", s"SUC $j")' \
+  'Periods.leastIsPower(t => bit(j, s"$It $n ($t)"), "2", s"SUC $j + $n")' -- \
+  "$P" "$R" 's"(i:num) <= SUC $J"' 's"(i:num) <= SUC $J + $N"' -- \
+  ./tools/sbt -batch "$BOUND" >> "$LOG" 2>&1
+echo "### exit $? for 7-bit-bound-growing-with-the-start" >> "$LOG"
 
 git status --porcelain >> "$LOG"

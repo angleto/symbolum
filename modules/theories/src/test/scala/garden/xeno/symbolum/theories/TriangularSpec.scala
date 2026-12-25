@@ -386,9 +386,10 @@ class TriangularSpec extends AnyFlatSpec with Matchers {
    * The body is therefore read on an orbit the hypothesis does not allow, a counter that adds one
    * and keeps its lowest bit out of sight, at bit 40: bit `j` of what is left is bit `j + 1` of the
    * number of steps, whose least period is `2^(j + 2)`. The two other clauses hold there at
-   * `e = j + 2`, and are read apart to say so, which leaves the bound as what refuses. Seen failing
-   * with `j + 2` proved in its place, `tools/verify/perturb-least-periods.sh`: "j = 0: true was not
-   * equal to false".
+   * `e = j + 2`, and are read apart to say so, which leaves the bound as what refuses. Read from four
+   * starts, because a bound that grows with the start is the right one at nought. Seen failing with
+   * `j + 2` proved in its place, `tools/verify/perturb-least-periods.sh`, at `j = 0, n = 0`, and with
+   * `j + 1 + n`, at `j = 0, n = 1`: "true was not equal to false".
    */
   it should "refuse a bit whose least period is the next power of two, by the bound on e alone" in {
     val g = Term.variable("g", Type.fun(Type.Bool, Type.fun(Type.Bool, Type.fun(Numbers, Numbers))))
@@ -397,11 +398,11 @@ class TriangularSpec extends AnyFlatSpec with Matchers {
     val hidden = 1L << 40
     val halved: Long => Long = n => if (n < hidden) n + hidden else n - hidden + 1
     val orbits = new Orbits(halved)
-    for (j <- 0 to 7) {
+    for (j <- 0 to 7; n <- 0L to 3L) {
       val horizon = (1 << (j + 3)) + 2
-      withClue(s"j = $j: ") {
-        leastPeriodOf(t => (orbits(0, t) >>> j) & 1L, horizon) shouldBe Some(1 << (j + 2))
-        val reading = Reading(halved, orbits, Map(jv -> j.toLong, nv -> 0L, ev -> (j + 2).toLong), horizon)
+      withClue(s"j = $j, n = $n: ") {
+        leastPeriodOf(t => (orbits(n, t) >>> j) & 1L, horizon) shouldBe Some(1 << (j + 2))
+        val reading = Reading(halved, orbits, Map(jv -> j.toLong, nv -> n, ev -> (j + 2).toLong), horizon)
         reading.holds(clauses) shouldBe true
         reading.holds(least) shouldBe false
       }

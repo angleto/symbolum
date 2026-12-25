@@ -130,10 +130,11 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
    * Outside, any value would let the model refute a statement the chain does not refute. Inside,
    * the value is what says that a term outside is silent for being outside, and not unread. The
    * valuation at `p = 0` and `0 < n` is the one the definition does determine, and it is left out
-   * with the others.
+   * with the others. A root is taken in one way of an exact number and in another of a rounded one,
+   * so a point outside is read as each.
    *
    * Seen failing with nought planted at each edge, `tools/verify/perturb-model-interpretation.sh`:
-   * "sqrt (neg 4): Some(Quantity(0.0)) was not equal to None", and the like at the other three.
+   * "sqrt (neg 4): Some(Quantity(0.0)) was not equal to None", and the like at the other five.
    */
   "The edge of a domain" should "be where the value ends, with none outside it and the right one inside" in {
     def denoted(text: String, ty: Type): Option[Value] =
@@ -141,7 +142,7 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
         .term(text, ty)
         .fold(error => fail(s"could not read $text: ${error.message}"), numbers.value(_, Map.empty))
 
-    Vector("sqrt (neg 4)", "sqrt (neg (inv 4))", "ln 0", "ln (neg 1)").foreach(text =>
+    Vector("sqrt (neg 4)", "sqrt (neg (inv 4))", "sqrt (neg pi)", "ln 0", "ln (neg 1)", "ln (neg pi)").foreach(text =>
       withClue(s"$text: ")(denoted(text, Real.realType) shouldBe None)
     )
     Vector("NUM_GCD 0 0", "NUM_VALUATION 0 0", "NUM_VALUATION 0 5", "NUM_VALUATION 1 5", "NUM_VALUATION 2 0").foreach(text =>

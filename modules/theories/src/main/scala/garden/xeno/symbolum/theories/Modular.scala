@@ -452,7 +452,7 @@ object Modular {
    * those two. At `n = 0` and at `p = 1` the set chosen from is empty and the value is one nobody can
    * name, which is the same arrangement as `NUM_GCD 0 0`: no fact is stated there, so none can be
    * misread. At `p = 0` and `0 < n` there is one such `k`, nought, since `0^0` divides `n` and `0^1`
-   * does not: no fact is stated there either, and `NUM_VALUATION_UNIQUE` gives it.
+   * does not: `NUM_VALUATION_UNIQUE` gives it, and so does `NUM_VALUATION_NOT_DIVIDES` in `Primes`.
    *
    * Here and not in `Primes`, for [[TotientName]]'s reason: `Primes` extends nothing.
    */
