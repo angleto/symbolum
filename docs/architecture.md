@@ -111,8 +111,8 @@ aggregate -> the libraries      no source: a pom, so one coordinate resolves the
 dist      -> tactics, examples, published, lsp, temporal
                                 the tarball a person installs, with every program in it
 scan      -> (nothing)          what in a source of this repository is a comment, reached only at
-                                test scope by `theories`, `tactics` and `dist`; its tests are the
-                                guards over the repository's text, which so need no prover
+                                test scope by `logic`, `theories`, `tactics` and `dist`; its tests
+                                are the guards over the repository's text, which so need no prover
 ```
 
 `aggregate` and `dist` are what the system ships as, and they are two artifacts rather than one read

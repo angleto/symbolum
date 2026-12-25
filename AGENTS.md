@@ -82,6 +82,11 @@ session named would be a different tool with the same name.
   runs is every guard that reads the repository's text and asks nothing of the prover, and a new one
   of that kind goes in the tests of `scan`, **moved and never copied**: `IsolationSpec` there says why
   the place matters. What it cannot see is in the script's first comment.
+- **After a change that moves a count:** `tools/rewrite-figures.sh`. One build rewrites every
+  generated page and every figure a suite holds inside a sentence, and lists what it touched. It
+  leaves alone the photographs, the figures nobody can compute again and the counts of what the
+  prover reaches, which its first comment names. Its run proves nothing, since the suites in it write
+  where they would refuse: read the diff and run them again.
 - **One module:** `tools/sbt kernel/test`, `tools/sbt theories/test`, and so on
 - **One suite:** `tools/sbt "core/testOnly garden.xeno.symbolum.CanonicalFormSpec"`. Its exit code
   is the verdict under every command since sbt 2.1.3: a suite that ends its fork with exit code 0
@@ -481,9 +486,10 @@ is a module and not a file in `examples` for one reason, which is that `examples
 `tactics`, and a check over two files under `docs/` that could only run after the prover compiled
 would stop running on exactly the days the prover is broken.
 
-`scan` is beside it for the same argument and is reached only at **test** scope, by `theories`,
-`tactics` and `dist`. Its own tests are the guards over the repository's text, which until 2026-12-25
-sat in `tactics` and so waited for the prover to compile. It holds the one decision about what in a
+`scan` is beside it for the same argument and is reached only at **test** scope, by `logic`,
+`theories`, `tactics` and `dist`. `Figures` in it is how a suite holds a figure inside a sentence and
+how `tools/rewrite-figures.sh` repairs one. Its own tests are the guards over the repository's text,
+which until 2026-12-25 sat in `tactics` and so waited for the prover to compile. It holds the one decision about what in a
 source of this repository is a comment. Six gates decided that separately until 2026-09-16, in two
 shapes that disagreed on three inputs: a trailing `// note` after a call, a doc comment closed in the middle of a line, and a `//`
 inside a string literal, where the text-cleaning shape deleted real code. What makes it a module
@@ -848,7 +854,9 @@ than in another example.
 **A figure in prose is one of three things, and which one decides what it costs.** It is **alive
 and recomputable** if the code knows it, and then it is spelled from the measurement rather than
 written: `FiguresSpec` searches `docs/evaluation.md` for the sentence with the measured number
-already substituted in, so it goes red when the code moves and when somebody edits the sentence.
+already substituted in, so it goes red when the code moves and when somebody edits the sentence. A
+suite says so with `held(document, figures"...")`, and the same line is what the command that repairs
+it runs.
 It is **alive and not recomputable** if it came from an instrumented run nobody can repeat, and
 then it gets one declaration and every copy is spelled from that: `Rewrite.WidestMeasured` and
 `Rewrite.WidestFromGoal` are the pair, and `docs/adr/0037` is the record whose copies `RewriteSpec`

@@ -661,9 +661,9 @@ class RewriteSpec extends AnyFlatSpec with Matchers {
    * added tomorrow is scanned tomorrow, where a written list is scanned when somebody remembers.
    * `NotationBoundarySpec.moduleRoots` is the same walk, and this is deliberately a third copy
    * rather than a shared helper. The three cannot disagree, because all three ask one filesystem;
-   * the six-name list could and did. Sharing them would want either a fourth module or a
-   * `test->test` edge from `logic`, and `modules/scan`'s own docstring measures what that edge
-   * costs for removing one copy of one function.
+   * the six-name list could and did. Sharing them would put a listing of directories in the main
+   * scope of `modules/scan`, the one place the tests of both modules see, to remove copies that have
+   * nothing to disagree about.
    *
    * What it does not cover: a project outside `modules/`. `tools/fatal-warnings-probe` is two such
    * projects, and the note beside the probe already records that they sit outside every scan that

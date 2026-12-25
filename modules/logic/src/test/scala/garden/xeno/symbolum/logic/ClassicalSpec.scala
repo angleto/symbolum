@@ -3,6 +3,8 @@ package garden.xeno.symbolum.logic
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import garden.xeno.symbolum.kernel.*
+import garden.xeno.symbolum.scan.Figures
+import garden.xeno.symbolum.scan.Figures.{figures, held}
 
 /**
  * The two axioms about the formalism, and everything derived from them.
@@ -181,6 +183,22 @@ class ClassicalSpec extends AnyFlatSpec with Matchers {
     val sizes = Classical.Statements.map { case (name, _) =>
       name -> Derivation.size(force(classical.fact(name)))
     }.toMap
+
+    // `Figures.Command` rewrites the literals of this test through these lines, which is why they come
+    // first. In its run the file is already right and what was compiled is not, so the test is
+    // canceled there rather than failed or passed.
+    val self = "modules/logic/src/test/scala/garden/xeno/symbolum/logic/ClassicalSpec.scala"
+    Vector(
+      "TruthNotFalsity" -> Classical.TruthNotFalsity,
+      "FunctionExtensionality" -> Classical.FunctionExtensionality,
+      "ExcludedMiddle" -> Classical.ExcludedMiddle,
+      "CondTrue" -> Classical.CondTrue,
+      "CondFalse" -> Classical.CondFalse,
+      "NotForall" -> Classical.NotForall
+    ).foreach { (constant, name) =>
+      held(self, figures"sizes(Classical.$constant) shouldBe ${sizes(name)}") shouldBe None
+    }
+    assume(!Figures.Rewriting, "the literals below were compiled before they were rewritten")
 
     sizes(Classical.TruthNotFalsity) shouldBe 122
     sizes(Classical.FunctionExtensionality) shouldBe 197
@@ -532,32 +550,20 @@ class ClassicalSpec extends AnyFlatSpec with Matchers {
     val truthNotFalsity = size(Classical.TruthNotFalsity)
     val largest = Classical.Statements.map { case (name, _) => size(name) }.max
 
-    val guide = read("docs/proving.md")
-    withClue(s"docs/proving.md does not say the excluded middle is $excludedMiddle steps: ") {
-      guide should include(s"$excludedMiddle inference steps by `Derivation.size`")
-    }
-    withClue(s"docs/proving.md does not say `TRUTH_NOT_FALSITY` is $truthNotFalsity steps: ") {
-      guide should include(s"that is $truthNotFalsity steps and no axiom at all")
-    }
+    held("docs/proving.md", figures"$excludedMiddle inference steps by `Derivation.size`") shouldBe None
+    held("docs/proving.md", figures"that is $truthNotFalsity steps and no axiom at all") shouldBe None
+    held("AGENTS.md", figures"in $excludedMiddle steps") shouldBe None
+    held("modules/logic/src/main/scala/garden/xeno/symbolum/logic/Logic.scala",
+      figures"in $excludedMiddle steps") shouldBe None
 
-    withClue(s"AGENTS.md does not say the excluded middle is $excludedMiddle steps: ") {
-      read("AGENTS.md") should include(s"in $excludedMiddle steps")
-    }
-
-    val logicFile = read("modules/logic/src/main/scala/garden/xeno/symbolum/logic/Logic.scala")
-    withClue(s"Logic.scala does not say the excluded middle is $excludedMiddle steps: ") {
-      logicFile should include(s"in $excludedMiddle steps")
-    }
-
-    val classicalFile = read("modules/logic/src/main/scala/garden/xeno/symbolum/logic/Classical.scala")
+    val largestIn = "modules/logic/src/main/scala/garden/xeno/symbolum/logic/Classical.scala"
+    val classicalFile = read(largestIn)
     // The count in that sentence is a WORD and cannot be spliced from the derivations, so it is
     // pinned here instead: one more derived fact fails this line and names the number the places
     // in `Classical.scala` that spell it have to be changed to. It said "eight" until
     // `NOT_FORALL` landed on 2026-09-15.
     Classical.Statements.size shouldBe 9
-    withClue(s"Classical.scala does not say the largest of the nine is $largest steps: ") {
-      classicalFile should include(s"of the nine is $largest inference steps")
-    }
+    held(largestIn, figures"of the nine is $largest inference steps") shouldBe None
 
     // And the table itself is gone from that file rather than kept in step with the document: two
     // copies of one measurement is the defect, not the fact that they disagreed.

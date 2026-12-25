@@ -1,8 +1,8 @@
 package garden.xeno.symbolum.tactics
 
-import java.nio.file.{Files, Paths}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import garden.xeno.symbolum.scan.Figures.{figures, held}
 
 /**
  * What the sources of candidates hold, and the figures of `docs/evaluation.md` that can be taken
@@ -15,16 +15,16 @@ import org.scalatest.matchers.should.Matchers
  */
 class VolumeSpec extends AnyFlatSpec with Matchers {
 
-  private lazy val document = Files.readString(Paths.get("docs/evaluation.md")).replaceAll("\\s+", " ")
+  private val Page = "docs/evaluation.md"
   private lazy val volume = Volume(Parallel.threads)
   private lazy val screened = volume.screened(Volume.Source.Collatz)
 
   private def square(n: Int): Algebraic.Root = Algebraic.Root(2, BigInt(n))
 
   "The table of sources" should "quote the candidates each source has" in {
-    document should include(s"| `algebraic` | ${Volume.Radicals.length} |")
-    document should include(s"| `family` | ${Volume.SummandSample} of ${Volume.Summands.length} |")
-    document should include(s"| `collatz` | ${Census.Questions.length} |")
+    held(Page, figures"| `algebraic` | ${Volume.Radicals.length} |") shouldBe None
+    held(Page, figures"| `family` | ${Volume.SummandSample} of ${Volume.Summands.length} |") shouldBe None
+    held(Page, figures"| `collatz` | ${Census.Questions.length} |") shouldBe None
     Volume.Radicals.distinct.length shouldBe Volume.Radicals.length
     Volume.Summands.distinct.length shouldBe Volume.Summands.length
   }
@@ -34,9 +34,11 @@ class VolumeSpec extends AnyFlatSpec with Matchers {
     val different = Census.Questions.filterNot(Volume.unchanged)
     val about = different.map(_.show).filter(fitted.contains)
 
-    document should include(s"| ${screened.passed} (${"%.1f".format(100.0 * screened.passed / screened.candidates)}%) | " +
-      s"${screened.survivors.length} of ${screened.survivors.length} |")
-    document should include(s"Of the ${fitted.size} counts that fit a closed form, ${fitted.size - about.size} are the same")
+    val share = "%.1f".format(100.0 * screened.passed / screened.candidates)
+    // 17.1 is the rate of the run the table is a photograph of, spelled because it is what tells this
+    // row from the other three.
+    held(Page, figures"| 17.1 | ${screened.passed} ($share%) | ${screened.survivors.length} of ${screened.survivors.length} |") shouldBe None
+    held(Page, figures"Of the ${fitted.size} counts that fit a closed form, ${fitted.size - about.size} are the same") shouldBe None
     about shouldBe Vector(Census.Question.Landing(3, 0).show)
 
     // And the one the control leaves says nothing either: the count is nought along the map.
