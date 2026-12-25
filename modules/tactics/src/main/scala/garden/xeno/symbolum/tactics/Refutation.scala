@@ -103,10 +103,11 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    *
    * **The rule is written here and nowhere else, and whatever is reported as false, as satisfied or
    * as decided asks it**: that a point refutes a claim, that it satisfies a premise set, that a
-   * premise fails at it, and what [[solved]] evaluates because it is not linear. Until 2026-12-25
-   * the sampled points asked it and `solved` did not, so `sinh 94 < cosh 94`, whose sides are one
-   * `Double`, came back false by a decision, and as a premise it was `Contradictory`. The one count
-   * that rests on the tolerance alone is of the points a claim survived, which refutes nothing.
+   * premise fails at it, what [[solved]] evaluates because it is not linear, and whether an axiom
+   * holds where [[truth]] cannot say so exactly. Until 2026-12-25 the sampled points asked it and
+   * `solved` did not, so `sinh 94 < cosh 94`, whose sides are one `Double`, came back false by a
+   * decision, and as a premise it was `Contradictory`. The one count that rests on the tolerance
+   * alone is of the points a claim survived, which refutes nothing.
    *
    * Both readings, and not the one without the tolerance alone, which decides more: that
    * `exp (-31) < exp (-30)` holds, which has no answer here. An error is what the model's own
@@ -321,17 +322,17 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * What the model says of a proposition with no free variable, or nothing where it says nothing.
    *
    * Where the model answers and the proposition is a linear relation, the answer is the exact one,
-   * read as [[counterexample]] reads a premise before it samples. The evaluation alone says that
-   * `10^20 + 1 = 10^20` holds, both sides being one `Double`, and an axiom saying so left the claims
-   * beside it called false, where each follows from the axiom as every claim does. Any other answer
-   * has to be the same with and without the tolerance, as a point this reports has to satisfy both:
-   * an equation that holds only within it is not one the model vouches for.
+   * read as [[counterexample]] reads a premise before it samples. `agreed` alone has none for
+   * `10^20 + 1 = 10^20`, whose sides are one `Double`, and a claim beside an axiom saying so is to
+   * be told that it follows from that axiom, as every claim does. Any other answer is the one
+   * `agreed` gives, so an equation that holds only within the tolerance is not one the model vouches
+   * for.
    */
   def truth(closed: Term): Option[Boolean] =
-    evaluate.proposition(closed, Map.empty).flatMap { answer =>
+    evaluate.proposition(closed, Map.empty).flatMap { _ =>
       constraint(closed)
         .map(_.exists(facts => Region.satisfying(facts).isDefined))
-        .orElse(unbanded.proposition(closed, Map.empty).filter(_ == answer))
+        .orElse(agreed(_.proposition(closed, Map.empty)))
     }
 
   /**

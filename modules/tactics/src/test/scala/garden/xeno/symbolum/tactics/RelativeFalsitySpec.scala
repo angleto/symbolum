@@ -54,6 +54,21 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
   /** False by one part in 10^20, which both sides rounded to one `Double` do not show. */
   private val Rounds: String = "axiom ROUNDS : (100000000000000000000:real) + 1 = 100000000000000000000\n"
 
+  /** Each false by less than a `Double` shows, and in a form no exact reading takes. */
+  private val FalseBelowADouble: Vector[(String, String)] = Vector(
+    "LEDGER" -> "abs ((9007199254740992:real) + 1) = 9007199254740992",
+    "ROOT" -> "sqrt ((10000000000:real) * 10000000000 + 1) = 10000000000",
+    "DIGITS" -> "pi = (3141592653589793:real) / 1000000000000000",
+    "BESIDE_TRUE" -> "(100000000000000000000:real) + 1 = 100000000000000000000 /\\ T",
+    "PAIRED" -> "PAIR ((100000000000000000000:real) + 1) T = PAIR 100000000000000000000 T"
+  )
+
+  /** Each true by as little, so that reading its two sides as one number makes it fail. */
+  private val TrueBelowADouble: Vector[(String, String)] = Vector(
+    "APART" -> "~((100000000000000000000:real) + 1 = 100000000000000000000)",
+    "ABS_APART" -> "~(abs ((100000000000000000000:real) + 1) = 100000000000000000000)"
+  )
+
   /** A model that gives the budget a value the axiom about it excludes. */
   private val WrongModel: String = "model\n  constant budget := (3:real)\n  axiom B1 by arith\nend\n"
 
@@ -237,8 +252,8 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
   }
 
   it should "be answered under the exact value of a linear axiom, which a Double does not hold" in {
-    // Both sides of the first round to one `Double`, so evaluated it holds. Until 2026-12-24 the
-    // claim beside it was called false, where it follows from the axiom as every claim does.
+    // Both sides of the first round to one `Double`, which was read as equality until 2026-12-24 and
+    // the claim beside it called false, where it follows from the axiom as every claim does.
     val rounds = check("axiom ROUNDS : (100000000000000000000:real) + 1 = 100000000000000000000\n" + PlainFalse)
     refuted(rounds, "PLAIN_FALSE").kind shouldBe "contradictory"
     callsNothingFalse(rounds)
@@ -283,6 +298,39 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
 
   it should "still be told first that a name in it was refused" in {
     notAsked(check(Rounds + "define TWIN := \\n:num. n = T\ntheorem NAMES_IT : !n:num. TWIN n by auto\n"), "NAMES_IT", "TWIN", "on line 2")
+  }
+
+  "A claim beside an axiom whose two sides round to one Double" should "not be called false where the axiom is false" in {
+    FalseBelowADouble.foreach { case (name, axiom) =>
+      val report = check(s"axiom $name : $axiom\n" + PlainFalse + AnyTwo + "theorem FALSITY : F by auto\n")
+      callsNothingFalse(report)
+      Vector("PLAIN_FALSE", "ANY_TWO", "FALSITY").foreach { claim =>
+        withClue(report.render)(refuted(report, claim).reason should include(s"axiom $name"))
+      }
+    }
+  }
+
+  it should "not be told that everything follows where the axiom is true" in {
+    TrueBelowADouble.foreach { case (name, axiom) =>
+      val report = check(s"axiom $name : $axiom\n" + PlainFalse + AnyTwo)
+      Vector("PLAIN_FALSE", "ANY_TWO").foreach { claim =>
+        withClue(report.render)(refuted(report, claim).kind should not be "contradictory")
+      }
+    }
+  }
+
+  "A fact of the proof whose two sides round to one Double" should "not be a premise a claim is called false under" in {
+    val report = check(
+      """theorem UNDER_A_FACT : (100000000000000000000:real) + 1 = 100000000000000000000 ==> (!x:'a. !y:'a. x = y)
+        |proof
+        |  assume h
+        |  fix x
+        |  fix y
+        |  by auto
+        |qed
+        |""".stripMargin)
+    refuted(report, "UNDER_A_FACT")
+    callsNothingFalse(report)
   }
 
   "An axiom" should "be a premise of the claims below it and of none above it" in {
@@ -347,6 +395,22 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     notAsked(use, "FAR_SETTLE", "Q1", "no value for A, f")
   }
 
+  /** The report of `Use`, the document that imports the others. */
+  private def use(sources: (String, String)*): Report = {
+    val report = new Workspace(elaborate, sources.toMap.get).check(Vector("Use")).find("Use").getOrElse(fail("Use was not checked")).report
+    withClue(report.render) { report.imports shouldBe empty }
+    report
+  }
+
+  "A claim over the axioms of an imported document" should "not be called false where another document stands between them" in {
+    val between = "import Far\ntheorem BETWEEN : (1:num) = 1 by auto\n"
+    notAsked(use("Far" -> AtAnImage, "Mid" -> between, "Use" -> ("import Mid\n" + PlainFalse)), "PLAIN_FALSE", "Q1", "no value for A, f")
+  }
+
+  it should "be told which of them it follows from where one is false" in {
+    followsFrom(use("Far" -> Rounds, "Use" -> ("import Far\n" + AnyTwo)), "ANY_TWO", "ROUNDS")
+  }
+
   /** What the last cell of a session is told about whether its claim is false. */
   private def refutedInSession(cells: String*): Refuted =
     Session.of(Chain.standard, _ => None).runAll(cells.toVector).entries.last.outcome match {
@@ -374,6 +438,14 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     val constant = refutedInSession("ask T", "declare limit : nowhere", "theorem NAMES_IT : limit < (3:num) by auto")
     constant.kind shouldBe "never-asked"
     constant.reason should include("limit, whose declaration in cell 2")
+  }
+
+  it should "be told so where a premise names it and the goal does not" in {
+    val answer = refutedInSession(
+      "define TWIN := \\n:num. n = T",
+      "theorem ASSUMES_IT : !n:num. TWIN n ==> n = n + 1\nproof\n  fix n\n  assume h\n  by arith\nqed")
+    answer.kind shouldBe "never-asked"
+    answer.reason should include("TWIN, whose declaration in cell 1")
   }
 
   "The reason a question was not put" should "name three axioms and count the rest" in {
