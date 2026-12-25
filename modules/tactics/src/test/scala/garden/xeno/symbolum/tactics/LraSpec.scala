@@ -129,6 +129,86 @@ class LraSpec extends AnyFlatSpec with Matchers {
     TacticError.decided(Left(refusal)) shouldBe false
   }
 
+  /**
+   * True, and each with an atom the loop never puts to `Linarith`, or one it reads as an unknown. An
+   * assignment that makes such an atom true or false is no point where the goal fails.
+   *
+   * Seen failing on 2026-12-25 at `60c180c8`: the nine equations of the first two groups were called
+   * false. The three of the third group, and the three of the first two that hold a comparison of reals,
+   * were seen failing the second assertion with the repair in place and `Linarith`'s sentence quoted
+   * again in `SurvivingAssignment.render`.
+   */
+  private val TrueAndRefused: Vector[String] = Vector(
+    // equations of naturals: symmetry, transitivity, and beside a comparison of reals
+    "!x:num. !y:num. x = y ==> y = x",
+    "x:num = y ==> y = z ==> x = z",
+    "~((x:num) = y) ==> ~(y = x)",
+    "(a:real) < b ==> (x:num) = y ==> y = x",
+    "(a:real) < b /\\ (x:num) = y ==> a < b /\\ y = x",
+    // equations of functions, and at a type variable
+    "(f:num -> num) = g ==> g = f",
+    "(f:real -> real) = g ==> g = h ==> f = h",
+    "(p:num -> bool) = r ==> r = p",
+    "(a:real) < b ==> (x:'a) = y ==> y = x",
+    // an order of naturals, a product of theirs, and a quantifier, each beside a comparison of reals
+    "(a:real) < b ==> (x:num) <= y ==> y <= x ==> x = y",
+    "0 < (a:real) ==> ~((n:num) * n = 2)",
+    "(!z:real. x < z ==> y <= z) ==> y <= (x:real)",
+    // comparisons of reals over terms that are not variables, and a Boolean atom that is not one
+    "(f:real -> real) x < 1 ==> 2 < f y ==> x = y ==> F",
+    "(r:num -> bool) x ==> (x:num) = y ==> r y",
+    "1 / (a:real) < 0 ==> 0 < a ==> F"
+  )
+
+  it should "be called neither false nor decided over an atom the comparisons say nothing of" in {
+    val said = TrueAndRefused.map(text => text -> refused(text))
+    val show = chain.widest.show
+    said.collect { case (text, refusal) if refusal.render(show).contains("so the goal is false there") => text } shouldBe empty
+    said.collect { case (text, refusal) if refusal.render(show).contains("decided rather than") => text } shouldBe empty
+    said.foreach { case (text, refusal) =>
+      withClue(s"$text: ${refusal.render(show)}: ") {
+        refusal.render(show) should include("not about the goal")
+        TacticError.decided(Left(refusal)) shouldBe false
+        val remedy = Remedy.of(chain.widest, refusal)
+        remedy should not be a[Settled]
+        // the comparisons are asked for a contradiction as `0 < 0`, which no claim here holds
+        s"${refusal.render(show)} ${remedy.message}" should not include "0 < 0"
+      }
+    }
+  }
+
+  it should "be refused as a search that stopped where the comparisons reach a bound, about what was looked for" in {
+    // The bound is lowered so that a small goal meets it. The quotation is kept there, because a search
+    // that stopped decided nothing, and what it was looking for is a contradiction and not `0 < 0`: seen
+    // failing on 2026-12-25 with `Lra.linear` passing the refusal on as it came, about `0 < 0`.
+    val narrow = Linarith.at(chain.order, factLimit = 1, cubeLimit = 1).fold(error => fail(error.message), identity)
+    val claim = goal("0 < (a:real) ==> 0 < (b:real) ==> (x:num) = y ==> y = x")
+    val refusal = Lra(narrow, chain.classical, chain.widest.logic)
+      .prove(claim)
+      .fold(identity, theorem => fail(s"proved: ${chain.widest.show(theorem.conclusion)}"))
+    refusal.render(chain.widest.show) should include("this is not evidence about F either way")
+    refusal.render(chain.widest.show) should include("not about the goal")
+    TacticError.standing(refusal) shouldBe Some(LogicError.Standing.Exhausted)
+  }
+
+  "A false goal over variables of the reals and propositions" should "go on being called false" in {
+    // The control of the test above, which a procedure that never said "false" would pass.
+    Vector(
+      "(x:real) = y ==> x < y",
+      "(x:real) = y ==> y = z ==> x < z",
+      "~((x:real) = y) ==> x < y",
+      "(p <=> r) ==> p",
+      "(p ==> r) ==> (x:real) < y ==> r"
+    ).foreach { text =>
+      withClue(s"$text: ") {
+        val refusal = refused(text)
+        refusal.render(chain.widest.show) should include("so the goal is false there")
+        TacticError.standing(refusal) shouldBe Some(LogicError.Standing.Decided)
+        Remedy.of(chain.widest, refusal) shouldBe a[Settled]
+      }
+    }
+  }
+
   /* ---------------------------------------------------------- the proof language */
 
   "The method lra" should "check in a document, with facts named by from" in {

@@ -3,7 +3,7 @@ package garden.xeno.symbolum.tactics
 import scala.annotation.tailrec
 
 import garden.xeno.symbolum.kernel.{FVar, Kernel, Term, Type}
-import garden.xeno.symbolum.logic.{BoundReached, Classical, Logic, LogicError, NotOfForm, Propositional}
+import garden.xeno.symbolum.logic.{BoundReached, Classical, DoesNotFollow, Logic, LogicError, NotOfForm, Propositional}
 import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Numeral, Order, Positivity}
 
 /**
@@ -54,11 +54,12 @@ import garden.xeno.symbolum.theories.{Linarith, LinearFact, LinearForm, Numeral,
  * It is a countermodel of the goal **read in this fragment**: the atoms that are not comparisons as
  * independent truth values, and the comparisons as `Linarith` reads them, where a product of two
  * unknowns, an application `f x` and a quotient by an unknown are atoms of their own. When every
- * atom is a Boolean variable, a truth value or a comparison between linear
+ * atom is a Boolean variable, a truth value or a comparison of reals between linear
  * forms over variables, and `Linarith` decided that the comparisons can hold together, the goal is
  * false and the refusal says so with `LogicError.Standing.Decided`. Anywhere else the same
  * assignment is reported with the standing `Unread`, because `f x < 1` and `f y > 2` with `x = y`
- * survive here and are contradictory.
+ * survive here and are contradictory, and so do `x = y` and `~(y = x)` over the naturals, whose
+ * equations are atoms nothing here interprets.
  */
 final class Lra private (
   val linarith: Linarith,
@@ -151,10 +152,20 @@ final class Lra private (
     LinearFact.relation(reals, atom).isRight
 
   /**
-   * Whether an assignment over these atoms is an assignment over the goal itself: every atom a
-   * Boolean variable, a truth value, or a comparison whose two sides are linear forms over
-   * variables. An equation between propositions is never an atom, because the procedure reads it
-   * as a connective.
+   * Whether an assignment over these atoms is a point where the goal fails: every atom a Boolean
+   * variable, a truth value, or a comparison of reals whose two sides are linear forms over
+   * variables.
+   *
+   * What each of the three has in common is that something vouches for the value it was given. A
+   * Boolean variable can take either, a truth value has the one the skeleton gives it, and the
+   * comparisons were put to `Linarith` together, which found that they can all hold. **So the
+   * comparison is asked for by [[comparison]], which is what [[search]] chooses the atoms it hands
+   * over with**, and not by the shape of its sides. Any other atom was given a value nobody
+   * checked. An equation of naturals, of functions or at a type variable is one, and until 2026-12-25 an
+   * equation between two variables of any type passed: `x = y ==> y = x` over the naturals was called
+   * false at `x = y := true, y = x := false`. So is a Boolean atom that is no variable, `p x` or
+   * `!x. p x`. An equation between propositions is never an atom, because the procedure reads it as a
+   * connective.
    */
   private def faithful(assignment: Vector[(Term, Boolean)]): Boolean =
     assignment.forall { case (atom, _) =>
@@ -162,7 +173,7 @@ final class Lra private (
         case FVar(_, ty) if ty == Type.Bool => true
         case _ if atom == logic.truth || atom == logic.falsity => true
         case _ =>
-          sides(atom).exists { case (left, right) =>
+          comparison(atom) && sides(atom).exists { case (left, right) =>
             Vector(left, right).forall(side => LinearForm.of(reals, side).exists(_.atoms.forall(variable)))
           }
       }
@@ -292,7 +303,8 @@ final class Lra private (
       // nothing about the facts: measured on `x <= 4 /\ ~(3 < x)`, the refusal was `NotOfForm` and
       // its standing `Unread`. The same facts are asked for `0 < 0`, a relation it decides, which is
       // valid exactly when the facts cannot all hold; that refusal says whether it decided, and it
-      // is the one reported.
+      // is the one reported, about `F`: nobody wrote a `0 < 0`, and it is a contradiction that was looked
+      // for.
       case Left(shape) =>
         val decided = for {
           zero <- Numeral.of(reals, BigInt(0))
@@ -301,6 +313,8 @@ final class Lra private (
           claim <- implying(never)
         } yield linarith.prove(claim)
         decided match {
+          case Right(Left(search: DoesNotFollow)) => Left(search.copy(goal = logic.falsity))
+          case Right(Left(stopped: BoundReached)) => Left(stopped.copy(goal = logic.falsity))
           case Right(Left(refusal)) => Left(refusal)
           case _ => Left(shape)
         }

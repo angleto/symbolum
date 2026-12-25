@@ -192,12 +192,13 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * [[unsplit]] is asked first, over the facts that are not denied equations, and [[splitting]] only
    * where it refused and there is a denied equation to spend: one among the facts, or the denial of
    * an equation that is a disjunct of the goal. So whatever `unsplit` proves keeps its derivation,
-   * and what both refuse is refused with `unsplit`'s reason, unless it was
-   * [[NumberSteps.Budget]] that ended the search, which is said instead.
+   * and what both refuse is refused with `unsplit`'s reason, a `LeftOut` naming the denied
+   * equations that attempt was not given, unless it was [[NumberSteps.Budget]] that ended the
+   * search, which is said instead.
    */
   def numLin(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     separated(facts).flatMap { case (rest, apart) =>
-      unsplit(rest, goal).left.flatMap { refusal =>
+      unsplit(rest, goal).left.map(LeftOut.of(apart.map(_.conclusion), _)).left.flatMap { refusal =>
         if (!spends(apart, goal)) Left(refusal)
         else
           splitting(rest, apart, goal)(0).map(_._1).left.map {
@@ -303,7 +304,13 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
       out <- rules.disjElim(total, below._1, others)
     } yield (out, above._2)
 
-  /** [[numLin]] with no denied equation spent: one among the facts is refused as no comparison. */
+  /**
+   * [[numLin]] with no denied equation spent: one among the facts is refused as no comparison.
+   *
+   * It proves a goal by proving others, the two orders of an equation, `0 < 0` for a denial, the
+   * second half of a disjunction, and each is a goal the caller never wrote. So a refusal about one
+   * of them is made one about the goal it was asked for, by [[about]].
+   */
   def unsplit(facts: Seq[Kernel.Thm], goal: Term): R[Kernel.Thm] =
     logic.destConj(goal) match {
       case Some((l, r)) => for { a <- unsplit(facts, l); b <- unsplit(facts, r); out <- conj(a, b) } yield out
@@ -314,8 +321,8 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
       case None if equates(goal) =>
         val (a, b) = Term.destEq(goal).get
         for {
-          up <- instance("(a:num) <= (b:num)", "a" -> a, "b" -> b).flatMap(unsplit(facts, _))
-          down <- instance("(b:num) <= (a:num)", "a" -> a, "b" -> b).flatMap(unsplit(facts, _))
+          up <- instance("(a:num) <= (b:num)", "a" -> a, "b" -> b).flatMap(half => about(half, goal)(unsplit(facts, half)))
+          down <- instance("(b:num) <= (a:num)", "a" -> a, "b" -> b).flatMap(half => about(half, goal)(unsplit(facts, half)))
           anti <- instance("(a:num) <= (b:num) /\\ b <= a ==> a = b", "a" -> a, "b" -> b)
             .flatMap(tg => fact("NUM_LE_ANTISYM").flatMap(rules.specToReduced(_, tg)))
           out <- conj(up, down).flatMap(mp(anti, _))
@@ -326,6 +333,74 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
           case Left(refusal) => refuted(facts, goal).left.map(_ => refusal)
         }
     }
+
+  /**
+   * `outcome` of a search for `asked`, a refusal about `asked` being made one about `goal`, and so is
+   * one about a conjunct of `asked`, which is how [[unsplit]] reports a conjunction that fails. A shape
+   * the procedure does not read is left named as it is, being the caller's own and the obstacle, so the
+   * one `NotOfForm` restated is the one about a goal that was read.
+   */
+  private def about(asked: Term, goal: Term)(outcome: R[Kernel.Thm]): R[Kernel.Thm] = {
+    def conjuncts(term: Term): Vector[Term] =
+      logic.destConj(term).fold(Vector(term))(p => conjuncts(p._1) ++ conjuncts(p._2))
+    val owed = conjuncts(asked)
+    def restated(refusal: LogicError): LogicError = refusal match {
+      case search: DoesNotFollow if owed.contains(search.goal) => search.copy(goal = goal)
+      case stopped: BoundReached if owed.contains(stopped.goal) => stopped.copy(goal = goal)
+      case found: NotRebuilt if owed.contains(found.goal) => found.copy(goal = goal)
+      case NotOfForm(NumberSteps.PastTheDegree, found) if owed.contains(found) => NotOfForm(NumberSteps.PastTheDegree, goal)
+      case LeftOut(facts, reason) => LeftOut(facts, restated(reason))
+      case other => other
+    }
+    outcome.left.map(restated)
+  }
+
+  /**
+   * A refusal of `Linarith` about the image of `goal` over the reals, as one about `goal`.
+   *
+   * What it read as unknowns were the images of naturals. A variable's is no unknown of the claim's,
+   * and the others are named as they were written. That every one of them was read as a real number
+   * is `relaxed`, and it is what keeps `~(2 * x = 2 * y + 1)` from being called decided. With no image
+   * at all the goal and the facts are about numerals, where the reals and the naturals agree.
+   *
+   * A quotient of the reals can be among them, from a premise over the reals or from inside a natural,
+   * `f (1 / a)` for `f` from the reals to the naturals. `Complex.conclude` gives the search a variable in
+   * its place and answers about the quotient, so it arrives here as a term like any other, and is named.
+   * Until 2026-12-25 it arrived as the variable, and was dropped here with the images of the naturals'.
+   *
+   * A `NotOfForm` names the obstacle in a sentence `Linarith` has already written, with a term of the
+   * image rendered in it, so the sentence is not passed on. The one it can have here is a product past
+   * the degree it multiplies the hypotheses to, and that one is said again as
+   * [[NumberSteps.PastTheDegree]]. A denominator is no obstacle, because the search was given no
+   * quotient, and neither is a hypothesis, because `lifted` hands on relations between reals only.
+   */
+  private def inNaturals(goal: Term)(refusal: LogicError): LogicError = {
+    def written(term: Term): Term = term match {
+      case App(Const(Peano.EmbeddingName, _), a) => a
+      case App(App(Const(Real.Multiplication, _), l), r) =>
+        val (left, right) = (written(l), written(r))
+        if (Term.typeOf(left) != Numbers || Term.typeOf(right) != Numbers) term
+        else nm("(a:num) * (b:num)").flatMap(substitute(
+          Map(Term.variable("a", Numbers) -> left, Term.variable("b", Numbers) -> right), _)).getOrElse(term)
+      case _ => term
+    }
+    def factors(term: Term): Vector[Term] = term match {
+      case App(App(Const(Peano.Multiplication, _), l), r) => factors(l) ++ factors(r)
+      case _ => LinearForm.factorsOf(term)
+    }
+    def variable(term: Term): Boolean = term match { case _: FVar => true; case _ => false }
+    refusal match {
+      case search: DoesNotFollow =>
+        val read = search.unknowns ++ search.products
+        val (products, unknowns) = read.map(written).distinct.filterNot(variable).partition(factors(_).forall(variable))
+        search.copy(goal = goal, unknowns = unknowns, products = products, relaxed = read.exists(images(_).nonEmpty))
+      case stopped: BoundReached => stopped.copy(goal = goal)
+      case found: NotRebuilt => found.copy(goal = goal)
+      case NotOfForm(_, image) if LinearForm.goal(linarith.reals, image).exists(_._1.atoms.exists(LinearForm.factorsOf(_).length > 3)) =>
+        NotOfForm(NumberSteps.PastTheDegree, goal)
+      case other => other
+    }
+  }
 
   /**
    * `goal`, a comparison of naturals, by its image: `real_of_num a <= real_of_num b` for `a <= b`
@@ -348,7 +423,7 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
         if (name == Peano.StrictOrder)
           for {
             target <- instance("real_of_num (SUC (a:num)) <= real_of_num (b:num)", "a" -> a, "b" -> b)
-            onReals <- onImages(eqs, reals, target)
+            onReals <- onImages(eqs, reals, target).left.map(inNaturals(goal))
             back <- instance("real_of_num (SUC (a:num)) <= real_of_num (b:num) ==> SUC a <= b", "a" -> a, "b" -> b)
               .flatMap(tg => fact("NUM_REAL_LE_BACK").flatMap(rules.specToReduced(_, tg)))
             le <- mp(back, onReals)
@@ -361,7 +436,7 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
         else
           for {
             target <- instance("real_of_num (a:num) <= real_of_num (b:num)", "a" -> a, "b" -> b)
-            onReals <- onImages(eqs, reals, target)
+            onReals <- onImages(eqs, reals, target).left.map(inNaturals(goal))
             back <- instance("real_of_num (a:num) <= real_of_num (b:num) ==> a <= b", "a" -> a, "b" -> b)
               .flatMap(tg => fact("NUM_REAL_LE_BACK").flatMap(rules.specToReduced(_, tg)))
             out <- mp(back, onReals)
@@ -406,7 +481,8 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
     else
       for {
         assumed <- LogicError.lift(Kernel.assume(p))
-        absurd <- instance("(0:num) < 0").flatMap(unsplit(facts :+ assumed, _))
+        denial <- logic.mkNot(p)
+        absurd <- instance("(0:num) < 0").flatMap(absurdity => about(absurdity, denial)(unsplit(facts :+ assumed, absurdity)))
         irreflexive <- instance("~((0:num) < 0)").flatMap(tg => fact("NUM_LT_IRREFL").flatMap(rules.specToReduced(_, tg)))
         falsity <- rules.notElim(irreflexive, absurd)
         out <- rules.notIntro(p, falsity)
@@ -418,12 +494,16 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * round. That is what closes `n < m \/ m <= n` and `m < SUC n ==> m <= n \/ m = n`: neither
    * disjunct follows from the facts alone, and each follows once the other is denied.
    *
-   * `~l` is put among the facts only when [[turned]] can read it. A denied equation is not, and
-   * [[splitting]] is where `x < 2 ==> x = 0 \/ x = 1` is proved. Which disjunct is split on is the
-   * first one, so a right-nested `p \/ q \/ s` is split on `p` and then on `q`.
+   * `~l` is put among the facts only when [[turned]] can read it, and a refusal without it says so.
+   * A denied equation is not read, and [[splitting]] is where `x < 2 ==> x = 0 \/ x = 1` is proved.
+   * Which disjunct is split on is the first one, so a right-nested `p \/ q \/ s` is split on `p` and
+   * then on `q`.
    */
   private def either(facts: Seq[Kernel.Thm], l: Term, r: Term): R[Kernel.Thm] =
-    byDenying(l, r)(denial => unsplit(if (turned(denial).isDefined) facts :+ denial else facts, r))
+    logic.mkDisj(l, r).flatMap(goal =>
+      byDenying(l, r)(denial =>
+        if (turned(denial).isDefined) about(r, goal)(unsplit(facts :+ denial, r))
+        else about(r, goal)(unsplit(facts, r)).left.map(LeftOut.of(Vector(denial.conclusion), _))))
 
   /**
    * `l \/ r` when `close` proves `r` from `~l`. Classical, and it has to be: the case split is the
@@ -1059,4 +1139,9 @@ private[theories] object NumberSteps {
 
   /** The name a refusal gives [[Budget]]. */
   val BudgetName: String = "NumberSteps.Budget"
+
+  /** Why a product of more naturals than the multiplied hypotheses reach is refused. It names no term. */
+  private val PastTheDegree: String =
+    "a goal whose degree the products reach: the hypotheses multiplied reach three, and a product in " +
+      "this goal has more factors"
 }
