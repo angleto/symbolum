@@ -145,7 +145,7 @@ object Cyclotomic {
    * What an operation is estimated to cost, before it is done.
    *
    * @param bits
-   *   an upper bound on the size of the result, [[Cyclotomic.bits]] of it
+   *   an upper bound on the size of the result, its `bits`
    * @param products
    *   how many products of two integers of that size the operation costs as much as
    */
@@ -281,9 +281,9 @@ object Cyclotomic {
    * 2026-12-25. Its remainders are right and their coefficients are not small: each remainder is a
    * constant times one that nobody would call large, the constant of two steps ago multiplies into
    * the next, and with a hundred steps the constants are all the work there is. Measured that day on
-   * a divisor of twelve bits at order 176, they reached 29 314 bits where the remainders themselves
-   * need 1 004 and the inverse has 266: the old sequence was stopped unfinished after 58 seconds of
-   * CPU, and this one takes 72 milliseconds.
+   * a divisor of fourteen bits at order 176, they reached 29 314 bits where the remainders themselves
+   * need 1 004 and the inverse has 266: the old sequence took 240 seconds of CPU on a CI runner, and
+   * this one 72 milliseconds on another machine.
    *
    * Here a division multiplies through by the leading coefficient instead of dividing by it, and what
    * a remainder and its cofactor then have in common is divided out of both, which leaves
