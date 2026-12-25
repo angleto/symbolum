@@ -259,8 +259,8 @@ class ActivitySpec extends AnyFlatSpec with Matchers {
     named("before") shouldBe true
     threads should have size 1
     now.addAndGet(Activity.GapSeconds * second + 1)
-    // Seen failing on 2026-12-25 with a heartbeat that never lets go, which is what it was until
-    // then: "false was not equal to true" here.
+    // Seen failing here on 2026-12-26 with a heartbeat that is never let go, which is what it was
+    // until then: "false was not equal to true".
     soon(threads.asScala.forall(!_.isAlive)) shouldBe true
 
     named("after") shouldBe true
@@ -386,9 +386,21 @@ class ActivitySpec extends AnyFlatSpec with Matchers {
     Some(alone.get).filter(_ >= 0)
   }
 
-  private val HandOvers = 20000
+  /**
+   * How many hand-overs the race is given: ten times what the two wrong versions needed at most.
+   *
+   * Measured on 2026-12-26, on 8 cores at a load above 100, twenty runs of each. With the end in two
+   * steps, a check that nothing is recorded and then the word that nobody is looking, one recorder
+   * had a unit alone by hand-over 14 on average and by 101 in every run. With a unit that reads
+   * whether somebody is looking and is recorded after that, two recorders had one by 17 on average
+   * and by 80 in every run. The other pairing of each is slower, and missed once in twenty runs of
+   * 2000, which is why the race is run with one recorder and with two.
+   */
+  private val HandOvers = 1000
 
   it should "leave no unit without a heartbeat, however the unit falls beside the heartbeat's end" in {
+    // Seen failing here on 2026-12-26 with each of the two wrong versions above: "Some(103) was not
+    // equal to None" with the first, "Some(3) was not equal to None" with the second.
     unitAlone(recorders = 1, HandOvers) shouldBe None
     unitAlone(recorders = 2, HandOvers) shouldBe None
   }
@@ -414,7 +426,8 @@ class ActivitySpec extends AnyFlatSpec with Matchers {
       new WeakReference(loader)
     }
     val loader = recorded()
-    // Seen failing on 2026-12-25 on the code before the thread could end.
+    // Seen failing here on 2026-12-26 on the code before the thread could end: "false was not equal
+    // to true", after the thirty seconds.
     soon { System.gc(); Option(loader.get).isEmpty } shouldBe true
   }
 }
