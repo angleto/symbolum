@@ -42,11 +42,13 @@
 # the counts of points too, as before. 3 names `EXP_INJECTIVE` beside `EXP_POSITIVE`, 4 fails five
 # tests of `RefutationSpec` and none of the corpus, 5 and 8 one each, 7 names `EXP_POSITIVE` alone.
 #
-# 2026-12-25: 7 had been green since two reals that round to one `Double` stopped refuting anything,
-# earlier the same day: the nought it answers with carries the least `Double` as its error, so
-# `0 < exp x` is not called false there and the library guard has nothing to name. What still
-# rests on the line is an argument whose own error is large, where that least `Double` is no bound,
-# and the claim now in `RefutationSpec` is one.
+# 2026-12-25: 7 was found green. Two reals that round to one `Double` refute nothing since the day
+# before, and the nought it answers with carries the least `Double` as its error, so `0 < exp x` is
+# not called false there and the library guard has nothing to name. What still rests on the line is an
+# argument whose own error is large, where that least `Double` is no bound, and the claim now in
+# `RefutationSpec` is one. Seen at `0c3529a3` on a CI runner: the control green, 62 of 62, 7 red on
+# that claim alone, and the other seven red on what their lines above say; 6 is red as well on "draw
+# on, where it answered about a premise", whose point is a tie past the thirty-third.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}

@@ -532,7 +532,8 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
 
   // Near nought and near a tie the model's two readings differ, and until 2026-12-25 a search whose
   // first points were all of that kind stopped at them, 133 in all, as one whose first points had no
-  // value does. Each claim here is false, and false only past those points.
+  // value does. Each claim here is false, and false only past those points: without the half of the
+  // count each is about, both tests read `NeverAsked(133)`.
   "A search only the tolerance has answered" should "draw on, where it answered about a premise" in {
     // `exp (x - 700)` is within the tolerance of nought up to about `x = 682`.
     val far = under(Vector("0 < exp (x:real - 700)"), "x:real < 0")
@@ -580,7 +581,8 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
   }
 
   // A bound variable has no name in a term, so the search gives it one, and the first it offers a
-  // real is `x`. Until 2026-12-25 it offered that beside a premise about `x` as well.
+  // real is `x`. Until 2026-12-25 it offered that beside a premise about `x` as well, and the first
+  // claim below read `NoCounterexample(2)`, the claim of another type `NeverAsked(133)`.
   "A variable the claim binds" should "not be the premise's variable of the same name" in {
     // The solver, at a point where `x` is what the premise says and the other is not.
     val decided = under(Vector("x:real = 5"), "!y:real. y <= 5")

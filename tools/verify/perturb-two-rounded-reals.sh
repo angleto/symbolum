@@ -3,8 +3,10 @@
 #
 # `!x:real. sinh x < cosh x` came back with a counterexample at `x = 93.4`, `docs/adr/0100`. Each
 # perturbation puts back one part of that. What went red is what was seen on 2026-12-25 at `a2c754ea`,
-# all fourteen in one run on a CI runner, with the control green over the four suites below, 98 tests.
-# Where a case is said to turn red more tests than it names, the count is of the others.
+# the first fourteen in one run on a CI runner, with the control green over the four suites below, 98
+# tests. Where a case is said to turn red more tests than it names, the count is of the others. All
+# seventeen were seen in one run at `0c3529a3` later that day, the control green, 105 tests: what the
+# lines below say, and beside it the tests written since, which join 1, 9, 11 and 14 and no other.
 #
 #   1-coincidence-is-equality  the comparison as it was, equal wherever the difference is nought.
 #                              "refute nothing" in `RefutationSpec`, on `sinh x < cosh x`, and in
@@ -60,6 +62,17 @@
 #   14-failed-by-one-reading   a premise false at a point by the tolerance alone is counted there. "not
 #                              be called impossible, or false at any point", where a true premise is
 #                              said to be false at 2660 points.
+#
+# And three are about how far a search goes where the tolerance alone has answered:
+#
+#   15-disputed-premise-uncounted  a point where the readings differ on a premise is counted nowhere.
+#                              "draw on, where it answered about a premise", under `0 < exp (x - 700)`,
+#                              which is then never asked after 133 points.
+#   16-disputed-claim-uncounted  the same for the claim. "draw on, where it answered about the claim",
+#                              and "still have asked nothing, where no point is told apart", at 133
+#                              points where it wants 2660.
+#   17-one-point-drawn-again   a claim with no variable is drawn on like any other. "not be drawn on,
+#                              since its first point is every point", at 2660 where it wants 133.
 #
 # It ends with status 0 whatever was seen: what is read is the log, which says `verdict: red` and the
 # tests that failed for each case, and must say `### exit 0` for the control.
