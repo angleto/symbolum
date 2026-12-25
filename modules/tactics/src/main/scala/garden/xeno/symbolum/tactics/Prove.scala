@@ -562,8 +562,10 @@ final class Prove private (
    * Asked where the address is chosen, it answered before the routes that spend a premise without
    * reading it: `~(x = y) ==> ~(x = y)` went from no axiom to three. Last, it can only add a theorem,
    * on the terms [[lastResort]] has, and `ProveSpec` compares the prices. Its refusal is the one
-   * reported, since it is the same procedure's as the one the shape chose and has read the premise
-   * that one could not. `None` where the goal has no denied equation to spend.
+   * reported, and it has **not** read the denied equations: when a case does not close, what comes
+   * back is the refusal of the attempt the procedure made without them, a `LeftOut` naming them. It is
+   * still the better of the two, since the one the shape chose stopped at the premise it could not
+   * read and says nothing of the rest of the goal. `None` where the goal has no denied equation to spend.
    *
    * **Not asked of a subgoal**: a chain or a premise route whose leaf needs the split is refused.
    */

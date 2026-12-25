@@ -7,7 +7,7 @@ package garden.xeno.symbolum.scan
  * the six decides whether a check is green. Three cleaned the text with the same pair of
  * substitutions (`Sources.code` in `theories`, `RemedySpec` in `tactics`, `LauncherSpec` in
  * `dist`); three filtered whole lines with a block-state scanner (`StyleSpec`,
- * `SourceLanguageSpec`, `DocumentationSpec`, all in `tactics`). The three inputs that separate
+ * `SourceLanguageSpec`, `DocumentationSpec`, all in `tactics` then). The three inputs that separate
  * them, and what each shape answered:
  *
  *   - `foo(); // note`: the first kept `foo();` and dropped the note; the second kept the **whole

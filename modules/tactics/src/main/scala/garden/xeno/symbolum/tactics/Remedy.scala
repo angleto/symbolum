@@ -415,18 +415,33 @@ object Remedy {
     // Unless the fragment read part of the goal as unknowns, and then the answer is the one a
     // rephrasing changes: a case split on a `COND`'s guard, or a fact about what an atom stands
     // for, gives the search something it did not have. `RestateTheProblem`, for the reason the
-    // skeleton's countermodel goes there above.
-    case DoesNotFollow(goal, procedure, unknowns) if unknowns.nonEmpty =>
+    // skeleton's countermodel goes there above. What the search did find is said first, because
+    // `Cost` prints this and not the refusal, and it is all there is to say of a claim like
+    // `0 < x /\ 0 < y ==> 1 < x * y`, which is false and which no search over linear forms can call so.
+    case search: DoesNotFollow if !search.decides =>
       RestateTheProblem(
-        s"something ${procedure} can read: it read ${unknowns.map(write(_, reals)).mkString(", ")} " +
-          s"as unknowns in ${write(goal, reals)}, so split on what they depend on or add a fact about them"
+        s"something ${search.procedure} can read: no non-negative combination of the hypotheses gives " +
+          s"${write(search.goal, reals)}, and that search read " +
+          s"${search.misread(write(_, reals)).mkString(", and ")}, so split on what it did not read as " +
+          "it was written, or add a fact about it"
       )
 
-    case DoesNotFollow(goal, procedure, _) =>
+    case search: DoesNotFollow =>
       Settled(
-        s"no non-negative combination of the hypotheses gives ${write(goal, reals)}, and " +
-          s"$procedure searched to the end of its fragment"
+        s"no non-negative combination of the hypotheses gives ${write(search.goal, reals)}, and " +
+          s"${search.procedure} searched to the end of its fragment"
       )
+
+    // What is left to do is what the search's own refusal asks for, except that nothing is settled
+    // by a search that was not given the whole goal, and that a restatement has to deal with what was
+    // left out as well.
+    case LeftOut(facts, reason) =>
+      val without = s"it left out ${facts.map(write(_, reals)).mkString(", ")}, so split on what that says"
+      of(reason, reals) match {
+        case Settled(_) => RestateTheProblem(s"something the search is given whole: $without")
+        case RestateTheProblem(expected) => RestateTheProblem(s"$expected; and $without")
+        case other => other
+      }
 
     // `Settled`, and with more reason than the case above: the procedure holds a theorem denying
     // the goal, so no restatement of the goal's own shape can change the answer.
@@ -688,6 +703,40 @@ object Remedy {
 
     case Refutation.Undecided(reason) => AskDifferently(reason)
   }
+
+  /**
+   * What to do where the claim was to follow from axioms the model gives no value, each by name with
+   * the constants in it nothing interprets. The first `Named` are named: one is enough to leave the
+   * question unasked, and a domain of forty axioms would put forty names on every refusal.
+   */
+  def unvalued(axioms: Vector[(String, Vector[String])]): Remedy = {
+    val described = axioms.map {
+      case (name, Vector()) => name
+      case (name, constants) => s"$name (no value for ${constants.mkString(", ")})"
+    }
+    InterpretMore(s"${listed(described)}, and a point where an axiom may fail refutes nothing that was to follow from it")
+  }
+
+  /**
+   * What to do where the claim was to follow from axioms that are false in the model, by name. The
+   * claim follows from each of them as every claim does, so an axiom is what has to change.
+   */
+  def failing(axioms: Vector[String]): Remedy =
+    RestateTheProblem(s"axioms that can hold; ${listed(axioms)} cannot, so every conclusion follows from " +
+      (if (axioms.size == 1) "it" else "them"))
+
+  /** Axioms as a reason lists them, the first `Named` and a count of the rest. */
+  private def listed(axioms: Vector[String]): String =
+    s"${if (axioms.size == 1) "axiom" else "axioms"} ${axioms.take(Named).mkString(", ")}" +
+      (if (axioms.size > Named) s" and ${axioms.size - Named} more" else "")
+
+  /** How many axioms a reason names. */
+  private val Named: Int = 3
+
+  /** What to do where a claim names declarations that were not accepted, each with where it was declared. */
+  def misread(names: Vector[(String, String)]): Remedy =
+    ExtendTheTheory(names.map { case (name, where) => s"$name, whose declaration $where was not accepted here" }.mkString("; ") +
+      s", so the claim reads ${if (names.size == 1) "it as a variable" else "them as variables"} and was not put to the model")
 
   /**
    * What to do about a decision on the propositional fragment.

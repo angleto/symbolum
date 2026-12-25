@@ -135,10 +135,8 @@ class ConvSpec extends AnyFlatSpec with Matchers {
   }
 
   it should "hold a constant and a bound-free variable alike, and not an application" in {
-    // The population the cache is bounded by. An application is not shared, because a table keyed
-    // by arbitrary terms is unbounded in the size of what anyone proves and pays an O(size) hash
-    // per lookup. `Conv`'s docstring carries the census over the library, dated, that compared the
-    // distinct atoms with the distinct terms and what sharing each would recover.
+    // An application is not shared, and `Conv`'s docstring carries the census over the library, dated,
+    // that compared the distinct atoms with the distinct terms and what sharing each would recover.
     val implication = force(logic.mkImp(p, q))
 
     (Conv.refl(logic.truth) eq Conv.refl(logic.truth)) shouldBe true
@@ -147,11 +145,31 @@ class ConvSpec extends AnyFlatSpec with Matchers {
     Conv.refl(implication).conclusion shouldBe force(Term.eq(implication, implication))
   }
 
-  it should "stop growing at its bound rather than refusing" in {
-    // The behaviour at the cap, which is not a refusal: past it the rule is called directly and
-    // only the saving stops. Asserted on the number rather than by filling the table, because
-    // filling it would leave `Conv.Atoms` entries behind for every suite that runs after this one.
-    Conv.Atoms should be > 4287
+  it should "leave a proof its price whatever the process met before it" in {
+    // Peirce's law over two names, then over two others after more atoms than the 8192 at which the
+    // sharing used to stop. Against the code of `13bf754c` the first costs 463 inferences and the
+    // second 465, measured on 2026-12-25.
+    //
+    // The names have to be others, and the first version of this test did not know it: it priced the
+    // nine classical facts, met the atoms and priced them again, and it passed on that code too. The
+    // table kept for good what it had taken in before it was full, so only a proof over an atom first
+    // met afterwards became dearer.
+    def price(named: String): Int = {
+      val p = Term.variable(s"p $named", Type.Bool)
+      val q = Term.variable(s"q $named", Type.Bool)
+      val peirce = force(for {
+        inner <- logic.mkImp(p, q)
+        premise <- logic.mkImp(inner, p)
+        whole <- logic.mkImp(premise, p)
+      } yield whole)
+      Derivation.size(force(Propositional.standard.prove(peirce)))
+    }
+    val before = price("before")
+    // Held until the end, so that the table is as full as it can be made.
+    val met = Vector.tabulate(9000)(i => Conv.refl(Term.variable(s"met before $i", Type.Bool)))
+
+    price("after") shouldBe before
+    met.map(_.conclusion).distinct should have size 9000
   }
 
   "Symmetry" should "build one reflexivity and not two" in {

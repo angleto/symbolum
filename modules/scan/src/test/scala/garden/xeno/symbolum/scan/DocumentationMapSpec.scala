@@ -1,4 +1,4 @@
-package garden.xeno.symbolum.tactics
+package garden.xeno.symbolum.scan
 
 import java.nio.file.{Files, Path, Paths}
 import scala.annotation.tailrec
@@ -34,12 +34,9 @@ import org.scalatest.matchers.should.Matchers
  * **It reads links, not prose.** A document named in a sentence without a link is invisible here,
  * and so is a link to the right file under a name that describes the wrong thing.
  *
- * **It runs last.** This is a file scan that needs nothing from any module, and it sits in the
- * module at the top of the graph, so it does not run on a day the prover does not compile. The
- * repository has that argument written down in the other direction, for `mark`, which is a module
- * of its own precisely so that a check over two files under `docs/` keeps running when the prover
- * is broken. `StyleSpec`, `SourceLanguageSpec` and `DocumentationSpec` are all here and all have
- * the same gap; moving them together with this one is a piece of work of its own.
+ * **Whether what a document says is true.** `DocumentationSpec` compares the documents with the
+ * code, and it is in `tactics` because it runs what they show. This one needs nothing from any
+ * module, so it is here, where it runs on a day the prover does not compile.
  */
 class DocumentationMapSpec extends AnyFlatSpec with Matchers {
 

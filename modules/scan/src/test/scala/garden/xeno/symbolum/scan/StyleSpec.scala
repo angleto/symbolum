@@ -1,6 +1,4 @@
-package garden.xeno.symbolum.tactics
-
-import garden.xeno.symbolum.scan.Comments
+package garden.xeno.symbolum.scan
 
 import java.nio.file.{Files, Path, Paths}
 import scala.jdk.CollectionConverters.*
@@ -300,10 +298,12 @@ class StyleSpec extends AnyFlatSpec with Matchers {
     "Parallel.scala" ->
       ("one `AtomicInteger` numbering the pool's threads by name, which is all it does, and the " +
         "pool itself is made and shut down inside each `map`, so nothing it holds outlives a call"),
-    "Conv.scala" ->
-      ("the reflexivity cache, bounded at `Conv.Atoms` for the reason its docstring measures, " +
-        "read through `Option` at the boundary because the map is a Java one and both of its " +
-        "misses are a `null`"),
+    "Leaves.scala" ->
+      ("one theorem `a = a` per atom, under `Conv.refl`: a concurrent map from the atom to a weak " +
+        "reference, so a leaf is shared for as long as a proof holds it and its entry goes with it. " +
+        "`putIfAbsent` makes the first insertion safe, and an entry is only ever removed as itself, so " +
+        "a late removal cannot take the entry that replaced it. Read through `Option` at the boundary " +
+        "because a Java map and a cleared reference both miss with a `null`"),
     "Arbitrary.scala" ->
       ("pi and the two logarithms memoised per precision, because every reduction wants them and " +
         "a screening run asks a few thousand times; the alternative is a few thousand Machin series"),

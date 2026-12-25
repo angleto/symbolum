@@ -491,6 +491,11 @@ object Complex {
    * an atom whose value nothing in the argument depends on, and what is linear in it is linear in a
    * variable standing for it. So the implication is proved at the variables and instantiated back,
    * which the kernel checks like any instantiation.
+   *
+   * What the replacement loses is everything that is not linear in the variable: that `1 / a` has the
+   * sign of `a`, that `a / 0` is 0, and that `a / 2` is half of `a`, since a quotient by a numeral is
+   * replaced like any other. So a refusal has not decided a goal that holds one, and it is
+   * [[Linarith.proveAt]], which is given what each variable stands for, that says so.
    */
   private def abstractQuotients(
     t: Term,
@@ -518,15 +523,17 @@ object Complex {
       case _ => Right((t, seen))
     }
 
-  /** `goal` from `facts` by `Linarith`, as one implication, its quotients abstracted, detached. */
+  /**
+   * `goal` from `facts` by `Linarith`, as one implication, its quotients abstracted, detached. A refusal
+   * is about the quotients as they were written, and counts each among what the search did not read.
+   */
   private[theories] def conclude(logic: Logic, linarith: Linarith, facts: Seq[Kernel.Thm], goal: Term): Either[LogicError, Kernel.Thm] =
     for {
       implication <- facts.reverse.foldLeft[Either[LogicError, Term]](Right(goal)) { (acc, f) =>
         acc.flatMap(g => logic.mkImp(f.conclusion, g))
       }
       abstracted <- abstractQuotients(implication, Map.empty, Term.freeVariables(implication).toSet)
-      general <- linarith.prove(abstracted._1)
-      proved <- LogicError.lift(Kernel.inst(abstracted._2.map(_.swap), general))
+      proved <- linarith.proveAt(abstracted._1, abstracted._2.map(_.swap))
       result <- facts.foldLeft[Either[LogicError, Kernel.Thm]](Right(proved))((acc, f) => acc.flatMap(logic.rules.mp(_, f)))
     } yield result
 

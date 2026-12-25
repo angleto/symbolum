@@ -1,6 +1,6 @@
-package garden.xeno.symbolum.tactics
+package garden.xeno.symbolum.scan
 
-import garden.xeno.symbolum.tactics.StaleCount.*
+import StaleCount.*
 
 import java.nio.file.{Files, Paths}
 import scala.jdk.CollectionConverters.*
@@ -95,7 +95,7 @@ class StaleCountSpec extends AnyFlatSpec with Matchers {
       .filter(path => path.toString.endsWith(".scala") && path.toString.contains("/src/main/"))
     val declaration = """(?m)^[ \t]*(?:[\w\[\]]+[ \t]+)*(?:sealed[ \t]+(?:\w+[ \t]+)*(?:trait|class)|enum)[ \t]+(\w+)""".r
     val read = sources.map { path =>
-      val text = garden.xeno.symbolum.scan.Comments.withoutComments(Files.readString(path))
+      val text = Comments.withoutComments(Files.readString(path))
       (root.relativize(path).toString, declaration.findAllMatchIn(text).map(_.group(1)).toVector,
         enumerations(root.relativize(path).toString, Files.readString(path)))
     }

@@ -4,6 +4,7 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
+import garden.xeno.symbolum.scan.Figures.{figures, held}
 import garden.xeno.symbolum.theories.Chain
 
 /**
@@ -378,28 +379,13 @@ class PropositionalRouteSpec extends AnyFlatSpec with Matchers {
     val gainedCount = gained.size
     val classicalOnly = addressed.count(r => r.byClassical && !r.byCalculus)
 
-    val readme = read("README.md")
-    withClue(s"README.md does not say $gainedCount goals move from one axiom to none: ") {
-      readme should include(s"on two atoms, **$gainedCount** are exactly that")
-    }
-    withClue(s"README.md does not say $classicalOnly stay classical-only: ") {
-      readme should include(s"$classicalOnly of the formulas in that same measurement stay classical-only")
-    }
+    held("README.md", figures"on two atoms, **$gainedCount** are exactly that") shouldBe None
+    held("README.md", figures"$classicalOnly of the formulas in that same measurement stay classical-only") shouldBe None
+    held("docs/evaluation.md", figures"of the ${addressed.size} formulas of at most six nodes on two atoms that take this address, $gainedCount move from one axiom to none and $classicalOnly stay classical-only") shouldBe None
 
-    withClue(s"docs/evaluation.md does not spell ${addressed.size}, $gainedCount and $classicalOnly: ") {
-      read("docs/evaluation.md") should include(
-        s"of the ${addressed.size} formulas of at most six nodes on two atoms that take this " +
-          s"address, $gainedCount move from one axiom to none and $classicalOnly stay classical-only"
-      )
-    }
-
-    val prove = read("modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Prove.scala")
-    withClue(s"Prove.scala's docstring does not say $gainedCount are provable here: ") {
-      prove should include(s"**$gainedCount of those are provable here**")
-    }
-    withClue(s"Prove.scala's docstring does not say the other $classicalOnly stay classical-only: ") {
-      prove should include(s"The other $classicalOnly stay classical-only")
-    }
+    val prove = "modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Prove.scala"
+    held(prove, figures"**$gainedCount of those are provable here**") shouldBe None
+    held(prove, figures"The other $classicalOnly stay classical-only") shouldBe None
   }
 
   it should "be produced by the procedure the front instructions name at this address" in {
@@ -470,10 +456,8 @@ class PropositionalRouteSpec extends AnyFlatSpec with Matchers {
     val size = nodes(chainOf(127))
     size shouldBe 4 * 127 + 3
 
-    val docstring = read("modules/logic/src/main/scala/garden/xeno/symbolum/logic/Intuitionistic.scala")
-    withClue(s"a 127-link chain is $size nodes: ") {
-      docstring should include(s"A 127-link chain is $size nodes")
-    }
+    held("modules/logic/src/main/scala/garden/xeno/symbolum/logic/Intuitionistic.scala",
+      figures"A 127-link chain is $size nodes") shouldBe None
   }
 
   it should "come back cut short, naming the bound and its depth, one link further on" in {

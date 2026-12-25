@@ -8,6 +8,7 @@ import garden.xeno.symbolum.checker.{Check, Replayed}
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.NumericConstants
 import garden.xeno.symbolum.logic.{Intuitionistic, Rewrite}
+import garden.xeno.symbolum.scan.Figures.{figures, held}
 import garden.xeno.symbolum.theories.Domain
 
 /**
@@ -45,15 +46,6 @@ class FiguresSpec extends AnyFlatSpec with Matchers {
    * generated.
    */
   private def flowed(relative: String): String = read(relative).replaceAll("\\s+", " ")
-
-  /**
-   * [[flowed]], where the text may be a Scala comment: the leading `*` of every line of a doc
-   * comment is taken out first, so a sentence wrapped inside one reads as it does in a document.
-   */
-  private def flowedComment(relative: String): String =
-    if (relative.endsWith(".scala"))
-      read(relative).replaceAll("(?m)^\\s*\\*(?![*/])", " ").replaceAll("\\s+", " ")
-    else flowed(relative)
 
   /** How `tools/coverage-delta.sh` writes its default floor, the one place that declares it. */
   private val CoverageDeltaFloor = "COVERAGE_DELTA_MIN:-([0-9]+)".r
@@ -126,9 +118,8 @@ class FiguresSpec extends AnyFlatSpec with Matchers {
     // counting a cited fact as one inference and the checker kept replaying it (`docs/adr/0047`),
     // so what is held now is the sentence saying the two are different figures.
     withClue(s"the corpus is ${RingCost.inferences} inferences over ${RingCost.proved.size} proofs: ") {
-      val evaluation = flowed(Evaluation.Document)
-      evaluation should include(s"| inferences, all proofs together | ${RingCost.inferences} |")
-      evaluation should include(
+      held(Evaluation.Document, figures"| inferences, all proofs together | ${RingCost.inferences} |") shouldBe None
+      flowed(Evaluation.Document) should include(
         "**The total is what these proofs did themselves, and not what a second checker replays.**"
       )
     }
@@ -150,19 +141,10 @@ class FiguresSpec extends AnyFlatSpec with Matchers {
     // read with them as the reals' interface, so the sentence carries both counts.
     val laws = garden.xeno.symbolum.theories.Real.spent(entry.theorem)
       .intersect(garden.xeno.symbolum.theories.Real.sixteen).size
-    val evaluation = flowed(Evaluation.Document)
-    withClue(s"the inference count is ${holds.steps} over ${holds.axioms.size} axioms and $laws laws: ") {
-      evaluation should include(
-        s"`12 * 12 = 144` is ${holds.steps} inferences over ${FiguresSpec.spelled(holds.axioms.size)} axioms and rests on " +
-          s"${FiguresSpec.spelled(laws)} of the sixteen"
-      )
-    }
+    held(Evaluation.Document, figures"`12 * 12 = 144` is ${holds.steps} inferences over ${FiguresSpec.spelled(holds.axioms.size)} axioms and rests on ${FiguresSpec.spelled(laws)} of the sixteen") shouldBe None
 
-    val architecture = flowed("docs/architecture.md")
-    withClue(s"the text is ${text.length} characters over $terms terms: ") {
-      architecture should include(s"`12 * 12 = 144` is ${holds.steps} steps over $terms distinct terms")
-      architecture should include(s"${text.length / 1024} KB")
-    }
+    held("docs/architecture.md", figures"`12 * 12 = 144` is ${holds.steps} steps over $terms distinct terms") shouldBe None
+    held("docs/architecture.md", figures"in ${text.length / 1024} KB, and the two routes agree") shouldBe None
   }
 
   "The sharing the serialised format buys" should "be the figure measured, not the one it had" in {
@@ -176,11 +158,7 @@ class FiguresSpec extends AnyFlatSpec with Matchers {
     // reader comparing the two would have found them agreeing only because nothing had moved.
     val terms = Proof.write(entry.theorem).linesIterator.count(_.startsWith("t "))
 
-    withClue(s"$terms records stand in for $written nodes a writer without sharing would emit: ") {
-      flowed(Evaluation.Document) should include(
-        s"those $terms records stand in for **$written** term nodes"
-      )
-    }
+    held(Evaluation.Document, figures"those $terms records stand in for **$written** term nodes") shouldBe None
   }
 
   "The replayed counts quoted in prose beside the table" should "be what the checker replays" in {
@@ -189,14 +167,10 @@ class FiguresSpec extends AnyFlatSpec with Matchers {
     // half of the first sentence, `it measured 625 then`, is a photograph of 2026-09-12 and is
     // held as written, so a change to the count makes the sentence say that it moved.
     val induction = verdict("induction over the naturals").steps
-    withClue(s"induction over the naturals replays in $induction inferences: ") {
-      flowed(Evaluation.Document) should include(s"it measures $induction and it measured 625 then")
-    }
+    held(Evaluation.Document, figures"it measures $induction and it measured 625 then") shouldBe None
 
     val quotient = verdict("`(x * y) / y = x`").steps
-    withClue(s"`(x * y) / y = x` replays in $quotient inferences: ") {
-      flowed("docs/proving.md") should include(s"it cost **$quotient inferences**")
-    }
+    held("docs/proving.md", figures"it cost **$quotient inferences**") shouldBe None
   }
 
   "A constant the prose restates" should "be spelled from its declaration wherever it is" in {
@@ -214,32 +188,28 @@ class FiguresSpec extends AnyFlatSpec with Matchers {
 
     val sentences = Vector(
       "docs/adr/0023-the-propositional-address-is-served-by-the-calculus.md" ->
-        s"`Intuitionistic.Fuel` is $fuel and is a net",
+        figures"`Intuitionistic.Fuel` is $fuel and is a net",
       "docs/adr/0026-an-exhausted-free-route-is-reported-not-hidden.md" ->
-        s"the deepest needs **7** of the $fuel",
+        figures"the deepest needs **7** of the $fuel",
       "docs/adr/0026-an-exhausted-free-route-is-reported-not-hidden.md" ->
-        s"bounded by `Domain.Instances`, which is $instances.",
+        figures"bounded by `Domain.Instances`, which is $instances.",
       "docs/adr/0026-an-exhausted-free-route-is-reported-not-hidden.md" ->
-        s"the quantity `Domain.Instances` bounds at $instances:",
+        figures"the quantity `Domain.Instances` bounds at $instances:",
       "docs/adr/0031-a-price-a-bound-chose-is-not-a-price-the-claim-asked-for.md" ->
-        s"the answer is that it stays at $fuel**",
+        figures"the answer is that it stays at $fuel**",
       "docs/adr/0031-a-price-a-bound-chose-is-not-a-price-the-claim-asked-for.md" ->
-        s"$fuel read forwards is the promise that a goal of at most $fuel nodes is answered",
+        figures"$fuel read forwards is the promise that a goal of at most $fuel nodes is answered",
       "docs/adr/0035-a-change-is-judged-by-what-it-covers.md" ->
-        s"**The floor is $floor%, and the number",
+        figures"**The floor is $floor%, and the number",
       "modules/theories/src/main/scala/garden/xeno/symbolum/theories/Domain.scala" ->
-        s"the deepest goal needs 7 of the $fuel,",
+        figures"the deepest goal needs 7 of the $fuel,",
       "modules/logic/src/main/scala/garden/xeno/symbolum/logic/Rewrite.scala" ->
-        s"`DefaultLimit` is ${Rewrite.DefaultLimit}, which is even;",
+        figures"`DefaultLimit` is ${Rewrite.DefaultLimit}, which is even;",
       "SIMPLIFICATION_CONFIG_GUIDE.md" ->
-        s"`MAX_ITERATIONS` is ${NumericConstants.MAX_ITERATIONS}, in"
+        figures"`MAX_ITERATIONS` is ${NumericConstants.MAX_ITERATIONS}, in"
     )
 
-    sentences.foreach { case (path, sentence) =>
-      withClue(s"$path should say `$sentence`: ") {
-        flowedComment(path) should include(sentence)
-      }
-    }
+    sentences.foreach { (path, sentence) => held(path, sentence) shouldBe None }
   }
 
   "The rewriting limit" should "be even, which is what its docstring argues from" in {

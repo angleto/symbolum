@@ -75,6 +75,18 @@ session named would be a different tool with the same name.
   `Abduce` was running a quadratic comparison over candidates it should never have compared, which
   it reached by misreading "the satisfiability question was not settled" as "the premises hold up".
   A suite that got slower is how that was found.
+- **Before a commit, the guards that need no prover:** `tools/first-rung.sh`. It runs the tests of
+  `scan` and then `StaleCount`, and names the guard that fell; with a revision it compares the counts
+  from there instead of from `HEAD~1`. It is the first job of CI, the suite and the coverage wait for
+  it, and it is no substitute for `tools/sbt test`, which runs the same classes and the rest. What it
+  runs is every guard that reads the repository's text and asks nothing of the prover, and a new one
+  of that kind goes in the tests of `scan`, **moved and never copied**: `IsolationSpec` there says why
+  the place matters. What it cannot see is in the script's first comment.
+- **After a change that moves a count:** `tools/rewrite-figures.sh`. One build rewrites every
+  generated page and every figure a suite holds inside a sentence, and lists what it touched. It
+  leaves alone the photographs, the figures nobody can compute again and the counts of what the
+  prover reaches, which its first comment names. Its run proves nothing, since the suites in it write
+  where they would refuse: read the diff and run them again.
 - **One module:** `tools/sbt kernel/test`, `tools/sbt theories/test`, and so on
 - **One suite:** `tools/sbt "core/testOnly garden.xeno.symbolum.CanonicalFormSpec"`. Its exit code
   is the verdict under every command since sbt 2.1.3: a suite that ends its fork with exit code 0
@@ -135,10 +147,18 @@ session named would be a different tool with the same name.
   `Coverage is below` is not a pass, it is an instrument that did not read**, and a reader who
   greps for that line and does not find it concludes the floors held. The script ends on a verdict
   saying which of three things happened: the floors were asked and held, they were asked and one
-  fell, or **they were never asked**; and it prints the third one from a signal handler too, so a
-  run the supervising harness takes away says it as well. What decides which is not the exit code
+  fell, or **they were never asked**. What decides which is not the exit code
   but whether a report of this run's own vintage exists per module, since a run killed before
   `coverageReport` and a run whose floor fell are both non-zero.
+
+  **A run that is taken away says it too on this machine and not in CI, so CI asks from outside.**
+  Here the supervising harness signals the script and waits for it, and a signal handler prints the
+  verdict. The CI runner signals the step's shell and then kills what is under it, and no coverage
+  job it cancelled at the time limit has carried that line in its log. So a step of its own, which
+  runs whatever became of the gate, calls `tools/coverage-gate.sh --verdict`, which builds nothing
+  and reads whether this run left reports. A cancelled coverage job answers in that step, in the
+  run's annotations and in its summary. A log with no `coverage-gate:` line at all is a job that
+  failed at its checkout or lost its runner.
   `tools/coverage-gate-test.sh` holds every branch of that against stubs and CI runs it.
 
   **And what a change adds is a second figure, which is `tools/coverage-delta.sh`.** The floors
@@ -328,6 +348,14 @@ session named would be a different tool with the same name.
   failed activity. **It cannot stop a search**: one that outlives its caller keeps its slot until it
   ends, because no procedure looks at a deadline. `docs/temporal-worker.md` is the reference and
   `docs/adr/0094` the decision.
+- **Packaging the distribution, and checking that it carries its licences:**
+  `tools/sbt dist/Universal/packageZipTarball`, then
+  `python3 -I tools/distribution_licences.py archive` with the `.tgz` it wrote under
+  `target/out/jvm/scala-3.3.5/symbolum-dist/universal/`. Packaging generates the list of the
+  libraries of others from the resolution and refuses when it cannot place one, naming it. **When a
+  library moves, the refusal names the entry of `modules/dist/licences/recorded.txt` to read again**:
+  open its `source` at the new version, replace the text if it changed, and then move the version. An
+  entry moved without that reading is a claim nobody checked. `docs/adr/0105` is the decision.
 - **Looking for a lemma, by name or by shape:**
   `tools/sbt "tactics/runMain garden.xeno.symbolum.tactics.Find SUM"`, or
   `tools/sbt "tactics/runMain garden.xeno.symbolum.tactics.Find x:real + y:real = y + x"`. It puts the query to all
@@ -466,10 +494,12 @@ is a module and not a file in `examples` for one reason, which is that `examples
 `tactics`, and a check over two files under `docs/` that could only run after the prover compiled
 would stop running on exactly the days the prover is broken.
 
-`scan` is beside it for the same argument and is reached only at **test** scope, by `theories`,
-`tactics` and `dist`. It holds the one decision about what in a source of this repository is a
-comment. Six gates decided that separately until 2026-09-16, in two shapes that disagreed on three
-inputs: a trailing `// note` after a call, a doc comment closed in the middle of a line, and a `//`
+`scan` is beside it for the same argument and is reached only at **test** scope, by `logic`,
+`theories`, `tactics` and `dist`. `Figures` in it is how a suite holds a figure inside a sentence and
+how `tools/rewrite-figures.sh` repairs one. Its own tests are the guards over the repository's text,
+which until 2026-12-25 sat in `tactics` and so waited for the prover to compile. It holds the one decision about what in a
+source of this repository is a comment. Six gates decided that separately until 2026-09-16, in two
+shapes that disagreed on three inputs: a trailing `// note` after a call, a doc comment closed in the middle of a line, and a `//`
 inside a string literal, where the text-cleaning shape deleted real code. What makes it a module
 rather than a file in one of the three test scopes is the measurement: sharing along the edges that
 already exist means `theories % "test->test"` on `tactics`, which on 2026-09-16 put 75 test files
@@ -832,7 +862,9 @@ than in another example.
 **A figure in prose is one of three things, and which one decides what it costs.** It is **alive
 and recomputable** if the code knows it, and then it is spelled from the measurement rather than
 written: `FiguresSpec` searches `docs/evaluation.md` for the sentence with the measured number
-already substituted in, so it goes red when the code moves and when somebody edits the sentence.
+already substituted in, so it goes red when the code moves and when somebody edits the sentence. A
+suite says so with `held(document, figures"...")`, and the same line is what the command that repairs
+it runs.
 It is **alive and not recomputable** if it came from an instrumented run nobody can repeat, and
 then it gets one declaration and every copy is spelled from that: `Rewrite.WidestMeasured` and
 `Rewrite.WidestFromGoal` are the pair, and `docs/adr/0037` is the record whose copies `RewriteSpec`
@@ -857,7 +889,7 @@ was opened on `git grep 841` concluded nothing guarded it.
 **A count of an enumeration's cases is a copy the compiler holds the original of**, so the
 repair is to name the cases rather than count them. What watches for the ones left is the change
 that moves the count: CI reads the prose beside the enumeration's name for the old number, and
-`StaleCount` in the tactics test scope says what it reads and why it reads the change rather than
+`StaleCount` in the tests of `scan` says what it reads and why it reads the change rather than
 the tree.
 
 ## Where this is going

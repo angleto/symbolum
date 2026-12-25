@@ -139,6 +139,36 @@ lazy val identitySettings = Seq(
   }.taskValue
 )
 
+/** Where the source is, for a POM and for whoever holds a copy that came without it. */
+lazy val repository = "https://github.com/angleto/symbolum"
+
+lazy val repositoryLicences = taskKey[Seq[(xsbti.HashedVirtualFileRef, String)]](
+  "LICENSE, and NOTICE where the repository has one, each with the name a copy keeps it under"
+)
+
+// Uncached, because whether NOTICE is there is a question about the disk and not about an input sbt
+// sees. A tree with no LICENSE packages nothing, since what it packaged would be a copy without one.
+ThisBuild / repositoryLicences := Def.uncached {
+  val root = (ThisBuild / baseDirectory).value
+  val converter = (ThisBuild / fileConverter).value
+  val present = Seq("LICENSE", "NOTICE").filter(name => (root / name).exists)
+  if (!present.contains("LICENSE")) sys.error(s"$root holds no LICENSE for the jars to carry")
+  present.map(name => converter.toVirtualFile((root / name).toPath) -> name)
+}
+
+/**
+ * The licence inside every jar of this build, main, sources and documentation alike.
+ *
+ * Measured on 2026-12-25 on the 27 jars Maven Central serves for 7.0.17: none held it. The POM names
+ * the licence, and a jar is copied without its POM every time somebody ships one, the distribution
+ * below included.
+ */
+lazy val licenceSettings = Seq(packageBin, packageSrc, packageDoc).map { packaged =>
+  Compile / packaged / mappings ++= (ThisBuild / repositoryLicences).value.map { case (file, name) =>
+    file -> s"META-INF/$name"
+  }
+}
+
 ThisBuild / scalaVersion := "3.3.5"
 
 // One forked test JVM at a time, beside the launcher: two at once would put a third JVM's memory on
@@ -327,7 +357,7 @@ lazy val commonSettings = Seq(
   Compile / doc / scalacOptions ++= Seq(
     "-external-mappings:.*java.*::javadoc::https://docs.oracle.com/en/java/javase/21/docs/api/java.base/"
   )
-) ++ identitySettings
+) ++ identitySettings ++ licenceSettings
 
 /**
  * The coverage floor, per module, set to the value measured rather than to a target.
@@ -700,7 +730,7 @@ lazy val publishSettings = Seq(
   homepage := Some(uri("https://symbolum.xeno.garden")),
   scmInfo := Some(
     ScmInfo(
-      uri("https://github.com/angleto/symbolum"),
+      uri(repository),
       "scm:git:git@github.com:angleto/symbolum.git"
     )
   ),
@@ -722,6 +752,8 @@ lazy val root = (project in file("."))
   // `DocumentationSpec` asserts the list against the directories now, so the next module is a
   // decision rather than an omission.
   .aggregate(core, kernel, checker, logic, theories, tactics, published, lsp, temporal, examples, lean, warm, mark, draw, sat, scan, symbolum, dist)
+  // An empty jar of its own, which `package` writes beside the others and CI uploads with them.
+  .settings(licenceSettings)
   .settings(
     name := "symbolum-root",
     publish / skip := true
@@ -928,7 +960,7 @@ lazy val logic = (project in file("modules/logic"))
   // `sat` and not just `kernel` since `Propositional` landed: the solver proposes a refutation and
   // the rules here re-derive it. The dependency points at a module that depends on nothing, so the
   // trusted base is untouched and the graph still says which half is believed.
-  .dependsOn(kernel, sat)
+  .dependsOn(kernel, sat, scan % "test->compile")
   .settings(commonSettings)
   .settings(coverageSettings)
   .settings(
@@ -1392,9 +1424,15 @@ lazy val draw = (project in file("modules/draw"))
 lazy val symbolum = (project in file("modules/aggregate"))
   .dependsOn(kernel, checker, logic, theories, core, tactics, sat, published)
   .settings(publishSettings)
+  // By name, because this is the one published module that takes no `commonSettings`.
+  .settings(licenceSettings)
   .settings(
     name := "symbolum"
   )
+
+lazy val thirdPartyLibraries = taskKey[Seq[(java.nio.file.Path, licences.ThirdParty.Library)]](
+  "Every jar the build resolved, with the library it is and the licence its POM declares"
+)
 
 // The distribution: what a person installs, as against what a build tool resolves.
 //
@@ -1467,6 +1505,63 @@ lazy val dist = (project in file("modules/dist"))
           else s"symbolum-$name"
         (file, s"bin/$renamed")
       case entry => entry
+    },
+
+    // The licences: this repository's own, and for each jar of somebody else's the licence it is
+    // under and the notice that licence asks to keep. `project/ThirdParty.scala` has the rules, and
+    // `docs/adr/0105` why they are what they are. A second setting on the same key and not part of
+    // the one above, because it reads what is packaged once everything else has had its say: a jar is
+    // on the list because it is in the archive, whatever put it there.
+    //
+    // It refuses rather than leaving a jar off, so an archive with a library nobody has accounted for
+    // is not built. Uncached because it writes the list it returns.
+    Universal / mappings := Def.uncached {
+      import licences.ThirdParty
+      val converter = fileConverter.value
+      val packaged = (Universal / mappings).value
+      val resolved = thirdPartyLibraries.value.toMap
+      val kept = baseDirectory.value / ThirdParty.TextDirectory
+      val texts = IO.listFiles(kept).map(_.getName).toSet - "recorded.txt"
+      val identity = (ThisBuild / buildIdentity).value.toMap
+      val origin =
+        s"This is Symbolum ${version.value}. Its source is at $repository,\n" +
+          s"commit ${identity("commit")}" +
+          (if (identity("dirty").isEmpty) "." else ", with changes that no commit holds.")
+
+      val listing = for {
+        entries <- ThirdParty.recorded(IO.read(kept / "recorded.txt"))
+        carried = packaged.collect {
+          case (file, path) if path.endsWith(".jar") =>
+            val jar = converter.toPath(file)
+            ThirdParty.Carried(path, jar, resolved.get(jar.toAbsolutePath.normalize))
+        }
+        found <- ThirdParty.listing(carried, entries, texts, origin)
+      } yield found
+
+      listing match {
+        case Left(faults) =>
+          sys.error(faults.mkString("the licences of what the distribution carries:\n  ", "\n  ", ""))
+        case Right(found) =>
+          val list = target.value / ThirdParty.ListName
+          IO.write(list, found.text)
+          val written = (list -> ThirdParty.ListName) +:
+            found.texts.map(name => (kept / name) -> s"${ThirdParty.TextDirectory}/$name")
+          packaged ++ (ThisBuild / repositoryLicences).value ++
+            written.map { case (file, path) => converter.toVirtualFile(file.toPath) -> path }
+      }
+    },
+
+    // The rules are compiled into the tests as well as into the build, so that each refusal is seen
+    // over jars made for it. The archive this build makes shows only that none of them applies.
+    Test / unmanagedSources += (ThisBuild / baseDirectory).value / "project" / "ThirdParty.scala",
+
+    thirdPartyLibraries := Def.uncached {
+      update.value.configurations.flatMap(_.modules).flatMap { module =>
+        val id = module.module
+        val library =
+          licences.ThirdParty.Library(s"${id.organization}:${id.name}:${id.revision}", module.licenses)
+        module.artifacts.map { case (_, file) => file.toPath.toAbsolutePath.normalize -> library }
+      }.distinct
     },
 
     Universal / packageName := s"symbolum-${version.value}",

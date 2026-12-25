@@ -4,6 +4,8 @@ import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
+import garden.xeno.symbolum.scan.Figures
+import garden.xeno.symbolum.scan.Figures.{figures, held}
 import scala.jdk.CollectionConverters.*
 
 class LibrarySpec extends AnyFlatSpec with Matchers {
@@ -1008,6 +1010,15 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // recursion of a sum and two that of a power. Seventeen bind two or more leading quantifiers and
     // fifteen of those two of one type, so `AGENTS.md`'s figures move by thirty-four, seventeen and
     // fifteen.
+    //
+    // `Figures.Command` rewrites the two literals below through these two lines, which is why they
+    // come first. In its run the file is already right and what was compiled is not, so the test
+    // is canceled there rather than failed or passed.
+    val self = "modules/theories/src/test/scala/garden/xeno/symbolum/theories/LibrarySpec.scala"
+    held(self, figures"library.entries.size shouldBe ${library.entries.size}") shouldBe None
+    held(self, figures"library.names.distinct.size shouldBe ${library.names.distinct.size}") shouldBe None
+    assume(!Figures.Rewriting, "the literals below were compiled before they were rewritten")
+
     library.entries.size shouldBe 1302
     library.names.distinct.size shouldBe 1299
   }
@@ -1171,11 +1182,6 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // other here: the four figures are one total, one after removing the duplicate names, and that
     // total split into the facts and the definitional entries, so the last two must sum to the
     // second and the test says so rather than listing three independent constants.
-    val document = new String(
-      java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("docs/naming.md")),
-      "UTF-8"
-    )
-
     val entries = library.entries.size
     val distinct = library.names.distinct.size
     val definitional =
@@ -1191,13 +1197,7 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // check that looked for each number somewhere in the file would pass whatever the count was.
     // That is the vacuity this repository's conventions warn about, met while writing the guard
     // against a different one.
-    val sentence =
-      s"the library holds $entries entries, $distinct distinct names, $facts facts and " +
-        s"$definitional definitional entries"
-
-    withClue(s"docs/naming.md does not contain, verbatim:\n  $sentence\n") {
-      document should include(sentence)
-    }
+    held("docs/naming.md", figures"the library holds $entries entries, $distinct distinct names, $facts facts and $definitional definitional entries") shouldBe None
   }
 
   it should "say in `AGENTS.md` how wide the positional-specialisation hole is, in numbers it counts" in {
@@ -1212,11 +1212,6 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
     // leading binders that share a type ANYWHERE in the prefix, not only adjacent ones. So it is an
     // upper bound on the surface actually at risk, since swapping the first and the fifth is a
     // mistake nobody makes; the narrow reading would be `sliding(2)` and is a different number.
-    val document = new String(
-      java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("AGENTS.md")),
-      "UTF-8"
-    )
-
     val prefixes = library.entries.flatMap(entry =>
       Logic.stripForall(entry.theorem.conclusion).toOption.map(_._1.map(_.ty))
     )
@@ -1231,13 +1226,7 @@ class LibrarySpec extends AnyFlatSpec with Matchers {
       manyBinders.length should be <= library.entries.size
     }
 
-    val sentence =
-      s"of the library's ${library.entries.size} lemmas, ${manyBinders.length} have two or more " +
-        s"leading quantifiers and **$alike of\nthose have two that share a type**"
-
-    withClue(s"AGENTS.md does not contain, verbatim:\n  $sentence\n") {
-      document should include(sentence)
-    }
+    held("AGENTS.md", figures"of the library's ${library.entries.size} lemmas, ${manyBinders.length} have two or more leading quantifiers and **$alike of those have two that share a type**") shouldBe None
   }
 
   it should "spell each concept one way, and the exceptions can only shrink" in {
