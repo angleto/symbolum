@@ -119,10 +119,11 @@ object Recheck {
   private case object OutOfTime extends Reply
 
   private def ask(address: Address, question: Vector[String], handshake: FiniteDuration, wait: FiniteDuration): Reply =
-    if (!Files.exists(address.socket)) NotTaken(Nobody)
+    if (!Files.exists(address.directory)) NotTaken(nobody(address))
     else Address.refusal(address.directory).fold(converse(address, question, handshake, wait))(NotTaken(_))
 
-  private val Nobody = "no process keeps this build's chain"
+  /** With the place, because one started where the environment named another is not found from here. */
+  private def nobody(address: Address): String = s"no process keeps this build's chain in ${address.directory}"
 
   private def converse(address: Address, question: Vector[String], handshake: FiniteDuration, wait: FiniteDuration): Reply =
     Using.resource(SocketChannel.open(StandardProtocolFamily.UNIX)) { channel =>
@@ -138,7 +139,7 @@ object Recheck {
           within(wait)(next()).fold[Reply](OutOfTime)(_.flatMap(verdict).getOrElse(Lost("the process ended before it answered")))
         case Some(Some(Vector("said", text))) => Said(text)
         case Some(Some(Vector("refused", why))) => NotTaken(why)
-        case Some(_) => NotTaken(Nobody)
+        case Some(_) => NotTaken(nobody(address))
         case _ => NotTaken(s"the process there did not answer in ${handshake.toSeconds} s")
       }
     }

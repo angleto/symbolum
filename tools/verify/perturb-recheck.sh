@@ -14,7 +14,8 @@
 #    price a process prints depends on what it met before;
 # 10. a process counts as idle while it is still building its chain;
 # 11. the chain is built on the thread that waits for the end, so `--stop` during the build is answered
-#     and the process goes on.
+#     and the process goes on;
+# 12. a runtime directory is taken because the environment names it, whoever it belongs to.
 #
 # The control runs every test. A case runs the one test that is about it and no other: a broken
 # process makes the others wait their limits out, and case 8, which stops almost everything, turned
@@ -77,5 +78,8 @@ run 11-a-stop-waits-for-the-chain "told to stop, the process ends" "$SRC/Residen
   '    }.start()
     val why = ended.get()' '    }.run()
     val why = ended.get()'
+
+run 12-a-place-of-somebody-else "only where it is there and is the user's" "$SRC/Address.scala" \
+  'Files.isDirectory(path) && belongs(path, user)' 'Files.isDirectory(path)'
 
 git status --porcelain >> "$LOG"

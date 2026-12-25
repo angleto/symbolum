@@ -53,10 +53,12 @@ with 1, so that whatever supervises it starts another. Three things bring that a
 verdict. `symbolum-check` exits with 1 on a fault, which is also what it exits with for a document that
 does not check; that is the one place where the two commands answer differently, and it is on purpose.
 
-**They meet in a directory only its user can enter**, the user's runtime directory where there is one.
-Both sides refuse any other, and a link to one. A lock on a file that is never deleted makes the
-process the only one for its build. Every message carries the length of each of its parts, so half an
-answer is not taken for a whole one.
+**They meet in a directory only its user can enter**, under the runtime directory the environment names
+where that belongs to the user, and otherwise under the one for temporary files. Whose it is has to be
+asked: a session opened for a second user, as `sudo` opens one, can be handed the first one's. Both
+sides refuse a directory somebody else owns or can enter, and a link to one, and both name the place
+they looked in. A lock on a file that is never deleted makes the process the only one for its build.
+Every message carries the length of each of its parts, so half an answer is not taken for a whole one.
 
 ## What was measured
 

@@ -47,7 +47,7 @@ private[published] final class Resident private (address: Address, settings: Res
   private def run(server: ServerSocketChannel, build: => Checking): Ended = {
     Thread.ofVirtual().start(() => accept(server))
     clock.scheduleWithFixedDelay(() => look(), settings.tick.toMillis, settings.tick.toMillis, TimeUnit.MILLISECONDS)
-    say(s"process ${ProcessHandle.current.pid} is building the chain; questions wait for it")
+    say(s"process ${ProcessHandle.current.pid}, in ${address.directory}, is building the chain; questions wait for it")
     // Not on this thread, which waits for the end: told to stop, a process ends whatever it is doing.
     Daemons.newThread { () =>
       try {

@@ -177,8 +177,8 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       Recheck.run(arguments.toVector, address, Path.of("/"), said.add(_), Soon)(files => Outcome(0, "cold" +: files, Vector.empty))
 
     ask(address, "--json", "A.sym").out shouldBe Vector("cold", "--json", "A.sym")
-    said.asScala.toVector shouldBe Vector("no process keeps this build's chain; checking here, which builds the chain first")
-    ask(address, "--status") shouldBe Outcome(1, Vector.empty, Vector("no process keeps this build's chain"))
+    said.asScala.toVector shouldBe Vector(s"no process keeps this build's chain in ${address.directory}; checking here, which builds the chain first")
+    ask(address, "--status") shouldBe Outcome(1, Vector.empty, Vector(s"no process keeps this build's chain in ${address.directory}"))
     // A fault here is not 1, which is what a document that does not check gives.
     Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => ())(_ => throw new StackOverflowError("deep")).status shouldBe Recheck.NoVerdict
 
@@ -435,6 +435,36 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     Address.prepare(own) shouldBe None
     val link = Files.createSymbolicLink(address.directory.resolveSibling("link"), own)
     Address.prepare(link).getOrElse("") should include("is not a directory")
+  }
+
+  it should "be the runtime directory the environment names only where it is there and is the user's" in meeting { address =>
+    val temporary = address.directory.getParent
+    val runtime = Files.createDirectory(temporary.resolve("runtime"))
+    val user = Files.getOwner(runtime).getName
+    def place(runtime: Option[Path], user: String) = Address.directory(runtime, temporary, user)
+
+    place(Some(runtime), user) shouldBe runtime.resolve("symbolum")
+    val own = temporary.resolve(s"symbolum-$user")
+    place(None, user) shouldBe own
+    place(Some(temporary.resolve("absent")), user) shouldBe own
+    place(Some(Path.of("runtime")), user) shouldBe own
+    // What a session opened for another user is given. The first version took it, and `--serve` ended.
+    val other = if (user == "root") "nobody" else "root"
+    place(Some(runtime), other) shouldBe temporary.resolve(s"symbolum-$other")
+  }
+
+  it should "be named with the reason by both, where it is the user's and nothing can be made in it" in meeting { address =>
+    val closed = Files.createDirectory(address.directory.getParent.resolve("closed"))
+    Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("r-x------"))
+    assume(!Files.isWritable(closed), "root can write anywhere")
+    val at = address.copy(directory = closed.resolve("symbolum"))
+
+    val why = Resident.serve(at, quick, () => true, _ => ())((_, _) => proved).left.getOrElse("")
+    why should startWith(s"${at.directory} cannot be made: ")
+    why should include("AccessDenied")
+    val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
+    Recheck.run(Vector("A.sym"), at, Path.of("/"), said.add(_), Soon)(_ => cold) shouldBe cold
+    said.peek should include(s"in ${at.directory}; checking here")
   }
 
   it should "have a name for its socket that fits where the system's temporary directory is long" in {

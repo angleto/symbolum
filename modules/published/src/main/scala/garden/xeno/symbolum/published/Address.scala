@@ -3,7 +3,7 @@ package garden.xeno.symbolum.published
 import java.io.{IOException, OutputStream}
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.attribute.{BasicFileAttributes, PosixFileAttributes, PosixFilePermissions}
+import java.nio.file.attribute.{BasicFileAttributes, PosixFileAttributes, PosixFilePermissions, UserPrincipal}
 import java.nio.file.{FileAlreadyExistsException, Files, LinkOption, Path}
 import java.security.{DigestInputStream, MessageDigest}
 import java.util.HexFormat
@@ -34,7 +34,13 @@ private[published] final case class Address(directory: Path, build: String) {
 private[published] object Address {
 
   /** The address of the build this process is. */
-  def standard(): Address = Address(directory(), build(classpath(), System.getProperty("java.runtime.version")))
+  def standard(): Address =
+    Address(
+      directory(
+        Option(System.getenv("XDG_RUNTIME_DIR")).map(Path.of(_)),
+        Path.of(System.getProperty("java.io.tmpdir")),
+        System.getProperty("user.name")),
+      build(classpath(), System.getProperty("java.runtime.version")))
 
   /** Every entry of this process's classpath, in its order. */
   def classpath(): Vector[Path] =
@@ -92,13 +98,30 @@ private[published] object Address {
     else Vector.empty
 
   /**
-   * The directory the processes of one user meet in: the user's runtime directory where the system
-   * gives one, and otherwise one of their own beside other people's temporary files.
+   * The directory the processes of `user` meet in: `runtime`, what the environment calls the user's
+   * runtime directory, where it is one and belongs to them, and otherwise one of their own in
+   * `temporary`.
+   *
+   * The environment can name somebody else's. Measured on 2026-12-25: a command run for a second
+   * user through `sudo` was given the first one's, where it could make nothing. Root can, and what it
+   * made there would be a directory the owner is then refused for. Only the owner is asked about and
+   * not whether it can be written, because the one that serves and the one that asks have to come to
+   * the same place, and an owner does not change between the two.
    */
-  private def directory(): Path =
-    Option(System.getenv("XDG_RUNTIME_DIR")).map(Path.of(_)).filter(path => path.isAbsolute && Files.isDirectory(path))
+  def directory(runtime: Option[Path], temporary: Path, user: String): Path =
+    runtime.filter(path => path.isAbsolute && Files.isDirectory(path) && belongs(path, user))
       .map(_.resolve("symbolum"))
-      .getOrElse(Path.of(System.getProperty("java.io.tmpdir"), s"symbolum-${System.getProperty("user.name")}"))
+      .getOrElse(temporary.resolve(s"symbolum-$user"))
+
+  private def belongs(path: Path, user: String): Boolean =
+    try Files.getOwner(path) == principal(path, user)
+    catch {
+      case _: IOException => false
+      case _: UnsupportedOperationException => false
+    }
+
+  private def principal(path: Path, user: String): UserPrincipal =
+    path.getFileSystem.getUserPrincipalLookupService.lookupPrincipalByName(user)
 
   /**
    * Why `directory` is not one to meet in, and nothing where it is: a directory of this user that
@@ -111,7 +134,7 @@ private[published] object Address {
   def refusal(directory: Path): Option[String] =
     try {
       val attributes = Files.readAttributes(directory, classOf[PosixFileAttributes], LinkOption.NOFOLLOW_LINKS)
-      val user = directory.getFileSystem.getUserPrincipalLookupService.lookupPrincipalByName(System.getProperty("user.name"))
+      val user = principal(directory, System.getProperty("user.name"))
       if (!attributes.isDirectory) Some(s"$directory is not a directory")
       else if (attributes.owner != user) Some(s"$directory belongs to ${attributes.owner}")
       else if (attributes.permissions != Owner) Some(s"$directory can be entered by others")
