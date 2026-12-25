@@ -113,11 +113,17 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
         }
         val price = renamed("early")
         price should include("line 1: theorem SAME: proved")
-        val met = Vector.tabulate(10000)(i => Conv.refl(Term.variable(s"met $i", Type.Bool)))
+        val met = Vector.tabulate(10000) { i =>
+          val atom = Term.variable(s"met $i", Type.Bool)
+          (atom, Conv.refl(atom))
+        }
 
         answers shouldBe before
         renamed("late") shouldBe price
-        met should have size 10000
+        // The witness that the bound was passed, and not by names nobody held any more: ten thousand
+        // leaves held here, and each of them still the one its atom is given. No table that stops at
+        // 8192 does that, whatever the collector took from it before the claim above was priced.
+        met.count { case (atom, leaf) => Conv.refl(atom) eq leaf } shouldBe 10000
         kept.said.asScala.filter(_.contains("checking here")) shouldBe empty
       }
     }

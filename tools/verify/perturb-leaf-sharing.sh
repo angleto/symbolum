@@ -1,7 +1,9 @@
 #!/bin/sh
 # A leaf `a = a` that stops being shared makes a proof dearer by what the process met before it: put
-# back the bound of 8192 atoms under `Conv.refl`, and expect `ConvSpec` RED on the price of one claim
-# over names met before the bound and after it, 465 inferences against 463.
+# back the table as it was, 8192 atoms under `Conv.refl` and each held for good, and expect `ConvSpec`
+# RED on the price of one claim over names met before the bound and after it, 465 inferences against
+# 463. Both edits are needed: with the bound alone a collection makes room in the table again, and the
+# price moves or does not by when it ran.
 #
 # Then the three ways the table of weak references could fail at what replaced the bound, and expect
 # `LeavesSpec` RED on each: an old entry whose late removal takes the new one, an entry emptied and
@@ -32,8 +34,11 @@ echo "################ 0-control" >> "$LOG"
 ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 0-control" >> "$LOG"
 
-run "1-the-bound-put-back" \
-  'if (Option(table.putIfAbsent' 'if (table.size >= 8192 || Option(table.putIfAbsent'
+echo "################ 1-the-bound-put-back" >> "$LOG"
+"$P" "$LEAVES" 'final class Leaf(val atom: Term, theorem: Kernel.Thm,' 'final class Leaf(val atom: Term, val theorem: Kernel.Thm,' -- \
+  "$P" "$LEAVES" 'if (Option(table.putIfAbsent' 'if (table.size >= 8192 || Option(table.putIfAbsent' -- \
+  ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
+echo "### exit $? for 1-the-bound-put-back" >> "$LOG"
 
 run "2-a-late-removal-takes-the-new-entry" \
   'table.remove(leaf.atom, leaf)' 'table.remove(leaf.atom)'

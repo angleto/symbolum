@@ -170,6 +170,9 @@ class ConvSpec extends AnyFlatSpec with Matchers {
 
     price("after") shouldBe before
     met.map(_.conclusion).distinct should have size 9000
+    // That the bound was passed: each leaf held here is still the one its atom is given, which a table
+    // that stops at 8192 cannot do for all of them, whatever was collected from it in the meantime.
+    met.count(leaf => Term.destEq(leaf.conclusion).exists { case (atom, _) => Conv.refl(atom) eq leaf }) shouldBe 9000
   }
 
   "Symmetry" should "build one reflexivity and not two" in {

@@ -10,8 +10,10 @@
 # 6. a check whose caller went away is started all the same;
 # 7. what is left of an answer cut short is read as an answer;
 # 8. one thread serves every caller, so one check that runs holds every other question;
-# 9. the leaves of a proof stop being shared past 8192 atoms, as they did until 2026-12-25, so the
-#    price a process prints depends on what it met before;
+# 9. the leaves of a proof are held for good and stop being shared past 8192 atoms, as it was until
+#    2026-12-25, so the price a process prints depends on what it met before. Two edits, because the
+#    bound alone is not that defect: over entries that are let go, a collection makes room again, and
+#    the case was red in one run and green in the next;
 # 10. a process counts as idle while it is still building its chain;
 # 11. the chain is built on the thread that waits for the end, so `--stop` during the build is answered
 #     and the process goes on;
@@ -67,9 +69,12 @@ run 7-half-an-answer "take half an answer for none" "$SRC/Wire.scala" \
 run 8-one-thread-for-all "not wait for another check that is running" "$SRC/Resident.scala" \
   'Thread.ofVirtual().start(() => converse(caller))' 'converse(caller)'
 
-run 9-a-price-with-a-memory "print the bytes the checker prints" \
-  modules/logic/src/main/scala/garden/xeno/symbolum/logic/Leaves.scala \
-  'if (Option(table.putIfAbsent' 'if (table.size >= 8192 || Option(table.putIfAbsent'
+LEAVES=modules/logic/src/main/scala/garden/xeno/symbolum/logic/Leaves.scala
+echo "################ 9-a-price-with-a-memory" >> "$LOG"
+"$P" "$LEAVES" 'final class Leaf(val atom: Term, theorem: Kernel.Thm,' 'final class Leaf(val atom: Term, val theorem: Kernel.Thm,' -- \
+  "$P" "$LEAVES" 'if (Option(table.putIfAbsent' 'if (table.size >= 8192 || Option(table.putIfAbsent' -- \
+  ./tools/sbt -batch "$SPEC -- -z \"print the bytes the checker prints\"" >> "$LOG" 2>&1
+echo "### exit $? for 9-a-price-with-a-memory" >> "$LOG"
 
 run 10-idle-while-it-builds "neither while it builds" "$SRC/Resident.scala" \
   'if (chain.isDone && now.idle' 'if (now.idle'
