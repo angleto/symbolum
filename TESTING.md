@@ -49,6 +49,9 @@ sbt compile
 # Run the whole suite
 sbt test
 
+# Before a commit: the guards over the repository's text, without building the prover
+tools/first-rung.sh
+
 # Run the suite of one module
 sbt core/test
 

@@ -1,6 +1,4 @@
-package garden.xeno.symbolum.tactics
-
-import garden.xeno.symbolum.scan.Comments
+package garden.xeno.symbolum.scan
 
 import java.nio.file.{Files, Path, Paths}
 import scala.sys.process.{Process, ProcessLogger}
@@ -75,8 +73,9 @@ import scala.util.Try
  * string literal is not prose and is not read.
  *
  * == Running it ==
- * `tools/sbt "tactics/Test/runMain garden.xeno.symbolum.tactics.StaleCount"` compares the working
- * tree with `HEAD~1`, and a revision after the class name replaces that base. CI calls it with
+ * `tools/first-rung.sh` runs it beside the tests of this module, here and in CI, and
+ * `tools/sbt "scan/Test/runMain garden.xeno.symbolum.scan.StaleCount"` runs it alone. It compares the
+ * working tree with `HEAD~1`, and a revision after the class name replaces that base. CI calls it with
  * `--event NAME before=SHA base=SHA`, and which of the two it compares from is decided here rather
  * than in the workflow: a push from `before`, a pull request from `base`, anything else names no
  * change. The keys are there because an empty value would vanish from sbt's argument list and move

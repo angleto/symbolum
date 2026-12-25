@@ -1,6 +1,4 @@
-package garden.xeno.symbolum.tactics
-
-import garden.xeno.symbolum.scan.Comments
+package garden.xeno.symbolum.scan
 
 import java.nio.file.{Files, Path, Paths}
 import scala.jdk.CollectionConverters.*

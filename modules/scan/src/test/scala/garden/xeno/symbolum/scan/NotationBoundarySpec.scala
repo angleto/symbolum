@@ -1,4 +1,4 @@
-package garden.xeno.symbolum.tactics
+package garden.xeno.symbolum.scan
 
 import java.nio.file.{Files, Path, Paths}
 import scala.jdk.CollectionConverters.*

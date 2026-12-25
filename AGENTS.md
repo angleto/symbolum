@@ -75,6 +75,13 @@ session named would be a different tool with the same name.
   `Abduce` was running a quadratic comparison over candidates it should never have compared, which
   it reached by misreading "the satisfiability question was not settled" as "the premises hold up".
   A suite that got slower is how that was found.
+- **Before a commit, the guards that need no prover:** `tools/first-rung.sh`. It runs the tests of
+  `scan` and then `StaleCount`, and names the guard that fell; with a revision it compares the counts
+  from there instead of from `HEAD~1`. It is the first job of CI, the suite and the coverage wait for
+  it, and it is no substitute for `tools/sbt test`, which runs the same classes and the rest. What it
+  runs is every guard that reads the repository's text and asks nothing of the prover, and a new one
+  of that kind goes in the tests of `scan`, **moved and never copied**: `IsolationSpec` there says why
+  the place matters. What it cannot see is in the script's first comment.
 - **One module:** `tools/sbt kernel/test`, `tools/sbt theories/test`, and so on
 - **One suite:** `tools/sbt "core/testOnly garden.xeno.symbolum.CanonicalFormSpec"`. Its exit code
   is the verdict under every command since sbt 2.1.3: a suite that ends its fork with exit code 0
@@ -475,9 +482,10 @@ is a module and not a file in `examples` for one reason, which is that `examples
 would stop running on exactly the days the prover is broken.
 
 `scan` is beside it for the same argument and is reached only at **test** scope, by `theories`,
-`tactics` and `dist`. It holds the one decision about what in a source of this repository is a
-comment. Six gates decided that separately until 2026-09-16, in two shapes that disagreed on three
-inputs: a trailing `// note` after a call, a doc comment closed in the middle of a line, and a `//`
+`tactics` and `dist`. Its own tests are the guards over the repository's text, which until 2026-12-25
+sat in `tactics` and so waited for the prover to compile. It holds the one decision about what in a
+source of this repository is a comment. Six gates decided that separately until 2026-09-16, in two
+shapes that disagreed on three inputs: a trailing `// note` after a call, a doc comment closed in the middle of a line, and a `//`
 inside a string literal, where the text-cleaning shape deleted real code. What makes it a module
 rather than a file in one of the three test scopes is the measurement: sharing along the edges that
 already exist means `theories % "test->test"` on `tactics`, which on 2026-09-16 put 75 test files
@@ -865,7 +873,7 @@ was opened on `git grep 841` concluded nothing guarded it.
 **A count of an enumeration's cases is a copy the compiler holds the original of**, so the
 repair is to name the cases rather than count them. What watches for the ones left is the change
 that moves the count: CI reads the prose beside the enumeration's name for the old number, and
-`StaleCount` in the tactics test scope says what it reads and why it reads the change rather than
+`StaleCount` in the tests of `scan` says what it reads and why it reads the change rather than
 the tree.
 
 ## Where this is going
