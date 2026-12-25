@@ -44,6 +44,15 @@ jobs:
   publish:
     name: Publish to Maven Central and attach the distribution
     runs-on: ubuntu-latest
+    # 12 green runs between 2026-11-11 and 2026-12-22, median 34.5 minutes, longest 56, measured on
+    # 2026-12-25 as `ci.yml` says above its `jobs:`. The longest of all was 156, of which 113 were
+    # one property of `ExactSpec`, the suite that file takes out of its figures and why.
+    #
+    # The suite has a limit of its own, below, and it is the one meant to be met. This one could
+    # otherwise fall after the libraries were sent, and a version on Central cannot be withdrawn:
+    # the suite cut at 65 minutes leaves 55 for everything else, whose longest was 18.5, 17 of them
+    # the step that sends and waits for Central to answer.
+    timeout-minutes: 120
     permissions:
       contents: write
 
@@ -123,7 +132,11 @@ jobs:
           echo "Version from the tag: $VERSION"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+      # Of the same 12 runs the median here was 26 minutes and the longest 51, and 137 with the
+      # suite named at the top of this job. A run cut here has signed nothing and sent nothing, and
+      # is dispatched again with the tag in `ref`.
       - name: Run tests
+        timeout-minutes: 65
         run: sbt test
 
       # Maven Central since 7.0.13; GitHub Packages before, which asked every reader for a token.

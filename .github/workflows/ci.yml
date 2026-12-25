@@ -30,10 +30,25 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: false
 
+# THE TIME LIMITS. Every job has one, because a job without waits for GitHub's six hours, and each
+# is set over the longest green run measured of that job; the figures are beside it. They are one
+# measurement, taken on 2026-12-25: every attempt of every run between 2026-11-06 and 2026-12-24,
+# `started_at` to `completed_at` of the job, from
+# `gh api "repos/{owner}/{repo}/actions/runs/<id>/jobs?filter=all"`. A job that reaches its limit is
+# a finding to read in the log, never a reason to raise the limit unmeasured.
+#
+# One suite is taken out of the figures for `test`, `coverage` and the publish workflow. `ExactSpec`
+# holds two properties over random expressions, and of its 81 runs in that window four spent 50 to
+# 113 minutes in one of them and two more never came out of it. That is a defect of that suite and
+# not the length of a healthy run, so a limit stands over the longest run without those minutes, and
+# the longest with them is given beside it.
 jobs:
   test:
     name: Test on Scala ${{ matrix.scala }} and JDK ${{ matrix.java }}
     runs-on: ubuntu-latest
+    # 80 green runs, median 32 minutes, longest 60, and 127 with the suite named above. The margin
+    # is half of the longest again.
+    timeout-minutes: 90
     strategy:
       matrix:
         # 21 alone since 2026-09-25: it is what the library asks of a consumer (docs/adr/0051), and
@@ -208,16 +223,12 @@ jobs:
   coverage:
     name: Coverage, with the floors enforced
     runs-on: ubuntu-latest
-    # 90 since 2026-10-03, decided by Angelo, and the 60 it replaces was a figure nobody had measured
-    # against this job: the four runs between 2026-10-02 and 2026-10-03 were all cancelled at it, so
-    # the floors were never asked. The first three stopped inside `SweepSpec`, which the tactics
-    # suite then stopped running six times over (`StandardSweep` has that measurement). The fourth,
-    # 37147535345 on `39a63eaa`, had `tactics` finish in 21 minutes and was cancelled with `theories`
-    # at 120 of its 125 suites, 57 minutes in: on this runner's 4 vCPUs the two modules run side by
-    # side and slow each other. So what is measured is a lower bound above 60, not the job's length,
-    # and 90 is that bound plus room for the five suites, `dist` and the report. The limit is here to
-    # stop a hung job rather than to budget a healthy one, so a run reaching it is a finding to read
-    # in the log, never a reason to raise it again unmeasured.
+    # 65 green runs, median 44 minutes, longest 65, and 82 with the suite named above `jobs:`. The
+    # margin is 25 minutes, and 8 over a run that suite slowed. Decided by Angelo on 2026-10-03, when
+    # the limit was 60, no run had yet come in under it, and 90 was a lower bound plus some room; the
+    # measurement of 2026-12-25 is the first of the job's own length, and it leaves the figure where
+    # it was. Sixteen jobs of the window reached it: thirteen between 2026-11-06 and 2026-11-13,
+    # while the library's audit and sweep still ran under coverage, and three in that suite.
     timeout-minutes: 90
 
     steps:
@@ -331,6 +342,9 @@ jobs:
   shell-tools:
     name: The shell tools, against repositories built for the purpose
     runs-on: ubuntu-latest
+    # 89 green runs, median 0.7 minutes, longest 1.1. The room is for the network at checkout and
+    # for the next test added here.
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code
@@ -394,6 +408,8 @@ jobs:
   commit-intent:
     name: Every commit added states its intent
     runs-on: ubuntu-latest
+    # 39 green runs, median 0.1 minutes, longest 0.2. What the limit bounds is a checkout that hangs.
+    timeout-minutes: 5
 
     steps:
       - name: Checkout every commit
@@ -417,6 +433,8 @@ jobs:
   references:
     name: Every cross-reference resolves inside this repository
     runs-on: ubuntu-latest
+    # 89 green runs, median 0.1 minutes, longest 0.2. What the limit bounds is a checkout that hangs.
+    timeout-minutes: 5
 
     steps:
       - name: Checkout code
@@ -436,6 +454,8 @@ jobs:
   branches:
     name: Branches carrying work the line does not
     runs-on: ubuntu-latest
+    # 83 green runs, median 0.1 minutes, longest 0.2. What the limit bounds is a checkout that hangs.
+    timeout-minutes: 5
     if: github.event_name != 'pull_request'
 
     steps:
@@ -451,6 +471,8 @@ jobs:
     name: Build artifact
     runs-on: ubuntu-latest
     needs: test
+    # 79 green runs, median 3 minutes, longest 4. The room is for a dependency cache that is cold.
+    timeout-minutes: 15
 
     steps:
       - name: Checkout code
