@@ -66,9 +66,12 @@ of an absolute difference, and the first term taken off a `NUM_SUM`.
   searched to the end and was decided. "Decided" is now said only of a goal that is linear over
   variables of the reals from end to end, or that holds no unknown at all. A natural read as a real,
   a term nothing interprets, in a premise as much as in the goal, and a product are each named
-  instead, and so is what was left out. Over the reals a denial counts as read only where it denies one
-  relation: `0 < x ==> ~(x = 0 /\ y = 1)`, which is true, was called decided too, and is refused as a
-  shape that was not read.
+  instead, and so is what was left out. Where the conclusion is about naturals, a quotient of the
+  reals counts as such a term, `a / 2` included, because this procedure gives the search a variable in
+  its place: until 2026-12-25 that variable was taken for one of the claim's, and
+  `1 / a < 0 ==> 0 < a ==> (1:num) = 2`, which is true, was called decided. Over the reals a denial
+  counts as read only where it denies one relation: `0 < x ==> ~(x = 0 /\ y = 1)`, which is true, was
+  called decided too, and is refused as a shape that was not read.
 - What the relaxation to the reals cannot see it still cannot see. A disjunction is split on its
   disjuncts and on denied equations and never on a variable's value, so a goal that needs `n` to be
   one of the numbers below its bound without a disjunct saying which is refused as it was.

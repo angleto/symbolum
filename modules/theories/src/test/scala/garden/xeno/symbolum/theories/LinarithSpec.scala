@@ -643,6 +643,30 @@ class LinarithSpec extends AnyFlatSpec with Matchers {
     Derivation.axiomsOf(theorem).subsetOf(reals.theory.axioms.toSet) shouldBe true
   }
 
+  "A refusal about variables that stand for terms" should "be put about the terms, whichever case it is" in {
+    // The two that wrap another refusal have no goal that reaches them, since every certificate this
+    // finds is rebuilt, so the function is asked rather than the procedure. `ComplexSpec` asks the
+    // procedure for the rest.
+    val q = force(reals.term("q:real")) match {
+      case free: FVar => free
+      case other => fail(s"not a variable: $other")
+    }
+    def real(text: String): Term = force(reals.term(text))
+    val quotient = real("1 / (a:real)")
+    val before = force(reals.proposition("(q:real) < b"))
+    val after = force(reals.proposition("1 / (a:real) < b"))
+    def put(refusal: LogicError): LogicError = Linarith.restored(Map(q -> quotient), refusal)
+
+    put(DoesNotFollow(before, "LINARITH", Vector(q), Vector(real("q * (c:real)")), relaxed = true)) shouldBe
+      DoesNotFollow(after, "LINARITH", Vector(quotient), Vector(real("1 / a * (c:real)")), relaxed = true)
+    put(BoundReached("Linarith.Facts", 2, 1, before)) shouldBe BoundReached("Linarith.Facts", 2, 1, after)
+    put(NotOfForm("a goal", before)) shouldBe NotOfForm("a goal", after)
+    put(NotRebuilt(before, "LINARITH", NotEqualTo(q, real("q + 1")))) shouldBe
+      NotRebuilt(after, "LINARITH", NotEqualTo(quotient, real("1 / (a:real) + 1")))
+    // the control: with nothing standing for anything, the refusal is the one that was given
+    Linarith.restored(Map.empty, NotOfForm("a goal", before)) shouldBe NotOfForm("a goal", before)
+  }
+
   "The theory" should "still assert only the axioms the reals are built on" in {
     // The foundation the reals are built on since `docs/adr/0053`, and nothing the procedure adds.
     reals.theory.axioms.toSet shouldBe (Classical.standard.theory.axioms ++ Natural.standard.theory.axioms).toSet

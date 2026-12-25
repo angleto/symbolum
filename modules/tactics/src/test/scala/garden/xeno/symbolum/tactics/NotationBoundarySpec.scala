@@ -338,10 +338,10 @@ class NotationBoundarySpec extends AnyFlatSpec with Matchers {
       (Verdict.Number, "how many unknowns a product has, named once for the sentence and its branch"),
     ("Linarith.scala", "named") ->
       (Verdict.Crossing, "a sentence LinearForm.obstacleIn has already rendered through reals.show"),
-    ("Linarith.scala", "reals.show(atom)") ->
-      (Verdict.Crossing, "an atom, in the raiser's notation"),
-    ("Linarith.scala", "reals.show(unread)") ->
-      (Verdict.Crossing, "a hypothesis, in the raiser's notation"),
+    ("Linarith.scala", "reals.show(Linarith.written(stand, atom))") ->
+      (Verdict.Crossing, "an atom, with the terms its variables stand for in place, in the raiser's notation"),
+    ("Linarith.scala", "reals.show(Linarith.written(stand, unread))") ->
+      (Verdict.Crossing, "a hypothesis, with the terms its variables stand for in place, in the raiser's notation"),
     ("Linarith.scala", "rest") ->
       (Verdict.Crossing, "what a goal asks beyond its squares, rendered through reals.show by beyondSquares"),
     ("Logic.scala", "missing.keys.mkString(\", \")") ->

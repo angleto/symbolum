@@ -133,11 +133,33 @@ final class Linarith private (
    * found it, and the check is what makes that class of mistake a `Left` rather than a wrong
    * answer.
    */
-  def prove(goal: Term): Either[LogicError, Kernel.Thm] =
+  def prove(goal: Term): Either[LogicError, Kernel.Thm] = proveOver(goal, Map.empty)
+
+  /**
+   * `goal` at the terms its variables stand for: searched for over the variables, and answered about
+   * the terms.
+   *
+   * For a caller that puts a variable where this procedure would turn the term away, as
+   * `Complex.conclude` does with a quotient. The theorem comes back at the terms by instantiation,
+   * and the refusal has to come back at them too, for two reasons. The search knew nothing of such a
+   * term beyond its being a number, so it is one of the unknowns a refusal names, although what the
+   * search held was a variable; and the variable is a letter nobody wrote.
+   *
+   * It is asked here and not repaired by the caller, because some of the refusals are sentences with a
+   * term already written into them, [[naming]]'s and [[read]]'s, and those can only be written about
+   * the right term where they are written. Until 2026-12-25 the caller instantiated the theorem and
+   * passed the refusal on as it was: `1 / a < 0 ==> 0 < a ==> (1:num) = 2`, which is true, was told
+   * that it was decided, and a refusal that did name an unknown could name `q`.
+   */
+  private[theories] def proveAt(goal: Term, stand: Map[FVar, Term]): Either[LogicError, Kernel.Thm] =
+    proveOver(goal, stand).flatMap(general => LogicError.lift(Kernel.inst(stand, general)))
+
+  /** [[prove]], refusing about the terms `stand` gives for some of the goal's variables. */
+  private def proveOver(goal: Term, stand: Map[FVar, Term]): Either[LogicError, Kernel.Thm] =
     for {
       stripped <- Logic.stripForall(goal)
       shape = split(stripped._2)
-      proved <- proveBody(shape)
+      proved <- proveBody(shape, stand)
       general <- generalise(proved, stripped._1)
 
       // The conclusion was compared with the goal from the start, and the HYPOTHESIS LIST was not.
@@ -249,7 +271,7 @@ final class Linarith private (
     conclusion: Term
   )
 
-  private def proveBody(shape: Shape): Either[LogicError, Kernel.Thm] =
+  private def proveBody(shape: Shape, stand: Map[FVar, Term]): Either[LogicError, Kernel.Thm] =
     for {
       facts <- traverse(shape.hypotheses)(LinearFact.of(reals, _))
       assumed <- assumeAll(shape.antecedents)
@@ -260,7 +282,12 @@ final class Linarith private (
       proved <- (attempt(facts, assumed, shape.conclusion) match {
         case Right(theorem) => Right(theorem)
         case Left(refusal) => byRefutation(facts, assumed, shape.conclusion, refusal)
-      }).left.map(read(shape, _)).left.map(naming(facts, shape.conclusion, _))
+      }).left
+        .map(read(shape, stand, _))
+        .left
+        .map(naming(facts, shape.conclusion, stand, _))
+        .left
+        .map(Linarith.restored(stand, _))
 
       // Innermost first, so that `p ==> q ==> r` is rebuilt in the order it was written. Getting
       // this backwards would produce a theorem about a different statement, and `prove` compares
@@ -305,6 +332,7 @@ final class Linarith private (
   private def naming(
     facts: Vector[LinearFact],
     conclusion: Term,
+    stand: Map[FVar, Term],
     refusal: LogicError
   ): LogicError = {
     val base = facts.flatMap(_.form.atoms).toSet
@@ -361,7 +389,7 @@ final class Linarith private (
         val rest = SumOfSquares.of(form, LinearForm.factorsOf).foldLeft(form) { (left, square) =>
           left + -square.base.times(square.base, LinearForm.productAtom(reals, _, _)).scaled(square.weight)
         }
-        termOf(rest).toOption.map(term => s"${reals.show(term)} ${if (strict) ">" else ">="} 0")
+        termOf(rest).toOption.map(term => s"${reals.show(Linarith.written(stand, term))} ${if (strict) ">" else ">="} 0")
       }
 
     outOfReach match {
@@ -389,7 +417,8 @@ final class Linarith private (
       case Some(atom) if LinearForm.obstacleIn(reals, conclusion).isEmpty && facts.isEmpty =>
         val degree = LinearForm.factorsOf(atom).length
         NotOfForm(
-          s"a goal with a hypothesis, or one a sum of squares settles: ${reals.show(atom)} is a " +
+          "a goal with a hypothesis, or one a sum of squares settles: " +
+            s"${reals.show(Linarith.written(stand, atom))} is a " +
             s"product of $degree unknowns, and this goal has no hypotheses at all, so the pool " +
             "the products are built from is empty and no degree of them exists. Without " +
             "hypotheses the only facts available are squares of linear forms over the goal's " +
@@ -401,7 +430,7 @@ final class Linarith private (
 
       case Some(atom) if LinearForm.obstacleIn(reals, conclusion).isEmpty =>
         NotOfForm(
-          s"a goal whose degree the products reach: ${reals.show(atom)} is a product of " +
+          s"a goal whose degree the products reach: ${reals.show(Linarith.written(stand, atom))} is a product of " +
             s"${LinearForm.factorsOf(atom).length} unknowns, and the hypotheses " +
             "multiplied reach three",
           conclusion
@@ -1219,12 +1248,15 @@ final class Linarith private (
    * atoms **where a product of unknowns is an atom**, and the products of the hypotheses are facts
    * about exactly those atoms. That is still not all there is to know about a product: `0 < x * x * x
    * ==> 0 < x` is true and out of reach, so a goal holding one is not decided either.
+   *
+   * A variable that stands for a term, by [[proveAt]], is that term here and not a variable.
    */
-  private def atomsBeyondVariables(shape: Shape): (Vector[Term], Vector[Term]) = {
-    def monomial(term: Term): Boolean = LinearForm.factorsOf(term).forall {
-      case _: FVar => true
-      case _       => false
+  private def atomsBeyondVariables(shape: Shape, stand: Map[FVar, Term]): (Vector[Term], Vector[Term]) = {
+    def variable(term: Term): Boolean = term match {
+      case free: FVar => !stand.contains(free)
+      case _          => false
     }
+    def monomial(term: Term): Boolean = LinearForm.factorsOf(term).forall(variable)
     def form(left: Term, right: Term): Set[Term] =
       Vector(left, right).flatMap(LinearForm.of(reals, _).toOption).flatMap(_.atoms).toSet
     def atoms(term: Term): Set[Term] =
@@ -1236,7 +1268,7 @@ final class Linarith private (
     (shape.hypotheses :+ shape.conclusion)
       .flatMap(atoms)
       .distinct
-      .filter { case _: FVar => false; case _ => true }
+      .filterNot(variable)
       .sortBy(_.toString)
       .partition(!monomial(_))
   }
@@ -1266,17 +1298,18 @@ final class Linarith private (
    * A decision that survives leaves here naming the atoms of the whole statement that are not
    * variables, by [[atomsBeyondVariables]], so that it is called one only where there are none.
    */
-  private def read(shape: Shape, refusal: LogicError): LogicError = refusal match {
+  private def read(shape: Shape, stand: Map[FVar, Term], refusal: LogicError): LogicError = refusal match {
     case search: DoesNotFollow =>
       shape.hypotheses.find(LinearFact.relation(reals, _).isLeft) match {
         case Some(unread) =>
           NotOfForm(
-            s"a goal whose hypotheses are relations between reals: ${reals.show(unread)} is not " +
+            "a goal whose hypotheses are relations between reals: " +
+              s"${reals.show(Linarith.written(stand, unread))} is not " +
               "one, so nothing here has read it",
             shape.conclusion
           )
         case None if readsAsGoal(shape.conclusion) =>
-          val (unknowns, products) = atomsBeyondVariables(shape)
+          val (unknowns, products) = atomsBeyondVariables(shape, stand)
           search.copy(unknowns = unknowns, products = products)
         case None =>
           NotOfForm(
@@ -1794,6 +1827,34 @@ final class Linarith private (
 }
 
 object Linarith {
+
+  /** `term` with the terms its variables stand for in their places; with none it is `term`. */
+  private def written(stand: Map[FVar, Term], term: Term): Term =
+    // The kernel refuses a replacement of another type than its variable's, or an open one, and it is
+    // asked the same of the theorem in `proveAt`, where such a refusal is reported.
+    if (stand.isEmpty) term else Term.substitute(stand, term).getOrElse(term)
+
+  /**
+   * A refusal about the terms the goal's variables stand for, by [[Linarith.proveAt]], made out of one
+   * about the variables. It moves the terms a refusal carries. The sentences `read` and `naming` write
+   * are written about the right terms there, which is where a term goes into one.
+   *
+   * Every case `prove` answers a caller's goal with is here, and the step a rebuilding failed at,
+   * which RING refuses with the two forms it reached. Any other step's refusal is left as it was
+   * said: it reports a defect of the rebuilding and not the goal.
+   */
+  private[theories] def restored(stand: Map[FVar, Term], refusal: LogicError): LogicError = {
+    def at(term: Term): Term = written(stand, term)
+    refusal match {
+      case search: DoesNotFollow =>
+        search.copy(goal = at(search.goal), unknowns = search.unknowns.map(at), products = search.products.map(at))
+      case stopped: BoundReached => stopped.copy(goal = at(stopped.goal))
+      case unread: NotOfForm => unread.copy(found = at(unread.found))
+      case NotRebuilt(goal, procedure, reason) => NotRebuilt(at(goal), procedure, restored(stand, reason))
+      case NotEqualTo(wanted, found) => NotEqualTo(at(wanted), at(found))
+      case other => other
+    }
+  }
 
   /**
    * What a proof rested on: the goal's own premises, and beside them the squares it was given.

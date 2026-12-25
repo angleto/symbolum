@@ -131,6 +131,51 @@ class NaturalLinearSpec extends AnyFlatSpec with Matchers {
     "((0:num) = 0 /\\ (1:num) = 1) \\/ (1:num) < 0" -> List("left out ~(0 = 0 /\\ 1 = 1)")
   )
 
+  /**
+   * True claims about numerals or naturals whose premises, or whose terms, hold a quotient of the reals.
+   * `Complex.conclude` hands `Linarith` a variable in place of each, and the refusal has to say the
+   * quotient was an unknown and to name it as it is written here.
+   *
+   * Seen failing on 2026-12-25 at `60c180c8`: every one but the ninth was called decided, and the
+   * ninth was told of a `q` it does not hold.
+   */
+  private val TrueWithQuotients: Vector[(String, List[String])] = Vector(
+    // the reciprocal of a positive number is positive, and of a negative one negative
+    "1 / (a:real) < 0 ==> 0 < a ==> (1:num) = 2" -> List("gives 1 = 2", "1 / a as unknowns"),
+    "0 < 1 / (a:real) ==> a < 0 ==> (1:num) = 2" -> List("gives 1 = 2", "1 / a as unknowns"),
+    "(a:real) / 2 < 0 ==> 0 < a ==> (1:num) = 2" -> List("gives 1 = 2", "a / 2 as unknowns"),
+    // the inverse of zero is zero
+    "(a:real) = a / 0 ==> 0 < a ==> (1:num) < 0" -> List("gives 1 < 0", "a / 0 as unknowns"),
+    "(a:real) = a / b ==> b = 0 ==> 0 < a ==> (1:num) < 0" -> List("gives 1 < 0", "a / b as unknowns"),
+    "(a:real) / 0 = 1 ==> (1:num) < 0" -> List("gives 1 < 0", "a / 0 as unknowns"),
+    "0 < (a:real) / 0 ==> (1:num) < 0" -> List("gives 1 < 0", "a / 0 as unknowns"),
+    "(a:real) = inv 0 ==> 0 < a ==> (1:num) < 0" -> List("gives 1 < 0", "inv 0 as unknowns"),
+    // a product holding a quotient, past the degree the premises multiplied reach
+    "0 < (a:real) / b ==> a / b * c * c * c < 0 ==> 0 < c ==> (x:num) < y" -> List("gives x < y", "a / b", "as unknowns"),
+    // congruence, with the quotient inside a natural: the image of a natural can hold one
+    "1 / (a:real) = 1 / b ==> (f:real -> num) (1 / a) = f (1 / b)" ->
+      List("gives f (1 / a) = f (1 / b)", "f (1 / a)", "f (1 / b)", "1 / a", "1 / b", "real numbers"),
+    // a variable of the claim's own under the name the replacement would take
+    "1 / (q:real) < 0 ==> 0 < q ==> (1:num) = 2" -> List("gives 1 = 2", "1 / q as unknowns")
+  )
+
+  it should "count a quotient it was given as a variable among what it did not read, and name it as written" in {
+    val said = TrueWithQuotients.map { case (text, parts) => (text, parts, refusal(text)) }
+    said.collect { case (text, _, message) if message.contains(Decided) => text } shouldBe empty
+    // The variable put in its place is called `q`, or `q1` where the claim has one of its own.
+    val letters = "\\bq[0-9]*\\b".r
+    said.collect { case (text, _, message) if letters.findAllIn(message).toSet.exists(q => !letters.findAllIn(text).contains(q)) =>
+      text
+    } shouldBe empty
+    said.foreach { case (text, parts, message) =>
+      withClue(s"$text: $message: ") {
+        parts.foreach(part => message should include(part))
+        message should include("decides nothing about the claim")
+        message should not include "real_of_num"
+      }
+    }
+  }
+
   it should "never call a claim decided that it did not read as it was written" in {
     val said = TrueAndRefused.map { case (text, parts) => (text, parts, refusal(text)) }
     // The whole list at once, for the reason the first test gives.
@@ -161,6 +206,10 @@ class NaturalLinearSpec extends AnyFlatSpec with Matchers {
   it should "still call a claim with no number unknown decided, since over numerals nothing is lost" in {
     refusal("(1:num) < 0") should include(Decided)
     refusal("(0:num) < 1 ==> (3:num) <= 2") should include(Decided)
+    // Premises over the reals, linear over their variables: the search read them whole, so a claim that
+    // is false has to go on being called decided, or never saying it would pass the two tests above.
+    refusal("(a:real) < b ==> b < c ==> (1:num) < 0") should include(Decided)
+    refusal("(a:real) = 2 * b + 1 ==> (1:num) = 2") should include(Decided)
   }
 
   it should "keep a hypothesis it was given and add none" in {

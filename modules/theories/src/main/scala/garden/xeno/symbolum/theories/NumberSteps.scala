@@ -363,10 +363,16 @@ private[theories] final class NumberSteps(val kit: ComplexKit, val semiring: Sem
    * is `relaxed`, and it is what keeps `~(2 * x = 2 * y + 1)` from being called decided. With no image
    * at all the goal and the facts are about numerals, where the reals and the naturals agree.
    *
+   * A quotient of the reals can be among them, from a premise over the reals or from inside a natural,
+   * `f (1 / a)` for `f` from the reals to the naturals. `Complex.conclude` gives the search a variable in
+   * its place and answers about the quotient, so it arrives here as a term like any other, and is named.
+   * Until 2026-12-25 it arrived as the variable, and was dropped here with the images of the naturals'.
+   *
    * A `NotOfForm` names the obstacle in a sentence `Linarith` has already written, with a term of the
    * image rendered in it, so the sentence is not passed on. The one it can have here is a product past
-   * the degree it multiplies the hypotheses to, since the image of a natural holds no quotient and every
-   * fact is a relation by the time it arrives, and that one is said again as [[NumberSteps.PastTheDegree]].
+   * the degree it multiplies the hypotheses to, and that one is said again as
+   * [[NumberSteps.PastTheDegree]]. A denominator is no obstacle, because the search was given no
+   * quotient, and neither is a hypothesis, because `lifted` hands on relations between reals only.
    */
   private def inNaturals(goal: Term)(refusal: LogicError): LogicError = {
     def written(term: Term): Term = term match {

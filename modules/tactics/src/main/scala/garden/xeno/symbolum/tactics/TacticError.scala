@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.Expr
 import garden.xeno.symbolum.kernel.{Kernel, Term}
-import garden.xeno.symbolum.logic.LogicError
+import garden.xeno.symbolum.logic.{DoesNotFollow, LogicError}
 
 /**
  * Why a tactic refused, and why the surface above them could not show something.
@@ -132,11 +132,18 @@ final case class EvaluatesOtherwise(goal: Term, evaluated: Kernel.Thm) extends T
  * `theory` is `Linarith`'s refusal of the assignment's comparisons, and `None` where the assignment
  * has no comparison in it and the goal fails as a propositional formula. `lemmas` is how many theory
  * lemmas were learned before this assignment came back. `faithful` says whether every atom is one
- * whose reading here is its meaning: a Boolean variable, a truth value, a Boolean equation, or a
- * comparison of linear forms over variables. Only then, and only where `Linarith` decided, is the
+ * whose reading here is its meaning: a Boolean variable, a truth value, or a comparison of reals
+ * between linear forms over variables. Only then, and only where `Linarith` decided, is the
  * goal false, and [[TacticError.standing]] answers `Decided` for exactly that case. Everywhere else
  * the assignment is about the atoms as this procedure reads them, `f x` and `f y` as two unknowns,
  * and it says nothing about the goal; the message says which of the two it is.
+ *
+ * **`Linarith`'s refusal is quoted only where it stopped.** Where it finished, what it finished is the
+ * search for a contradiction among the comparisons, and its own sentence says that this was decided.
+ * Until 2026-12-25 the message quoted it, so a true claim such as `a < b ==> x <= y ==> y <= x ==>
+ * x = y`, the last three over the naturals, was refused with "this is decided rather than merely
+ * unproved" and "not about the goal" in one sentence. The message says what the search read as unknowns
+ * instead, which is the part a reader can use.
  */
 final case class SurvivingAssignment(
   goal: Term,
@@ -152,9 +159,14 @@ final case class SurvivingAssignment(
       if (faithful && decided) "so the goal is false there"
       else "with its atoms read as independent unknowns, so this is about that reading and not about the goal"
     theory match {
-      case None => s"the goal fails at $values, $learned, and no comparison is among its atoms: $reading"
+      case None => s"the goal fails at $values, $learned, and no comparison of reals is among its atoms: $reading"
       case Some(reason) =>
-        s"the goal fails at $values, $learned, and LINARITH does not refute its comparisons (${reason.render(show)}): $reading"
+        val why = reason match {
+          case finished: DoesNotFollow => finished.misread(show).map(read => s"it read $read")
+          case stopped                 => Vector(stopped.render(show))
+        }
+        val said = if (why.isEmpty) "" else why.mkString(" (", ", and ", ")")
+        s"the goal fails at $values, $learned, and LINARITH does not refute its comparisons$said: $reading"
     }
   }
 
