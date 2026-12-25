@@ -1,6 +1,6 @@
 # 0104. A second licence beside the AGPL is the author's to grant, and an outside contribution needs an agreement first
 
-- **Status:** proposed, extends [0068](0068-the-licence-is-agplv3.md)
+- **Status:** accepted, extends [0068](0068-the-licence-is-agplv3.md)
 - **Date:** 2026-12-25
 
 ## Context
@@ -91,15 +91,15 @@ the modules and Coursier for the test libraries:
 | Build only: sbt-pgp itself | BSD 3-Clause |
 | Fetched by whoever runs the alignment with Lean: Mathlib and its packages | Apache 2.0, and MIT for lean4-cli |
 
-**One question stays open: whether HOL Light's copyright notice is owed.** Three places say in their
-own comments that they are transcribed from it: the type definition rule in `Kernel.defineType`
-(`docs/adr/0006`), the two axioms in `Classical.Axioms`, and the construction of pairs in `Product`.
-Others, `Rules` and `Datatype` among them, say that they follow its arrangement. All of it is Scala, or
-statements in this system's syntax, and none of HOL Light's OCaml text is here. Its licence, read on
-2026-12-25 at `2363e228` of its repository, asks a redistribution of its source "with or without
-modification" to keep its copyright notice, and this repository does not carry that notice. Whether a
-transcription into another language is such a redistribution is not settled here. If it is, the notice
-is owed under every licence this code is given under, the AGPL included.
+**`NOTICE` carries HOL Light's copyright notice, and whether it is owed stays unsettled.** Three places
+say in their own comments that they are transcribed from it: the type definition rule in
+`Kernel.defineType` (`docs/adr/0006`), the two axioms in `Classical.Axioms`, and the construction of
+pairs in `Product`. Others, `Rules` and `Datatype` among them, say that they follow its arrangement.
+All of it is Scala, or statements in this system's syntax, and none of HOL Light's OCaml text is here.
+Its licence, read on 2026-12-25 at `2363e228` of its repository, asks a redistribution of its source
+"with or without modification" to keep its copyright notice. Whether a transcription into another
+language is such a redistribution is a question this record does not answer. Carrying the notice costs
+nothing and answers for the case in which it is, under every licence this code is given under.
 
 ## Alternatives rejected
 
