@@ -41,6 +41,64 @@ class ComplexSpec extends AnyFlatSpec with Matchers {
     facts.foldLeft(force(linarith.prove(implication)))((thm, f) => force(rules.mp(thm, f)))
   }
 
+  /**
+   * What the driver says of a goal it refuses, the premises taken as assumptions. `driver` is the
+   * `Linarith` it asks.
+   */
+  private def refused(premises: Seq[String], goal: String, driver: Linarith = linarith): String = {
+    val facts = premises.map(text => force(LogicError.lift(Kernel.assume(proposition(text)))))
+    Complex.conclude(complex.logic, driver, facts, proposition(goal)) match {
+      case Left(refusal) => refusal.render(chain.widest.show)
+      case Right(theorem) => fail(s"$goal was proved: ${chain.widest.show(theorem.conclusion)}")
+    }
+  }
+
+  /**
+   * The driver gives `Linarith` a variable in place of each quotient, and answers about the quotient.
+   * One claim for each kind of refusal that can carry the variable, or have it written into a sentence.
+   *
+   * Seen failing on 2026-12-25 at `60c180c8`, where six of the eight named `q`: every one but the first
+   * and the last. Those two, and the second, were seen called decided with the repair in place and
+   * `Linarith.atomsBeyondVariables` reading a variable that stands for a term as a variable.
+   */
+  "The driver of the arithmetic" should "refuse about the quotients it was given, and call none of them read" in {
+    val narrow = force(Linarith.at(chain.magnitude.order, 1, 1))
+    val said = Vector(
+      // the search finished, and the quotient is in a premise, in the conclusion, or in both
+      (refused(Seq("1 / (a:real) < 0", "0 < (a:real)"), "(1:real) < 0"), List("gives 1 < 0", "It read 1 / a as unknowns")),
+      (refused(Seq("0 < (a:real)"), "0 < 1 / (a:real)"), List("gives 0 < 1 / a", "It read 1 / a as unknowns")),
+      // a product past the degree the premises multiplied reach, with premises and without
+      (refused(Seq("0 < 1 / (a:real)", "0 < (b:real)"), "0 < 1 / (a:real) * b * c * d"), List("is a product of 4 unknowns", "found 0 < 1 / a * b * c * d")),
+      (refused(Nil, "0 <= 1 / (a:real) * b"), List("is a product of 2 unknowns", "found 0 <= 1 / a * b")),
+      // squares, and what is asked beyond them
+      (refused(Nil, "1 / (b:real) <= 1 / (a:real) * (1 / a)"), List("what it asks beyond them is", "found 1 / b <= 1 / a * (1 / a)")),
+      // a premise that is no relation between reals
+      (refused(Seq("(r:real -> bool) (1 / a)"), "1 < (a:real)"), List("r (1 / a) is not one")),
+      // a search that stopped
+      (refused(Seq("0 < 1 / (a:real)", "0 < (b:real)"), "0 < 1 / (a:real) * b", narrow), List("Linarith.Facts", "about 0 < 1 / a * b")),
+      // a quotient by a numeral is replaced like any other, so half of a number is not known to be half
+      (refused(Seq("(a:real) / 2 < 0", "0 < (a:real)"), "(1:real) < 0"), List("It read a / 2 as unknowns"))
+    )
+    // The whole list at once in each, so that a run that fails names every message that is wrong.
+    val letter = "\\bq[0-9]*\\b".r
+    val messages = said.map(_._1)
+    messages.filter(letter.findFirstIn(_).isDefined) shouldBe empty
+    messages.filter(_.contains("decided rather than")) shouldBe empty
+    said.foreach { case (message, parts) => withClue(s"$message: ")(parts.foreach(part => message should include(part))) }
+  }
+
+  it should "go on calling a false goal decided where it was given no quotient" in {
+    refused(Seq("(a:real) < b"), "b < (a:real)") should include("decided rather than merely unproved")
+  }
+
+  it should "prove a goal about the quotients as they are written" in {
+    val held = force(LogicError.lift(Kernel.assume(proposition("0 < 1 / (a:real)"))))
+    val goal = proposition("0 < 1 / (a:real) + 1 / a")
+    val theorem = force(Complex.conclude(complex.logic, linarith, Seq(held), goal))
+    theorem.conclusion shouldBe goal
+    theorem.hypotheses shouldBe held.hypotheses
+  }
+
   "Every fact of the development" should "prove the statement it is published as" in {
     Complex.Statements.foreach { case (name, text) =>
       withClue(s"$name: ") {

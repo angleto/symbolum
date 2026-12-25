@@ -93,6 +93,24 @@ private[tactics] final class Tabulation(
   }
 
   /**
+   * The same system with every `a <= b` in it made `a < b`, or nothing where it holds none.
+   *
+   * The point a simplex gives is a corner of the region, where some `<=` holds as an equality. Read
+   * back into `Double` the two sides of that one are two rounded numbers of one value, which
+   * `Evaluate.compared` does not call equal when it confirms a refutation, so a claim false on a
+   * whole region would be lost at the one place where it is not told. Off the corner every premise
+   * holds by a margin. Where the claim is false on the boundary alone this system has no point.
+   * `docs/adr/0100` has the count of corners that were not confirmed and what asking again costs.
+   */
+  def inside(reading: Reading): Option[Reading] = {
+    val strict = reading.premises.map {
+      case App(App(Const(Real.NonStrictOrder, _), left), right) => ordered(left, right, strict = true)
+      case premise => Some(premise)
+    }
+    traverse(strict)(identity).filter(_ != reading.premises).map(premises => reading.copy(premises = premises))
+  }
+
+  /**
    * The terms at one frame, unfolded and with every application of a function variable at a closed
    * index made a real unknown, split into the cases `max` and `min` make; or nothing where some
    * function variable survives, which is a frame this cannot read.

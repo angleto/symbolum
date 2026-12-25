@@ -93,6 +93,17 @@ class AskSpec extends AnyFlatSpec with Matchers {
     page should include("restate it as")
   }
 
+  "A premise that would close a claim" should "not be called impossible where the model cannot tell" in {
+    // `0 < exp (-40)` is true and is all that is missing. Until 2026-12-25 the page said it "would
+    // make the premises impossible", because the model decided it by a reading in which `exp (-40)`,
+    // about `4e-18`, is nought. It is still offered, as a premise nobody checked.
+    val offered = Ask.of("1 < 1 + exp (neg 40)").linesIterator.filter(_.contains(": 0 < exp (-40)")).toVector
+    offered.map(_.trim) shouldBe Vector("would close it, and was not checked against the premises: 0 < exp (-40)")
+
+    // And a premise that is impossible is still called so.
+    Ask.of("1 < 1 - exp 1") should include("would make the premises impossible: exp 1 < 0")
+  }
+
   "A claim refused" should "have on its page the refusal and what to do about it" in {
     // Built from the refusal and not from a claim, because no claim that reaches that page is known,
     // which is what the case above says. `NotLegible` is one of the refusals its two readings give.
