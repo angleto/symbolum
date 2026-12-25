@@ -54,6 +54,7 @@ class VolumeSpec extends AnyFlatSpec with Matchers {
   "A row" should "count each of its columns from its own standing" in {
     // A different number at every standing and at none, so a column counted from another one is
     // another figure. `Not Immediate` is every claim read but the four, the refused ones among them.
+    // Seen failing with `Known` counted there, 33 of 36 for 32, `tools/verify/perturb-volume-row.sh`.
     val standings = Vector(
       Some(Novelty.Standing.Open) -> 1,
       Some(Novelty.Standing.Earned) -> 2,

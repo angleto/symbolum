@@ -386,7 +386,9 @@ class TriangularSpec extends AnyFlatSpec with Matchers {
    * The body is therefore read on an orbit the hypothesis does not allow, a counter that adds one
    * and keeps its lowest bit out of sight, at bit 40: bit `j` of what is left is bit `j + 1` of the
    * number of steps, whose least period is `2^(j + 2)`. The two other clauses hold there at
-   * `e = j + 2`, and are read apart to say so, which leaves the bound as what refuses.
+   * `e = j + 2`, and are read apart to say so, which leaves the bound as what refuses. Seen failing
+   * with `j + 2` proved in its place, `tools/verify/perturb-least-periods.sh`: "j = 0: true was not
+   * equal to false".
    */
   it should "refuse a bit whose least period is the next power of two, by the bound on e alone" in {
     val g = Term.variable("g", Type.fun(Type.Bool, Type.fun(Type.Bool, Type.fun(Numbers, Numbers))))

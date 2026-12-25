@@ -681,6 +681,8 @@ class ModularSpec extends AnyFlatSpec with Matchers {
    *
    * The bound `i <= e` is read at `d = p^(e + 1)`, which is a power of `p` and does not divide
    * `p^e`. No divisor can test it, since the statement with `i <= e + 1` is true of all of them.
+   * Seen failing with that bound proved in its place, `tools/verify/perturb-prime-power-divisors.sh`:
+   * "2, the power after 2^0: true was not equal to false".
    */
   "A divisor of a prime power" should "be a power of that prime, which a divisor of twelve need not be" in {
     val (vars, body) = force(Logic.stripForall(fact(Modular.DividesPrimePow).conclusion))

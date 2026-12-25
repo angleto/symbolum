@@ -131,6 +131,9 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
    * the value is what says that a term outside is silent for being outside, and not unread. The
    * valuation at `p = 0` and `0 < n` is the one the definition does determine, and it is left out
    * with the others.
+   *
+   * Seen failing with nought planted at each edge, `tools/verify/perturb-model-interpretation.sh`:
+   * "sqrt (neg 4): Some(Quantity(0.0)) was not equal to None", and the like at the other three.
    */
   "The edge of a domain" should "be where the value ends, with none outside it and the right one inside" in {
     def denoted(text: String, ty: Type): Option[Value] =
