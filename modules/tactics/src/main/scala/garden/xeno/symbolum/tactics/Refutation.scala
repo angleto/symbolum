@@ -95,8 +95,46 @@ import garden.xeno.symbolum.theories.{Chain, Complex, Integer, Linarith, LinearF
  */
 final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewrite.Rule]) {
 
-  /** The same model with no tolerance, which every point this reports has to satisfy as well. */
+  /** The same model with no tolerance: the second of the two readings [[agreed]] asks. */
   private lazy val unbanded: Evaluate = evaluate.unbanded
+
+  /**
+   * What the model answers where its two readings answer the same, and nothing where they differ.
+   *
+   * **The rule is written here and nowhere else, and whatever is reported as false, as satisfied or
+   * as decided asks it**: that a point refutes a claim, that it satisfies a premise set, that a
+   * premise fails at it, and what [[solved]] evaluates because it is not linear. Until 2026-12-25
+   * the sampled points asked it and `solved` did not, so `sinh 94 < cosh 94`, whose sides are one
+   * `Double`, came back false by a decision, and as a premise it was `Contradictory`. The one count
+   * that rests on the tolerance alone is of the points a claim survived, which refutes nothing.
+   *
+   * Both readings, and not the one without the tolerance alone, which decides more: that
+   * `exp (-31) < exp (-30)` holds, which has no answer here. An error is what the model's own
+   * operations lost, and says nothing of a value the model was handed. Where a caller gives `risk`
+   * the value `102.4`, `risk a - 102 = 2 / 5` fails by more than every error there is and holds
+   * within the tolerance, and the stricter reading alone would call that premise impossible.
+   */
+  private def agreed[A](reading: Evaluate => Option[A]): Option[A] =
+    reading(evaluate).filter(answer => reading(unbanded).contains(answer))
+
+  /**
+   * Whether every premise holds at the assignment, each by [[agreed]] on its own.
+   *
+   * Premise by premise, because the two readings can call one set false for two different premises,
+   * and that is not one answer given twice.
+   */
+  private def together(premises: Vector[Term], assignment: Map[String, Model.Value]): Option[Boolean] =
+    premises.foldLeft(Option(true)) { (answer, premise) =>
+      for {
+        running <- answer
+        here <- agreed(_.proposition(premise, assignment))
+      } yield running && here
+    }
+
+  /** Whether the entailment fails at the assignment: every premise true there and the conclusion false. */
+  private def refutes(premises: Vector[Term], conclusion: Term)(assignment: Map[String, Model.Value]): Boolean =
+    together(premises, assignment).contains(true) &&
+      agreed(_.proposition(conclusion, assignment)).contains(false)
 
   import Model.*
 
@@ -154,9 +192,7 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
               premises :+ opened,
               points,
               assignment => evaluate.proposition(opened, assignment).map(!_),
-              assignment =>
-                unbanded.all(premises, assignment).contains(true) &&
-                  unbanded.proposition(opened, assignment).contains(false),
+              refutes(premises, opened),
               refuting = true
             )
 
@@ -181,10 +217,9 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    *
    * Asked only after the walk, so that it adds a witness and takes nothing away: every claim the
    * sampler answered is answered as it was, and a claim with no function variable never reaches
-   * [[Tabulation]] at all. Each point read back is put to the claim **as written**, premises true
-   * and conclusion false under the model and under the same model without its tolerance, which is
-   * the test the walk applies to a sampled point; so the reduction is a way of proposing a point
-   * and never the reason one is reported. The count is the walk's tested points and this one.
+   * [[Tabulation]] at all. Each point read back is put to the claim **as written** by [[refutes]],
+   * which is the test the walk applies to a sampled point; so the reduction is a way of proposing a
+   * point and never the reason one is reported. The count is the walk's tested points and this one.
    */
   private def tabulated(
     premises: Vector[Term],
@@ -207,19 +242,20 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
     val (antecedents, consequent) = peeled(opened, Vector.empty)
 
     denied(consequent).flatMap { negation =>
-      new Tabulation(evaluate.reals, evaluate, unfoldings)
+      val tabulation = new Tabulation(evaluate.reals, evaluate, unfoldings)
+      def point(reading: Tabulation.Reading): Option[Map[String, Model.Value]] =
+        solved(reading.premises, refuting = true).collect { case Refutation.Solved(witness, _) =>
+          reading.back(witness)
+        }
+
+      // The corner first, and a point off it only where the corner was not confirmed: `++` takes
+      // its right side by name, so a claim whose corner is a counterexample never asks for it.
+      tabulation
         .systems(premises ++ antecedents, negation, points)
         .flatMap(reading =>
-          solved(reading.premises, refuting = true).collect { case Refutation.Solved(witness, _) =>
-            reading.back(witness)
-          }
+          point(reading).iterator.flatMap(corner => Iterator(corner) ++ tabulation.inside(reading).flatMap(point))
         )
-        .find(assignment =>
-          evaluate.all(premises, assignment).contains(true) &&
-            evaluate.proposition(opened, assignment).contains(false) &&
-            unbanded.all(premises, assignment).contains(true) &&
-            unbanded.proposition(opened, assignment).contains(false)
-        )
+        .find(refutes(premises, opened))
         .map(_ -> (tested + 1))
     }
   }
@@ -321,7 +357,7 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
           // Here a point where a premise is false did answer the question, which is about the
           // premises alone: it is one more place they were seen not to hold together.
           val walked =
-            search(premises, premises, points, _ => Some(true), unbanded.all(premises, _).contains(true))
+            search(premises, premises, points, _ => Some(true), together(premises, _).contains(true))
           val answered = walked.held + walked.unheld
           walked.found match {
             case Some(assignment) => Refutation.Found(assignment, answered)
@@ -359,7 +395,9 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * would be larger than [[Refutation.Assignments]], when some assignment could not be evaluated
    * and no witness was found anywhere, because `Contradictory` is a decision over every assignment
    * and never a count of the ones that failed, and when the system's point gives a natural a
-   * fraction.
+   * fraction. An assignment whose two readings differ is one that could not be evaluated,
+   * [[agreed]], so a claim between closed reals nearer than the tolerance is not decided here, and
+   * goes to a sampler with nothing to sample.
    *
    * **The proof side is not held to the same rule, and the asymmetry is not an oversight.** Since
    * 2026-09-10 `LinearForm.of` multiplies a product of two unknowns out and keys the result
@@ -437,7 +475,7 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
             remaining match {
               case Nil => (answered, None)
               case assignment :: tail =>
-                evaluate.all(rest, assignment) match {
+                together(rest, assignment) match {
                   // A place the model has nothing to say about is not a place the premises failed,
                   // which is the rule `search` already follows and the reason for the count.
                   case None => search(tail, answered)
@@ -584,12 +622,17 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
     case other => closed(other).map(value => Vector(LinearForm.number(value) -> Vector.empty))
   }
 
-  /** The value of a term of type `num` with no free variable, where the model has one. */
+  /**
+   * The value of a term of type `num` with no free variable, where the model has one.
+   *
+   * By [[agreed]] though a natural is exact, because a comparison of reals can choose it:
+   * `COND (sinh 94 < cosh 94) 1 2` is one, and within the tolerance it is two.
+   */
   private def closed(term: Term): Option[Rational] =
     Option
       .when(Term.freeVariables(term).isEmpty && Term.typeOf(term) == Refutation.naturalType)(term)
-      .flatMap(evaluate.value(_, Map.empty))
-      .collect { case Model.Whole(value) => Rational.of(value) }
+      .flatMap(number => agreed(_.value(number, Map.empty).collect { case Model.Whole(value) => value }))
+      .map(Rational.of(_))
 
   /**
    * Every assignment of these terms' free variables, or nothing where there is no finite every.
@@ -720,7 +763,8 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * place the premises were seen not to hold together. To `counterexample` it is not: an
    * entailment is put to the test only where its premises hold, and a point where one fails says
    * nothing about the conclusion. One count for both was what made `{x * x < 0}` survive a hundred
-   * points at which no premise held.
+   * points at which no premise held. It is false there only where [[agreed]] says so of one of the
+   * premises: a point where the tolerance alone calls them false is one that did not answer.
    *
    * **Two scales and, for a counterexample, a quota rather than a count**, since 2026-12-11. The
    * near points come first and the first `points` of them are the points every search here has
@@ -767,7 +811,9 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
         evaluate.all(premises, assignment) match {
           case None => walk(remaining, quota, cap, counted, offered + 1, held)
           case Some(false) =>
-            walk(remaining, quota, cap, counted.copy(unheld = walked.unheld + 1), offered + 1, held)
+            val failed = premises.exists(premise => agreed(_.proposition(premise, assignment)).contains(false))
+            val seen = if (failed) counted.copy(unheld = walked.unheld + 1) else counted
+            walk(remaining, quota, cap, seen, offered + 1, held)
           case Some(true) =>
             holds(assignment) match {
               case None => walk(remaining, quota, cap, counted, offered + 1, held)
@@ -973,11 +1019,11 @@ object Refutation {
    * is, not something near it.
    *
    * **What was checked at the finite half is the model's arithmetic and not a solution.** The
-   * system half is solved; the premises that mention a sized type are evaluated there by
-   * [[Evaluate]], so where that evaluation goes through `Double` it carries the tolerance
-   * `Model.Reals` carries, and an equality between reals that holds to within it is reported as
-   * holding. `asked` stays zero for the same reason it does on every other decision: assignments
-   * were enumerated rather than sampled, and a count of them is not evidence anybody should weigh.
+   * system half is solved; the premises that mention a sized type, or a closed real that is not
+   * linear, are evaluated there by [[Evaluate]] with the tolerance and without it, and a premise the
+   * two disagree about is not reported as holding. `asked` stays zero for the same reason it does on
+   * every other decision: assignments were enumerated rather than sampled, and a count of them is not
+   * evidence anybody should weigh.
    */
   final case class Solved(
     witness: Map[String, Rational],

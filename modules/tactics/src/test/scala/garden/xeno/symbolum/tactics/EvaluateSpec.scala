@@ -52,6 +52,12 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
   private def real(value: Double): Value =
     quantity(value)
 
+  /** The rational a `Double` is, exactly. */
+  private def rational(value: Double): Rational = {
+    val decimal = new java.math.BigDecimal(value)
+    Rational.of(BigInt(decimal.unscaledValue), BigInt(10).pow(decimal.scale max 0))
+  }
+
   private def quantity(value: Double): Quantity =
     Quantity.of(value).getOrElse(fail(s"$value is not a real"))
 
@@ -311,11 +317,6 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
         }
       }
 
-    def rational(value: Double): Rational = {
-      val decimal = new java.math.BigDecimal(value)
-      Rational.of(BigInt(decimal.unscaledValue), BigInt(10).pow(decimal.scale max 0))
-    }
-
     val readings = Vector.fill(4000) {
       val values = names.map(_ -> (random.nextDouble() * 2 - 1) * math.pow(10, random.nextInt(13) - 6.0)).toMap
       val (text, exact) = term(1 + random.nextInt(4), values.view.mapValues(rational).toMap)
@@ -362,6 +363,101 @@ class EvaluateSpec extends AnyFlatSpec with Matchers {
     // false at the very point the other lost.
     asked("cosh x * cosh x - sinh x * sinh x = 1", Map("x" -> real(0.5))) shouldBe Some(true)
     asked("cosh x * cosh x + sinh x * sinh x = 1", far) shouldBe Some(false)
+  }
+
+  it should "not read two reals of one value as equal unless both are exact, when it confirms a refutation" in {
+    val whole = Evaluate.over(chain)
+    def asked(text: String, point: Double): (Option[Boolean], Option[Boolean]) = {
+      val claim = chain.widest.proposition(text).fold(error => fail(error.message), identity)
+      val at = Map("x" -> real(point))
+      whole.proposition(claim, at) -> whole.unbanded.proposition(claim, at)
+    }
+
+    // The reading a claim survives by calls them equal; the one that confirms has no answer, which
+    // is neither of the other two.
+    val far = 93.44643733817885
+    asked("sinh x = cosh x", far) shouldBe (Some(true) -> None)
+    asked("sinh x < cosh x", far) shouldBe (Some(false) -> None)
+
+    // Exact on both sides, so both readings answer, and at a point no wider than a `Double`.
+    asked("x:real = x", far) shouldBe (Some(true) -> Some(true))
+    asked("x:real < x", far) shouldBe (Some(false) -> Some(false))
+    asked("x:real + 1 = 1 + x", 0.375) shouldBe (Some(true) -> Some(true))
+    // The same sum where it rounds: the control that exactness is measured and not assumed.
+    asked("x:real + 1 = 1 + x", 0.1 / 3) shouldBe (Some(true) -> None)
+    // Told apart by more than the errors, inexact on both sides.
+    asked("sinh x = cosh x", 0.5) shouldBe (Some(false) -> Some(false))
+  }
+
+  it should "tell two pairs apart by one component, whatever the other says" in {
+    val whole = Evaluate.over(chain).unbanded
+    def asked(text: String): Option[Boolean] =
+      whole.proposition(
+        chain.widest.proposition(text).fold(error => fail(error.message), identity),
+        Map("x" -> real(0.5))
+      )
+
+    asked("PAIR (sin x) (0:real) = PAIR (sin x) 1") shouldBe Some(false)
+    asked("PAIR (0:real) (sin x) = PAIR 1 (sin x)") shouldBe Some(false)
+    asked("PAIR (sin x) (0:real) = PAIR (sin x) 0") shouldBe None
+    asked("PAIR (x:real) (0:real) = PAIR x 0") shouldBe Some(true)
+  }
+
+  it should "call an error nought only where the value is the real" in {
+    // The leaves of the property above have fifty-three digits, so an operation on them is almost
+    // never exact and a bound of nought is almost never put to the test. Half of these are eighths
+    // of small whole numbers, where one often is; the other half are full `Double`s near `2^-520`,
+    // whose product is so small that the remainder it lost is no `Double` and reads as nought.
+    val random = new scala.util.Random(20261224L)
+    def eighth(): Double = (random.nextInt(65) - 32) / 8.0
+    def tiny(): Double = (1 + random.nextDouble()) * math.pow(2.0, -520)
+
+    val readings = Vector.tabulate(4000) { at =>
+      val (left, right) = if (at % 2 == 0) (eighth(), eighth()) else (tiny(), tiny())
+      val (first, second) = (rational(left), rational(right))
+      val (text, exact) = random.nextInt(4) match {
+        case 0 => "x + y" -> (first + second)
+        case 1 => "x - y" -> (first - second)
+        case 2 => "x * y" -> (first * second)
+        case _ => "inv x" -> (if (first.isZero) first else Rational.one / first)
+      }
+      val lhs = Term.destEq(proposition(s"$text = 0")).map(_._1).getOrElse(fail(s"no equation in $text"))
+      evaluate.value(lhs, Map("x" -> real(left), "y" -> real(right))).collect { case found: Quantity =>
+        val same = rational(found.value).compare(exact) == 0
+        withClue(s"$text at $left, $right gave ${found.value} within ${found.error}: ") {
+          if (found.error == 0.0) same shouldBe true
+        }
+        found.error == 0.0
+      }
+    }.flatten
+
+    // Neither half empty: many bounds are nought, and many are not.
+    readings.count(identity) should be > 1000
+    readings.count(!_) should be > 1000
+  }
+
+  it should "keep an error off nought where the error itself is too small for a `Double`" in {
+    // Each is a real that is not nought, or not the power of two beside it, by less than `1e-308`.
+    // `x + exp (-x) - x` is computed as nought here within `8e-15`, and to a high power, multiplied
+    // many times or divided by the square of `2^600`, that bound leaves the range of a `Double`.
+    val whole = Evaluate.over(chain)
+    val lost = "(x + exp (neg x) - x)"
+    def read(text: String): Quantity = {
+      val equation = chain.widest.proposition(s"$text = 0").fold(error => fail(error.message), identity)
+      Term.destEq(equation).map(_._1).flatMap(whole.value(_, Map("x" -> real(93.44643733817885)))) match {
+        case Some(found: Quantity) => found
+        case other => fail(s"$text gave $other")
+      }
+    }
+
+    Vector(s"Power $lost 30", s"Prod (\\k:num. $lost) 40", s"inv (Power 2 600 + $lost)").foreach { text =>
+      withClue(s"$text: ") { read(text).error should be > 0.0 }
+    }
+    // The control: with nothing lost under them, the same operations say they are exact.
+    Vector("Power 2 30", "Prod (\\k:num. 2) 40", "inv (Power 2 600)", "Power (neg 3) 5", "Power 0 30").foreach { text =>
+      withClue(s"$text: ") { read(text).error shouldBe 0.0 }
+    }
+    withClue("Power 3 40, which has more digits than a `Double`: ") { read("Power 3 40").error should be > 0.0 }
   }
 
   /* ------------------------------------------------ the connectives, exhaustively */
