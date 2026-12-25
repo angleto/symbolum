@@ -6,10 +6,12 @@
 # stood; the second asks this document's and forgets the imported ones; the third reads a refused name
 # as the variable the parser made of it; the fourth lets an axiom with no value pass as one that holds,
 # which is the defect in the form a later change would bring it back. The fifth takes the value of an
-# axiom of arithmetic from its `Double`s alone, where 10^20 + 1 is 10^20; the sixth leaves out what a
-# cell of a session was refused. The seventh hands an axiom known to be false back to the sampler,
-# which reads it as true where its two sides are one `Double`; the eighth has a proof in a `model`
-# block answered under the axioms it may not rest on.
+# axiom of arithmetic from its `Double`s alone, which do not tell 10^20 + 1 from 10^20; the sixth
+# leaves out what a cell of a session was refused. The seventh hands an axiom known to be false back
+# to the sampler, which does not say that the claim follows from it; the eighth has a proof in a
+# `model` block answered under the axioms it may not rest on. The ninth reads two reals as equal
+# wherever they round to one `Double`, so that a false axiom that is not linear holds and a true one
+# fails.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 WT=${WT:-$ROOT}
@@ -22,6 +24,7 @@ cd "$WT" || exit 2
 
 ELABORATE=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Elaborate.scala
 REFUTATION=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Refutation.scala
+EVALUATE=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics/Evaluate.scala
 SUITE='tactics/testOnly garden.xeno.symbolum.tactics.RelativeFalsitySpec'
 
 run() { # name, then perturb.sh args
@@ -82,6 +85,11 @@ run "7-false-axiom-is-sampled" "$ELABORATE" \
 # 8. the axioms of the domain are premises of a model of it
 run "8-model-under-the-axioms" "$ELABORATE" \
   '.filterNot(barred.contains)' '' \
+  -- ./tools/sbt -batch "$SUITE"
+
+# 9. two reals that round to one Double are equal, with the tolerance and without it
+run "9-one-double-is-equality" "$EVALUATE" \
+  '(difference == 0.0 && exact)' '(difference == 0.0 && (exact || !banded))' \
   -- ./tools/sbt -batch "$SUITE"
 
 echo "### all fired" >> "$OUT/perturb.log"

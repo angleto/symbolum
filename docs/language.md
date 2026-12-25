@@ -121,6 +121,11 @@ without the axioms. Neither is a decision taken away: `no-counterexample` and `c
 beside any axiom, since one more premise can neither make a counterexample nor make premises hold
 that cannot.
 
+An axiom about numbers alone can have no value as well. The two sides of
+`abs ((9007199254740992:real) + 1) = 9007199254740992` round to one `Double`, and only a linear
+relation is read exactly, so the model does not say that it is false. The line names the axiom and
+no constant.
+
 **Under an axiom that is false, a claim is `contradictory`.** Everything follows from
 `(2:real) + 2 = 5`, so no point is looked for, and the line names the axiom. An axiom that is true,
 `(2:real) + 2 = 4`, has a value as well and takes nothing away.
