@@ -7,9 +7,10 @@
 # 3. the reader goes into a type without counting;
 # 4. the document reader does not count the steps of a proof;
 # 5. the stack is the JVM's default, 1 MB, under the same limit;
-# 6. a front end reads on its caller's stack.
+# 6. a front end reads on its caller's stack;
+# 7. the thread that says what a long unit is doing prints the claim on the JVM's stack, as until then.
 #
-# The control runs both specs. 5 and 6 end in a `StackOverflowError`, which is the defect they put
+# The control runs the three specs. 5 and 6 end in a `StackOverflowError`, which is the defect they put
 # back, and the test says so rather than the JVM.
 set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -23,6 +24,7 @@ LOGIC=modules/logic/src/main/scala/garden/xeno/symbolum/logic
 TACTICS=modules/tactics/src/main/scala/garden/xeno/symbolum/tactics
 READER='logic/testOnly garden.xeno.symbolum.logic.DepthSpec'
 FRONTS='tactics/testOnly garden.xeno.symbolum.tactics.TooDeepSpec'
+HEARTBEAT='theories/testOnly garden.xeno.symbolum.theories.ActivitySpec'
 LOG=$OUT/depth.log
 : > "$LOG"
 
@@ -33,7 +35,7 @@ run() { # name, spec, file, find, replace
 }
 
 echo "################ 0-control" >> "$LOG"
-./tools/sbt -batch "$READER" "$FRONTS" >> "$LOG" 2>&1
+./tools/sbt -batch "$READER" "$HEARTBEAT" "$FRONTS" >> "$LOG" 2>&1
 echo "### exit $? for 0-control" >> "$LOG"
 
 run 1-parentheses "$READER" "$LOGIC/Parser.scala" 'if (level > Depth.Limit) Left(TooDeep(cursor.peek.position))
@@ -51,6 +53,9 @@ run 4-steps "$FRONTS -- -z \"at the step that too many lead to\"" "$TACTICS/Docu
 run 5-the-default-stack "$FRONTS -- -z \"as deep as is read\"" "$LOGIC/Depth.scala" 'val Stack: Long = 512L * 1024 * 1024' 'val Stack: Long = 1024L * 1024'
 
 run 6-on-the-caller "$FRONTS -- -z \"a cell of a notebook\"" "$TACTICS/Ask.scala" 'claim: String): Answer = Depth.within {' 'claim: String): Answer = identity {'
+
+run 7-the-progress-thread "$HEARTBEAT -- -z \"as deep as one may be\"" \
+  modules/theories/src/main/scala/garden/xeno/symbolum/theories/Activity.scala '"symbolum-heartbeat", Depth.Stack)' '"symbolum-heartbeat", 0L)'
 
 git status --porcelain >> "$LOG"
 grep -E '^###|verdict' "$LOG"

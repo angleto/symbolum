@@ -73,9 +73,10 @@ class TooDeepSpec extends AnyFlatSpec with Matchers {
     cramped(Document.read(proof("have h : T by auto\n" * (Depth.Limit - 1) + "by auto\n"))).errors shouldBe empty
   }
 
-  it should "have as many declarations, and a model as many meanings, as it likes" in {
-    // Those are beside each other and not inside.
+  it should "have as many declarations, links of a calculation and meanings of a model as it likes" in {
+    // Those are beside each other and not inside: 16000 links took no more stack than one.
     val many = 3 * Depth.Limit
+    cramped(Document.read("theorem LONG : T = T\nproof\n  calc T = T by auto\n" + "    _ = T by auto\n" * many + "qed\n")).errors shouldBe empty
     val read = cramped(Document.read(
       "constant C : bool\n" * many + "model\n" + "constant C := T\n" * many + "axiom A by auto\n" * many + "end\n"))
     read.errors shouldBe empty

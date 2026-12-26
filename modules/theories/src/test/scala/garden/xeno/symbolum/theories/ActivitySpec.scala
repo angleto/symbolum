@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.{AtomicInteger, AtomicLong}
 
 import scala.jdk.CollectionConverters.*
 
+import garden.xeno.symbolum.logic.Depth
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 
@@ -322,6 +323,21 @@ class ActivitySpec extends AnyFlatSpec with Matchers {
       register.within("inner", Activity.NoDetail)(tried.get) shouldBe 3
       register.within("inner", Activity.NoDetail)(tried.get) shouldBe 3
     }
+  }
+
+  it should "print a claim as deep as one may be, which its own thread goes down" in {
+    // The detail of a unit is a claim, printed by this thread and not by the one that read it. A frame
+    // takes up to about 130 bytes, so this goes down a third of the stack that is stated and many
+    // times the one a thread has by itself, where it was seen ending the heartbeat.
+    def down(n: Int): Int = if (n == 0) 0 else 1 + down(n - 1)
+    val levels = (Depth.Stack / 400).toInt
+    val register = new Activity.Register(() => System.nanoTime())
+    val bytes = new ByteArrayOutputStream
+    val beating = new Activity.Heartbeat(register, second / 50, new PrintStream(bytes, true, StandardCharsets.UTF_8))
+    beating.start()
+    try register.within("deep", () => s"${down(levels)} levels") {
+      soon(bytes.toString(StandardCharsets.UTF_8).contains(s"$levels levels")) shouldBe true
+    } finally beating.interrupt()
   }
 
   it should "be started again after one that died of what it rendered" in {

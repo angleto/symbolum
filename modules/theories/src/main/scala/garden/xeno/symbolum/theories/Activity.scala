@@ -5,6 +5,8 @@ import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
+import garden.xeno.symbolum.logic.Depth
+
 /**
  * What the system is doing right now, so a run that takes a long time can be told from one that is
  * stuck.
@@ -350,8 +352,13 @@ object Activity {
    * The thread that prints a register's status once per period, on its own and as a daemon, so it
    * never keeps a JVM alive. It ends when the register lets it go, so that it does not keep a class
    * loader alive either.
+   *
+   * It has the stack a claim is read on, because it prints one. Seen on 2026-12-26 on the JVM's own: a
+   * claim more than 8000 levels deep, which its prover settled, ended this thread with a
+   * `StackOverflowError`.
    */
-  final class Heartbeat(register: Register, period: Long, out: PrintStream) extends Thread("symbolum-heartbeat") {
+  final class Heartbeat(register: Register, period: Long, out: PrintStream)
+    extends Thread(None.orNull, None.orNull, "symbolum-heartbeat", Depth.Stack) {
     setDaemon(true)
 
     /**
