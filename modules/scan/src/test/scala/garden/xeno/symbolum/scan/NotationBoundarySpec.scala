@@ -236,6 +236,7 @@ class NotationBoundarySpec extends AnyFlatSpec with Matchers {
     // list is names, and a `Type` has one rendering that no notation chooses, which is what
     // `TypeOnly` says about `Remedy` further down.
     ("Domain.scala", "domain.name") -> (Verdict.Name, "the domain's own name, as its description gives it"),
+    ("Domain.scala", "twice.mkString(\", \")") -> (Verdict.Name, "axioms' own names, as the description gives them"),
     ("Domain.scala", "(strangeTypes ++ strangeConstants).toVector.sorted.mkString(\", \")") ->
       (Verdict.Name, "the names an interpretation gave a meaning to that the domain does not declare"),
     ("Domain.scala", "name") -> (Verdict.Name, "the interpreted constant's own name"),

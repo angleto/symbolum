@@ -115,7 +115,7 @@ the rejected option attractive, and they will.
 | [0082](0082-num-is-lean-s-nat-and-real-is-mathlib-s-real-proved-in-lean.md) | `num` is Lean's `Nat` and `real` is Mathlib's `ℝ`, proved in Lean | accepted, extends 0081 |
 | [0083](0083-an-argument-over-linear-comparisons-is-proved-by-lazy-smt.md) | An argument over linear comparisons is proved by lazy SMT | accepted, decision 4 withdrawn by 0084 |
 | [0084](0084-a-fact-is-applied-an-equation-is-turned-and-auto-tries-the-skeleton-last.md) | A fact is applied, an equation is turned, and `auto` tries the skeleton last | accepted, withdraws decision 4 of 0083 |
-| [0085](0085-a-document-declares-a-domain-and-a-model-is-what-shows-it-coherent.md) | A document declares a domain, and a model is what shows it coherent | accepted |
+| [0085](0085-a-document-declares-a-domain-and-a-model-is-what-shows-it-coherent.md) | A document declares a domain, and a model is what shows it coherent | accepted, revision of its point 5 proposed by 0107 |
 | [0086](0086-parallelism-goes-where-the-answers-are-independent-and-the-order-is-kept.md) | Parallelism goes where the answers are independent and the order is kept | proposed |
 | [0087](0087-an-exact-evaluator-over-cyclotomic-fields-and-its-image-modulo-a-prime.md) | An exact evaluator over cyclotomic fields, and its image modulo a prime | accepted |
 | [0088](0088-the-model-interprets-the-library-s-arithmetic-and-searches-the-ties.md) | The model interprets the library's arithmetic, and a counterexample search visits the ties | accepted |
@@ -135,3 +135,4 @@ the rejected option attractive, and they will.
 | [0102](0102-a-polynomial-over-gf2-is-a-sequence-of-bits-that-ends-carved-as-a-type.md) | A polynomial over GF(2) is a sequence of bits that ends, carved as a type | proposed |
 | [0103](0103-a-release-asks-for-the-verdict-of-ci-and-builds-its-own-artifacts.md) | A release asks for the verdict CI gave its commit, and builds its own artifacts | proposed |
 | [0105](0105-the-distribution-is-packaged-only-with-the-licences-of-what-it-carries.md) | The distribution is packaged only with the licences of what it carries | proposed |
+| [0107](0107-a-document-goes-in-whole-by-one-function-or-is-refused.md) | A document goes into an environment whole, by one function, or it is refused | proposed |

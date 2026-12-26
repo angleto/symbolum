@@ -59,10 +59,31 @@ object Document {
     name: String,
     /**
      * `import NAME sharing A, B`: the types and constants named are one with the ones of the same
-     * name another import declares, rather than a clash. `Domain.composeSharing`, `docs/adr/0085`.
+     * name another import declares, rather than a clash. Each as [[shared]] reads it, and with one
+     * space between its words. `Environment.join`, `docs/adr/0085` and `docs/adr/0107`.
      */
     sharing: Vector[String] = Vector.empty
   )
+
+  /** Where a declaration puts a name a claim writes. A type and a constant may have one name and are two things. */
+  enum Space(val word: String) {
+    case Type extends Space("type")
+    case Constant extends Space("constant")
+  }
+
+  /**
+   * One of the names after `sharing`: `owner`, or `type owner` and `constant owner`, which say which
+   * of the two where an import brings both. Nothing where it is neither.
+   */
+  def shared(written: String): Option[(Option[Space], String)] =
+    written.split("\\s+").toVector match {
+      case Vector(name) if isName(name) => Some(None -> name)
+      case Vector(word, name) if isName(name) => Space.values.find(_.word == word).map(space => Some(space) -> name)
+      case _ => None
+    }
+
+  private def isName(text: String): Boolean =
+    text.nonEmpty && (text.head.isLetter || text.head == '_') && text.forall(c => c.isLetterOrDigit || c == '_' || c == '\'')
 
   /** Text that does not read as the grammar, at a line, with what was expected there. */
   final case class Malformed(line: Int, reason: String)
@@ -457,13 +478,13 @@ object Document {
     /** The name an import line gives, which is a document's file name without `.sym`, and what it shares. */
     private def documentName(line: Line): Either[Malformed, (String, Vector[String])] = {
       val at = line.rest.indexOf(" sharing ")
-      val (document, shared) = if (at < 0) (line.rest, "") else (line.rest.take(at).trim, line.rest.drop(at + " sharing ".length).trim)
-      val names = shared.split(",").map(_.trim).filter(_.nonEmpty).toVector
+      val (document, written) = if (at < 0) (line.rest, "") else (line.rest.take(at).trim, line.rest.drop(at + " sharing ".length).trim)
+      val names = written.split(",").map(_.trim.split("\\s+").mkString(" ")).filter(_.nonEmpty).toVector
       if (document.isEmpty) fail(line.number, "`import` wants the name of a document")
       else if (!DocumentName.matches(document))
         fail(line.number, s"`$document` is not the name of a document: one word of letters, digits and `_`, starting with a letter")
       else if (at >= 0 && names.isEmpty) fail(line.number, "`sharing` wants the names of the types and constants shared")
-      else names.find(n => !isName(n)) match {
+      else names.find(shared(_).isEmpty) match {
         case Some(bad) => fail(line.number, s"`$bad` is not a name")
         case None => Right((document, names))
       }
@@ -648,9 +669,6 @@ object Document {
         }
       go(position, Vector.empty)
     }
-
-    private def isName(text: String): Boolean =
-      text.nonEmpty && (text.head.isLetter || text.head == '_') && text.forall(c => c.isLetterOrDigit || c == '_' || c == '\'')
 
     private def names(line: Line, text: String, what: String): Either[Malformed, Vector[String]] = {
       val found = text.split("\\s+").filter(_.nonEmpty).toVector
