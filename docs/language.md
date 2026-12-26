@@ -53,11 +53,23 @@ bin/symbolum-recheck [--wait SECONDS] [--json] path/to/file.sym
 ```
 
 The second prints what `symbolum-check` prints and exits as it does. With no such process, or one
-started from another build, it checks by itself, and says so on the error stream. Two statuses are its own
-and say nothing about the document: 3, `--wait` ran out; 4, there is no verdict, because the check
-passed 15 minutes of processor time or failed for a reason of its own. `--status` says what the
-process is doing and `--stop` ends it; it ends by itself after 2 hours without a question. `--serve`
-takes how many documents to check at once, 2 unless told otherwise.
+started from another build, it checks by itself, and says so on the error stream. `--wait` is how long
+you wait in all, 2 hours when it is not given, and it covers the check the command makes by itself as
+much as the one it asks for. `--status` says what the process is doing and `--stop` ends it; it ends by
+itself after 2 hours without a question. `--serve` takes how many documents to check at once, 2 unless
+told otherwise.
+
+| Status | asked to check a file | `--serve` |
+|---|---|---|
+| 0 | every document checks | it was told to stop, or nobody asked for 2 hours |
+| 1 | one does not | it can no longer be relied on and says why: start another |
+| 2 | a mistake in the command line, or no such file | it never started, and says why |
+| 3 | `--wait` ran out | it ran out of memory: start another |
+| 4 | there is no verdict | |
+
+3 and 4 say nothing about the document. There is no verdict when the check passed 15 minutes of processor
+time, or failed for a reason of its own, for which `symbolum-check` exits with 1. So whatever keeps the
+process up should start another after any status but 0 and 2.
 
 Each user has processes of their own, and so has each installed version, which only its own command
 finds. Before an upgrade that replaces the installation where it stands, stop the old process:

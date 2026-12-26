@@ -17,7 +17,14 @@
 # 10. a process counts as idle while it is still building its chain;
 # 11. the chain is built on the thread that waits for the end, so `--stop` during the build is answered
 #     and the process goes on;
-# 12. a runtime directory is taken because the environment names it, whoever it belongs to.
+# 12. a runtime directory is taken because the environment names it, whoever it belongs to;
+# 13. `--wait` bounds the answer of a process and not the check the command makes by itself, as until
+#     2026-12-26;
+# 14. a check asked for while the chain was being built is made for a caller that left, as until then;
+# 15. another process is asked about `/dev/stdin`, which is its own there;
+# 16. the build is told from what the JVM was launched with alone, which through sbt is sbt's jar;
+# 17. and 18. the command as `main` wires it looks at nothing to see whether a file was replaced, and
+#     reads the paths it is given from its own directory and not from the caller's.
 #
 # The control runs every test. A case runs the one test that is about it and no other: a broken
 # process makes the others wait their limits out, and case 8, which stops almost everything, turned
@@ -60,7 +67,7 @@ run 5-a-replaced-file-is-not-seen "started from is replaced" "$SRC/Resident.scal
   'if (intact()) Answered(outcome)' 'if (true) Answered(outcome)'
 
 run 6-checked-for-nobody "whose caller went away" "$SRC/Resident.scala" \
-  'if (!state.get.running.contains(question)) question.answer.complete(NoVerdict("nobody was waiting for it"))' '()'
+  'if (!state.get.running.contains(question)) question.answer.complete(Gone)' '()'
 
 run 7-half-an-answer "take half an answer for none" "$SRC/Wire.scala" \
   'if (bytes.length < size) throw new EOFException(s"${bytes.length} bytes of $size") else new String(bytes, UTF_8)' \
@@ -86,5 +93,23 @@ run 11-a-stop-waits-for-the-chain "told to stop, the process ends" "$SRC/Residen
 
 run 12-a-place-of-somebody-else "only where it is there and is the user's" "$SRC/Address.scala" \
   'Files.isDirectory(path) && belongs(path, user)' 'Files.isDirectory(path)'
+
+run 13-its-own-check-is-not-bounded "stop waiting for the check it makes itself" "$SRC/Recheck.scala" \
+  '    within(wait) {' '    Option {'
+
+run 14-made-for-one-that-left "asked for while the chain was being built" "$SRC/Resident.scala" \
+  'if (question.answer.isDone) Gone' 'if (false) Gone'
+
+run 15-a-name-of-its-own "about a file that is this one's alone" "$SRC/Recheck.scala" \
+  'path.startsWith("/dev") ||' 'path.startsWith("/nowhere") ||'
+
+run 16-the-launch-alone "be found where its classes are" "$SRC/Address.scala" \
+  '(named.toVector ++ launched' '(named.toVector.take(0) ++ launched'
+
+run 17-no-stamps "serve this build from its own files" "$SRC/Recheck.scala" \
+  '() => setting.stamps == stamps' '() => setting.stamps.size == stamps.size'
+
+run 18-no-directory "serve this build from its own files" "$SRC/Recheck.scala" \
+  '(files, from) => Check.run(files, from)' '(files, _) => Check.run(files)'
 
 git status --porcelain >> "$LOG"

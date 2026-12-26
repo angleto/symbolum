@@ -1,6 +1,6 @@
 package garden.xeno.symbolum.published
 
-import java.net.{StandardProtocolFamily, UnixDomainSocketAddress}
+import java.net.{StandardProtocolFamily, URLClassLoader, UnixDomainSocketAddress}
 import java.nio.ByteBuffer
 import java.nio.channels.{ServerSocketChannel, SocketChannel}
 import java.nio.file.attribute.PosixFilePermissions
@@ -60,7 +60,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     def ask(arguments: String*): Outcome = from(Path.of("/"), arguments*)
     /** Bounded, because what is asked here is often whether an answer comes at all. */
     def from(directory: Path, arguments: String*): Outcome =
-      Await.result(Future(blocking(Recheck.run(arguments.toVector, address, directory, said.add(_), Soon)(_ => cold))), within)
+      Await.result(Future(blocking(Recheck.run(arguments.toVector, Right(address), directory, said.add(_), Soon)(_ => cold))), within)
     def end: Either[String, Ended] = Await.result(ending, Soon)
   }
 
@@ -180,13 +180,13 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
   "The command" should "check by itself, and say so, where no process keeps its build" in meeting { address =>
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
     def ask(address: Address, arguments: String*) =
-      Recheck.run(arguments.toVector, address, Path.of("/"), said.add(_), Soon)(files => Outcome(0, "cold" +: files, Vector.empty))
+      Recheck.run(arguments.toVector, Right(address), Path.of("/"), said.add(_), Soon)(files => Outcome(0, "cold" +: files, Vector.empty))
 
     ask(address, "--json", "A.sym").out shouldBe Vector("cold", "--json", "A.sym")
     said.asScala.toVector shouldBe Vector(s"no process keeps this build's chain in ${address.directory}; checking here, which builds the chain first")
     ask(address, "--status") shouldBe Outcome(1, Vector.empty, Vector(s"no process keeps this build's chain in ${address.directory}"))
     // A fault here is not 1, which is what a document that does not check gives.
-    Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => ())(_ => throw new StackOverflowError("deep")).status shouldBe Recheck.NoVerdict
+    Recheck.run(Vector("A.sym"), Right(address), Path.of("/"), _ => ())(_ => throw new StackOverflowError("deep")).status shouldBe Recheck.NoVerdict
 
     // One that is there and keeps another build whose name is as short.
     val kept = keep(address)((_, _) => proved)
@@ -203,7 +203,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     Address.prepare(address.directory) shouldBe None
     ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(address.socket)).close()
     Files.exists(address.socket) shouldBe true
-    Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => (), Soon)(_ => cold) shouldBe cold
+    Recheck.run(Vector("A.sym"), Right(address), Path.of("/"), _ => (), Soon)(_ => cold) shouldBe cold
 
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
     val kept = new Kept(address, said, Future(blocking(Resident.serve(address, quick, () => true, said.add(_))((_, _) => proved))))
@@ -220,7 +220,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       Using.resource(ServerSocketChannel.open(StandardProtocolFamily.UNIX)) { server =>
         server.bind(UnixDomainSocketAddress.of(address.socket))
         Future(blocking(Using.resource(server.accept()) { caller => Wire.receiver(caller)(); write(caller) }))
-        try Recheck.run(Vector("A.sym"), address, Path.of("/"), _ => (), Soon)(_ => cold)
+        try Recheck.run(Vector("A.sym"), Right(address), Path.of("/"), _ => (), Soon)(_ => cold)
         finally Files.delete(address.socket)
       }
 
@@ -246,6 +246,85 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       Vector(Vector.empty, Vector("--wait"), Vector("--wait", "1"), Vector("--wait", "soon", "A.sym"), Vector("--wait", "99999999999", "A.sym"), Vector("A.sym", "--wait", "1"))
         .map(kept.ask(_*).status).distinct shouldBe Vector(2)
     }
+  }
+
+  it should "stop waiting for the check it makes itself as well" in meeting { address =>
+    // Until 2026-12-26 the wait was the process's to run out, and with no process there this did not
+    // come back: it was the check made here that did not end.
+    val held = new CountDownLatch(1)
+    val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
+    def waiting(address: => Either[String, Address], cold: => Outcome): Outcome =
+      Await.result(Future(blocking(Recheck.run(Vector("--wait", "1", "A.sym"), address, Path.of("/"), said.add(_), Soon)(_ => cold))), Soon)
+    waiting(Right(address), { held.await(); proved }).status shouldBe Recheck.Late
+    said.asScala.last should endWith("checking here, which builds the chain first")
+    // Telling which build this is reads every jar, and is waited for like the rest.
+    waiting({ held.await(); Right(address) }, proved).status shouldBe Recheck.Late
+    held.countDown()
+    waiting(Right(address), proved) shouldBe proved
+  }
+
+  it should "not ask another process about a file that is this one's alone" in {
+    // `/dev/stdin` there is the other process's. Until 2026-12-26 it was asked, and answered that there is no such file.
+    val ran = new AtomicInteger
+    keeping() { (_, _) => ran.incrementAndGet(); proved } { kept =>
+      kept.ask("--json", "/dev/stdin") shouldBe cold
+      kept.from(Path.of("/dev"), "fd/3") shouldBe cold
+      kept.said.asScala.last shouldBe "fd/3 is something of this process alone; checking here, which builds the chain first"
+      ran.get shouldBe 0
+      kept.from(Path.of("/dev"), "/A.sym") shouldBe proved
+    }
+  }
+
+  it should "say it cannot tell which build it is, and ask nobody, where it cannot" in meeting { address =>
+    // Loaded by something that does not say from where, two builds would have one address.
+    val setting = Address.here().copy(classpath = Vector(address.directory.resolveSibling("sbt-launch.jar")))
+    val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
+    def command(arguments: String*) = Recheck.command(arguments.toVector, setting, Path.of("/"), said.add(_))
+    command("--serve").err.head should include("cannot tell which build it is")
+    command("--serve").status shouldBe 2
+    command("--status").err.head should include("cannot tell which build it is")
+    command("nowhere.sym") shouldBe Outcome(2, Vector.empty, Vector("no such file: nowhere.sym"))
+    said.asScala.last should include("cannot tell which build it is")
+  }
+
+  "The command as it is started" should "serve this build from its own files, and check what another directory names" in meeting { address =>
+    // Through `command`, which is `main` without the exit, so that what it is wired to is asked: the
+    // files of its classpath, the stamps of them, and the directory of whoever asks. With the three
+    // of them taken away every other test here was green.
+    Samples.within { directory =>
+      val runtime = Files.createDirectory(address.directory.resolveSibling("runtime"))
+      val replaced = Files.writeString(runtime.resolveSibling("replaced.jar"), "one")
+      val here = Address.here()
+      val setting = here.copy(runtime = Some(runtime), classpath = here.classpath :+ replaced)
+      val at = setting.address
+      val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
+      def command(from: Path, arguments: String*) = Recheck.command(arguments.toVector, setting, from, said.add(_))
+
+      val serving = Future(blocking(command(Path.of("/"), "--serve", "3")))
+      eventually(command(directory, "--status").status shouldBe 0)
+      command(directory, "Local.sym") shouldBe Check.run(Vector("Local.sym"), directory)
+      command(directory, "--status").out.head should include("ready; 0 of 3 slots in use, 0 waiting, 1 answered")
+      said.asScala.filter(_.contains("checking here")) shouldBe empty
+
+      // With a file replaced this is another build, and nobody keeps that one; and the process that
+      // was started from the file as it was answers no more.
+      Files.writeString(replaced, "and two")
+      command(directory, "--status").status shouldBe 1
+      Recheck.run(Vector("Local.sym"), at, directory, said.add(_), Soon)(_ => cold) shouldBe cold
+      said.asScala.last should include("a file it was started from is no longer the same")
+      Await.result(serving, Soon) shouldBe Outcome(1, Vector.empty, Vector("ended: a file it was started from is no longer the same"))
+    }
+  }
+
+  it should "exit with the status, having printed each stream on its own" in {
+    // `main` itself, in a JVM of its own because it ends the one it runs in.
+    val java = Path.of(System.getProperty("java.home"), "bin", "java").toString
+    val started = new ProcessBuilder(java, "-Xmx64m", "-cp", System.getProperty("java.class.path"), "garden.xeno.symbolum.published.Recheck", "--serve", "1").start()
+    val err = new String(started.getErrorStream.readAllBytes, java.nio.charset.StandardCharsets.UTF_8)
+    val out = new String(started.getInputStream.readAllBytes, java.nio.charset.StandardCharsets.UTF_8)
+    started.waitFor() shouldBe 2
+    out shouldBe empty
+    err should include("SLOTS is how many checks run at once, 2 or more")
   }
 
   "The process" should "answer the next question when a caller goes away in the middle of an answer, or stops reading it" in {
@@ -324,6 +403,19 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
       Await.result(beside, Soon) shouldBe proved
       kept.end.map(_.status) shouldBe Right(1)
       over.set(true)
+    }
+  }
+
+  it should "not make a check asked for while the chain was being built by a caller that left" in {
+    val built = new CountDownLatch(1)
+    val ran = new java.util.concurrent.ConcurrentLinkedQueue[String]
+    keeping() { built.await(); (arguments, _) => ran.add(arguments.head); proved } { kept =>
+      kept.ask("--wait", "1", "left.sym").status shouldBe Recheck.Late
+      eventually(kept.ask("--status").out.head should include("building the chain; 0 of 2 slots in use, 0 waiting"))
+      built.countDown()
+      kept.ask("A.sym") shouldBe proved
+      kept.ask("B.sym") shouldBe proved
+      ran.asScala.toVector shouldBe Vector("A.sym", "B.sym")
     }
   }
 
@@ -419,10 +511,12 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     val page = Files.readString(Path.of("docs/language.md")).replaceAll("\\s+", " ")
     val settings = Settings()
     Vector(
-      s"${Recheck.Late}, `--wait` ran out",
-      s"${Recheck.NoVerdict}, there is no verdict",
+      s"| ${Recheck.Late} | `--wait` ran out |",
+      s"| ${Recheck.NoVerdict} | there is no verdict |",
       s"passed ${settings.limit.toMinutes} minutes of processor time",
+      s"how long you wait in all, ${Recheck.Patience.toHours} hours when it is not given",
       s"it ends by itself after ${settings.idle.toHours} hours without a question",
+      s"it was told to stop, or nobody asked for ${settings.idle.toHours} hours |",
       s"how many documents to check at once, ${settings.slots} unless told otherwise"
     ).filterNot(page.contains(_)) shouldBe empty
   }
@@ -433,7 +527,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     Resident.serve(address, quick, () => true, _ => ())((_, _) => proved).left.getOrElse("") should include("can be entered by others")
     Files.createFile(address.socket)
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
-    Recheck.run(Vector("A.sym"), address, Path.of("/"), said.add(_), Soon)(_ => cold) shouldBe cold
+    Recheck.run(Vector("A.sym"), Right(address), Path.of("/"), said.add(_), Soon)(_ => cold) shouldBe cold
     said.peek should include("can be entered by others")
     Files.delete(address.socket)
 
@@ -469,7 +563,7 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     why should startWith(s"${at.directory} cannot be made: ")
     why should include("AccessDenied")
     val said = new java.util.concurrent.ConcurrentLinkedQueue[String]
-    Recheck.run(Vector("A.sym"), at, Path.of("/"), said.add(_), Soon)(_ => cold) shouldBe cold
+    Recheck.run(Vector("A.sym"), Right(at), Path.of("/"), said.add(_), Soon)(_ => cold) shouldBe cold
     said.peek should include(s"in ${at.directory}; checking here")
   }
 
@@ -477,6 +571,24 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     // A macOS user's, whose limit for the whole path is 104 bytes with the zero that ends it.
     val directory = Path.of("/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T", "symbolum-a_long_user_name")
     Address(directory, Build).socket.toString.length should be < 104
+  }
+
+  "What this process was started from" should "be found where its classes are, whoever loaded them" in meeting { address =>
+    val here = Address.here()
+    here.address.map(_.directory) shouldBe Right(Address.directory(here.runtime, here.temporary, here.user))
+    here.address.map(_.build) shouldBe Right(Address.build(here.classpath, here.java))
+    here.address.map(_.build) should not be Right(Address.build(Vector.empty, here.java))
+    here.stamps should not be empty
+
+    // As sbt has it: the JVM was launched with one jar, the same whatever the checkout, and the
+    // classes come from loaders made since.
+    val parent = Files.createDirectories(address.directory.resolveSibling("loaders"))
+    val (launched, above, near) = (parent.resolve("sbt-launch.jar"), parent.resolve("scala library.jar"), Files.createDirectories(parent.resolve("classes")))
+    Using.resource(new URLClassLoader(Array(above.toUri.toURL), ClassLoader.getPlatformClassLoader)) { outer =>
+      Using.resource(new URLClassLoader(Array(near.toUri.toURL, launched.toUri.toURL), outer)) { inner =>
+        Address.classpath(inner, launched.toString) shouldBe Vector(near, launched, above)
+      }
+    }
   }
 
   "A build" should "be another as soon as one byte of any entry is, and the same wherever it lies" in meeting { address =>

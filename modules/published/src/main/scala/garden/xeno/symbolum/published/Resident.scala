@@ -6,12 +6,13 @@ import java.net.{StandardProtocolFamily, UnixDomainSocketAddress}
 import java.nio.channels.{ClosedChannelException, FileChannel, OverlappingFileLockException, ServerSocketChannel, SocketChannel}
 import java.nio.file.{Files, Path, StandardOpenOption}
 import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.{CompletableFuture, Executors, ThreadFactory, TimeUnit}
+import java.util.concurrent.{CompletableFuture, Executors, TimeUnit}
 
 import scala.annotation.tailrec
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.util.Using
 
+import garden.xeno.symbolum.logic.Depth
 import garden.xeno.symbolum.tactics.Check.Outcome
 
 /**
@@ -40,8 +41,8 @@ private[published] final class Resident private (address: Address, settings: Res
   private val state = new AtomicReference(State(None, Vector.empty, Map.empty, 0, System.nanoTime()))
   private val chain = new CompletableFuture[Checking]
   private val ended = new CompletableFuture[Ended]
-  private val slots = Executors.newFixedThreadPool(settings.slots, Daemons)
-  private val clock = Executors.newSingleThreadScheduledExecutor(Daemons)
+  private val slots = Executors.newFixedThreadPool(settings.slots, carrier(_))
+  private val clock = Executors.newSingleThreadScheduledExecutor(carrier(_))
 
   /** Answer at `server` until there is a reason to end, and say which. */
   private def run(server: ServerSocketChannel, build: => Checking): Ended = {
@@ -49,7 +50,7 @@ private[published] final class Resident private (address: Address, settings: Res
     clock.scheduleWithFixedDelay(() => look(), settings.tick.toMillis, settings.tick.toMillis, TimeUnit.MILLISECONDS)
     say(s"process ${ProcessHandle.current.pid}, in ${address.directory}, is building the chain; questions wait for it")
     // Not on this thread, which waits for the end: told to stop, a process ends whatever it is doing.
-    Daemons.newThread { () =>
+    carrier { () =>
       try {
         val built = build
         state.updateAndGet(_.touchedNow)
@@ -110,7 +111,7 @@ private[published] final class Resident private (address: Address, settings: Res
         // check nobody waits for is not started.
         Thread.ofVirtual().start { () =>
           next()
-          if (!state.get.running.contains(question)) question.answer.complete(NoVerdict("nobody was waiting for it"))
+          if (!state.get.running.contains(question)) question.answer.complete(Gone)
         }
         Wire.send(caller, question.answer.get())
       } finally state.updateAndGet(_.without(question))
@@ -121,9 +122,13 @@ private[published] final class Resident private (address: Address, settings: Res
       val answer =
         try {
           val checking = chain.get()
-          state.updateAndGet(_.starting(question, Running(Thread.currentThread.threadId, spent(Thread.currentThread.threadId))))
-          val outcome = checking(question.arguments, question.directory)
-          if (intact()) Answered(outcome) else { close(Replaced); NoVerdict(Replaced) }
+          // Asked again, because the chain can take minutes and whoever asked may have left in them.
+          if (question.answer.isDone) Gone
+          else {
+            state.updateAndGet(_.starting(question, Running(Thread.currentThread.threadId, spent(Thread.currentThread.threadId))))
+            val outcome = checking(question.arguments, question.directory)
+            if (intact()) Answered(outcome) else { close(Replaced); NoVerdict(Replaced) }
+          }
         } catch {
           case fault: Error => close(s"a check ended in $fault"); NoVerdict(s"the check ended in $fault")
           case fault: Exception => NoVerdict(s"the check ended in $fault")
@@ -240,6 +245,7 @@ private[published] object Resident {
   def Answered(outcome: Outcome): Vector[String] =
     Vector("outcome", outcome.status.toString, outcome.out.size.toString) ++ outcome.out ++ outcome.err
 
+  private val Gone = NoVerdict("nobody was waiting for it")
   private val Full = "as many checks are waiting there as may wait"
   private val Replaced = "a file it was started from is no longer the same"
 
@@ -278,12 +284,9 @@ private[published] object Resident {
       closing.isEmpty && questions.isEmpty && running.isEmpty && System.nanoTime() - touched > after.toNanos
   }
 
-  /** So that a search nothing can stop does not keep the process it runs in alive. */
-  private object Daemons extends ThreadFactory {
-    def newThread(work: Runnable): Thread = {
-      val thread = new Thread(work, "symbolum-recheck")
-      thread.setDaemon(true)
-      thread
-    }
-  }
+  /**
+   * With the stack a check runs on wherever it is made, so that `Depth.within` stays on the thread
+   * whose processor time the limit counts; and none of them keeps the process alive, whatever it runs.
+   */
+  private def carrier(work: Runnable): Thread = Depth.thread("symbolum-recheck")(work)
 }

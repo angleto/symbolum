@@ -86,8 +86,8 @@ final class LauncherSpec extends AnyFlatSpec with Matchers {
     "garden.xeno.symbolum.published.Recheck" ->
       ("`main` ends the process with the status of the check, as `Check`'s does, or serves until it " +
         "is told to stop, so a spec that called it would end the suite or hang it; what it prints and " +
-        "the status it chooses are `Recheck.run`, and what it serves is `Resident.serve`, and " +
-        "`RecheckSpec` puts one to the other over a socket"),
+        "the status it chooses are `Recheck.command`, which `RecheckSpec` both serves with and asks " +
+        "with, and it starts `main` itself in a JVM of its own on a command line that is refused"),
     "garden.xeno.symbolum.lsp.LanguageServer" ->
       ("`main` serves the protocol on the process's own standard streams until the editor closes " +
         "them, so a spec that called it would hang the suite on its stdin; the protocol itself is " +

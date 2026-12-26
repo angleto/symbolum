@@ -1,6 +1,7 @@
 package garden.xeno.symbolum.published
 
-import java.io.{IOException, OutputStream}
+import java.io.{File, IOException, OutputStream}
+import java.net.URLClassLoader
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.attribute.{BasicFileAttributes, PosixFileAttributes, PosixFilePermissions, UserPrincipal}
@@ -33,18 +34,52 @@ private[published] final case class Address(directory: Path, build: String) {
 
 private[published] object Address {
 
-  /** The address of the build this process is. */
-  def standard(): Address =
-    Address(
-      directory(
-        Option(System.getenv("XDG_RUNTIME_DIR")).map(Path.of(_)),
-        Path.of(System.getProperty("java.io.tmpdir")),
-        System.getProperty("user.name")),
-      build(classpath(), System.getProperty("java.runtime.version")))
+  /**
+   * What a process is started with that says where it meets the others and which build it is.
+   * Gathered in one value so that a test can start the command somewhere else than where it runs.
+   */
+  final case class Setting(runtime: Option[Path], temporary: Path, user: String, classpath: Vector[Path], java: String) {
 
-  /** Every entry of this process's classpath, in its order. */
-  def classpath(): Vector[Path] =
-    System.getProperty("java.class.path").split(java.io.File.pathSeparator).toVector.filter(_.nonEmpty).map(Path.of(_))
+    /** The address of the build, or why it cannot be told which build this is. */
+    def address: Either[String, Address] =
+      if (tells(classpath)) Right(Address(directory(runtime, temporary, user), build(classpath, java)))
+      else Left("this process cannot tell which build it is: what it was started with does not name the files its classes came from")
+
+    def stamps: Vector[String] = Address.stamps(classpath)
+  }
+
+  /** The setting of this process. */
+  def here(): Setting =
+    Setting(
+      Option(System.getenv("XDG_RUNTIME_DIR")).map(Path.of(_)),
+      Path.of(System.getProperty("java.io.tmpdir")),
+      System.getProperty("user.name"),
+      classpath(getClass.getClassLoader, System.getProperty("java.class.path")),
+      System.getProperty("java.runtime.version"))
+
+  /**
+   * Every entry a class of `loader` can come from: what the loaders name, the nearest first, and then
+   * what the JVM was launched with.
+   *
+   * The loaders, because the launch alone is not the build everywhere. Through sbt it is sbt's own
+   * jar, the same whatever the checkout, and this repository's classes come from a loader sbt made:
+   * measured on 2026-12-26, a checkout asked that way was answered by the process of another one.
+   */
+  def classpath(loader: ClassLoader, launched: String): Vector[Path] = {
+    val named = Iterator.iterate(Option(loader))(_.flatMap(inner => Option(inner.getParent))).takeWhile(_.isDefined).flatten
+      .collect { case urls: URLClassLoader => urls.getURLs.toVector }.flatten
+      .filter(_.getProtocol == "file").map(url => Path.of(url.toURI))
+    (named.toVector ++ launched.split(File.pathSeparator).filter(_.nonEmpty).map(Path.of(_))).distinct
+  }
+
+  /**
+   * Whether `entries` hold the file this very class was loaded from. Where they do not, whatever
+   * loaded it is of a kind [[classpath]] does not read, and a digest of the rest would be the same
+   * for two builds.
+   */
+  private def tells(entries: Vector[Path]): Boolean =
+    Option(getClass.getProtectionDomain.getCodeSource).map(source => Path.of(source.getLocation.toURI))
+      .exists(own => entries.exists(entry => Files.exists(entry) && Files.isSameFile(entry, own)))
 
   /**
    * A digest of every byte that can decide an answer: each entry of the classpath in order, and the
