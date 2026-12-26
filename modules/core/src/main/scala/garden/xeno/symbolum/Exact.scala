@@ -40,22 +40,29 @@ package garden.xeno.symbolum
  * == Limits stated in the resource ==
  *
  * Exact arithmetic grows: a whole power multiplies the size of its base by the exponent, a product
- * in a cyclotomic field costs the square of its degree, and an inverse there has the degree times
- * the bits of what it inverts. [[Budget]] bounds a size, [[MaxOrder]] a field and [[MaxWork]] what
- * one operation does with the two together, each from an estimate made of the operands, and a
- * candidate past any of them is refused as [[Exact.Refusal.TooLarge]] before the work is attempted
- * rather than after it has failed to return. The bounds are on one operation, so what an evaluation
- * can cost is theirs times the operations its expression writes, a whole power counting as the
- * products it is done with.
+ * in a cyclotomic field costs the square of its degree, and an inverse there can have the degree
+ * times the bits of what it inverts, or a handful. Three limits answer that, and a value past one of
+ * them is refused as [[Exact.Refusal.TooLarge]], which names it.
+ *
+ * [[Budget]] is on the size of a number and [[MaxOrder]] on a field. Both are read off the operands
+ * before a power or a product is attempted. [[MaxWork]] is on the work of the whole evaluation, and it
+ * is counted while the work is done: every operation, on rationals and on field elements, takes its
+ * cost from one allowance before it starts, and the evaluation stops at the first one that does not
+ * fit. So an expression that costs little is never refused for what it might have cost, and one that
+ * costs much is refused once and not once for each of its terms.
+ *
+ * The count is of the sizes of integers and of nothing else, so it is the same on every machine: an
+ * expression refused here is refused everywhere, at the same step.
  *
  * Nothing here is trusted: a wrong value is a wrong screening verdict, never a theorem.
  */
 object Exact {
 
-  import Cyclotomic.Cost
+  import Allowance.Done
 
   /**
-   * The largest size, in bits, a numerator, denominator or coefficient may be estimated to reach.
+   * The largest size, in bits, a numerator, denominator or coefficient may be estimated to reach in a
+   * power or a product. A sum is asked nothing: its size is at most that of its operands together.
    *
    * A million bits is about three hundred thousand decimal digits. A Collatz iterate after `k`
    * steps from `n` has at most `log2(n) + 1.6 k` bits, so this is a bound nobody screening a closed
@@ -82,22 +89,33 @@ object Exact {
   val MaxOrder: Int = 1 << 10
 
   /**
-   * The largest work one operation on field elements may be estimated to take, in steps on a machine
-   * word: the `work` of a [[Cyclotomic.Cost]].
+   * The most work one evaluation does, in the steps `Allowance` counts.
    *
-   * [[Budget]] and [[MaxOrder]] each admit what the two together cannot afford: at order 770 the
-   * inverse of an element of fifty-two bits can have twelve thousand, and both are far under their
-   * limits. It is estimated at 2^36 and took eight seconds on a CI runner on 2026-12-25.
-   * Until that day nothing was asked about an inverse at all.
+   * The longest an evaluation took on a CI runner, on 2026-12-26 under Java 21, was 8.4 seconds: thirty
+   * inverses in the field of order 990, refused when the allowance was gone. The longest that ended in a
+   * value took 7.7, `1 / ((x + cos(pi/11)) (cos(pi/7) + cos(pi/5)))` at `x = 2^43 + 1/3`, two thousandths
+   * under the limit. To look for a step worth more time than these, one shape at a time was added to itself
+   * until the allowance was gone and nothing else was paid for: twenty-three shapes, from a literal to the
+   * closed form of nine Collatz steps, in the field and modulo a prime. They took from 0.6 seconds to 7.1.
+   * The steps are the same on every machine and the seconds are not: of two runners of the same kind one took
+   * 10.5 seconds and the other 14.5 for the same expression.
    *
-   * This is a second line and not what keeps an inverse cheap, which is how `Cyclotomic.inverse` is
-   * computed. Measured the same day on a CI runner, an inverse estimated just under this limit took
-   * 0.28 seconds of CPU, and the dearest of 756 expressions built to be dear, refused here and done
-   * all the same, took four. An estimate is an upper bound, so what is refused may have been cheaper,
-   * and little is refused: 163 of the 532 967 inverses in three million samples of `ExactSpec`'s
-   * generators.
+   * The number was chosen for what a caller loses by it. Release 7.0.17 counted no work, and gave a value
+   * to 2883 of 3584 expressions chosen to be dear or to look it. The value is the same here for all but
+   * five of them, which are refused. In 7.0.17 they took, over one to four runs:
+   *
+   *  - nine Collatz steps in closed form at `2^4000 + 5`, 17 to 20 seconds;
+   *  - eight at `2^40000 + 5`, 26 to 31 seconds;
+   *  - `1/3^125000` and thirty times `1/5^83333`, added one by one, 29 seconds;
+   *  - nine Collatz steps at `2^40000 + 5`, 122 to 147 seconds;
+   *  - `1/3^312500` and thirty times `1/5^208333`, 181 seconds.
+   *
+   * Half the allowance would refuse nine Collatz steps at 1 as well, 4 to 6 seconds in 7.0.17. Twice as
+   * much would give three of the five back, and take twice the time to refuse anything. The cheapest of
+   * what is refused would have taken 1.6 seconds, the second in the list: a step takes less time on long
+   * numbers. A caller who would rather wait, or not, passes its own `work`.
    */
-  val MaxWork: Long = 1L << 31
+  val MaxWork: Long = 1L << 35
 
   /** Why a value was not produced. A closed set: a caller decides by matching, never by message. */
   enum Refusal:
@@ -120,8 +138,12 @@ object Exact {
     /** An exponent that is not a whole number. */
     case NonIntegerExponent(expression: String)
 
-    /** Estimated past [[Budget]] bits, [[MaxOrder]] or [[MaxWork]], and not attempted. */
-    case TooLarge(expression: String, estimate: Long)
+    /**
+     * Past a limit at `expression`, which `limit` names. A size or an order that `reached` is what the
+     * operation would have needed, and it was not attempted. Work that `reached` is what had been counted
+     * with the operation that did not fit, so the whole evaluation takes at least that.
+     */
+    case TooLarge(expression: String, reached: Long, limit: Limit)
 
     /** A node this evaluator does not read: see [[Exact.Declined]]. */
     case Declined(node: String)
@@ -134,6 +156,32 @@ object Exact {
      * residue cannot tell a zero from a multiple of `p`; an absence, not a verdict.
      */
     case VanishesModulo(expression: String, modulus: BigInt)
+
+  /** The limits an evaluation can run into, each with what it allows and the name it has here. */
+  enum Limit(val name: String):
+
+    def allowed: Long
+
+    /** Bits in one number. */
+    case Size(allowed: Long) extends Limit("Exact.Budget")
+
+    /** The order of the cyclotomic field an operation needs. */
+    case Order(allowed: Long) extends Limit("Exact.MaxOrder")
+
+    /** Steps in one evaluation, which [[value]] and [[residue]] take as `work`. */
+    case Work(allowed: Long) extends Limit("Exact.MaxWork")
+
+    /** What passed this limit at `reached`, and what a caller can do about it. */
+    def exceeded(reached: Long): String = this match {
+      case Size(_) =>
+        s"a number of $reached bits where $allowed are allowed; a smaller exponent or a smaller point stays under it"
+      case Order(_) =>
+        s"a cyclotomic field of order $reached where $allowed is allowed; angles whose denominators have a " +
+          "smaller common multiple stay under it"
+      case Work(_) =>
+        s"at least $reached steps of work where $allowed are allowed; `Exact.value` takes a larger `work`, and " +
+          "the parts of the expression can be evaluated one by one"
+    }
 
   /** An exact value: a rational number, or an irrational one written in a cyclotomic field. */
   enum Number:
@@ -150,16 +198,29 @@ object Exact {
    */
   val Declined: Vector[String] = Vector("Derivative", "Integral")
 
-  /** The exact value at the point; names in `pi` stand for pi and take no value from the point. */
+  /**
+   * The exact value at the point; names in `pi` stand for pi and take no value from the point. The
+   * evaluation stops at `work` steps, for a caller who would rather wait longer, or less.
+   */
   def value(
     expression: Expr,
     point: Map[String, BigRational],
-    pi: Set[String] = Set("pi")
+    pi: Set[String] = Set("pi"),
+    work: Long = MaxWork
   ): Either[Refusal, Number] =
-    new Evaluator(Field, point, pi).at(expression).flatMap {
-      case Known(q) => Right(Number.Rational(q))
-      case Element(c) => Right(c.rational.fold(Number.Irrational(c))(Number.Rational(_)))
-      case PiTimes(_) => Left(Refusal.UnsupportedPi(expression.toString))
+    counting(expression, point, pi, work).map(_.value)
+
+  /** [[value]], with what it left of the work it was allowed. */
+  private[symbolum] def counting(
+    expression: Expr,
+    point: Map[String, BigRational],
+    pi: Set[String] = Set("pi"),
+    work: Long = MaxWork
+  ): Counted[Number] =
+    new Evaluator(Field, point, pi).at(expression, Allowance(work)).flatMap {
+      case Done(Known(q), left) => Right(Done(Number.Rational(q), left))
+      case Done(Element(c), left) => Right(Done(c.rational.fold(Number.Irrational(c))(Number.Rational(_)), left))
+      case Done(PiTimes(_), _) => Left(Refusal.UnsupportedPi(shown(expression)))
     }
 
   /**
@@ -173,13 +234,22 @@ object Exact {
     expression: Expr,
     point: Map[String, BigRational],
     modulus: Modular,
-    pi: Set[String] = Set("pi")
+    pi: Set[String] = Set("pi"),
+    work: Long = MaxWork
   ): Either[Refusal, BigInt] =
-    new Evaluator(modulus, point, pi).at(expression).flatMap {
-      case Known(q) => modulus.rational(q, expression)
-      case Element(r) => Right(r)
-      case PiTimes(_) => Left(Refusal.UnsupportedPi(expression.toString))
+    new Evaluator(modulus, point, pi).at(expression, Allowance(work)).flatMap {
+      case Done(Known(q), left) => modulus.rationalWithin(q, expression, left).map(_.value)
+      case Done(Element(r), _) => Right(r)
+      case Done(PiTimes(_), _) => Left(Refusal.UnsupportedPi(shown(expression)))
     }
+
+  /** The steps of an evaluation in either arithmetic, whatever it comes to: a multiple of pi has some too. */
+  private[symbolum] def steps[A](
+    arithmetic: Arithmetic[A],
+    expression: Expr,
+    point: Map[String, BigRational]
+  ): Either[Refusal, Long] =
+    new Evaluator(arithmetic, point, Set("pi")).at(expression, Allowance(MaxWork)).map(_.left.spent)
 
   /* ------------------------------------------------------------------------ the arithmetics */
 
@@ -193,14 +263,49 @@ object Exact {
     def unity(order: Int, power: Int, at: Expr): Either[Refusal, A]
     def bits(a: A): Long
 
-    /** What `plus` and `minus`, `times`, and `inverse` are estimated to cost on these operands. */
-    def sumCost(a: A, b: A): Cost
-    def productCost(a: A, b: A): Cost
-    def inverseCost(a: A): Cost
-
     /** The order of the field `a` and `b` meet in, which is what an operation on them costs in. */
     def order(a: A, b: A): Long
+
+    // The same operations with their work counted, which is how the evaluator asks for them.
+    private[symbolum] def rationalWithin(q: BigRational, at: Expr, work: Allowance): Counted[A]
+    private[symbolum] def plusWithin(a: A, b: A, at: Expr, work: Allowance): Counted[A]
+    private[symbolum] def timesWithin(a: A, b: A, at: Expr, work: Allowance): Counted[A]
+    private[symbolum] def negatedWithin(a: A, at: Expr, work: Allowance): Counted[A]
+    private[symbolum] def inverseWithin(a: A, at: Expr, work: Allowance): Counted[A]
+    private[symbolum] def unityWithin(order: Int, power: Int, at: Expr, work: Allowance): Counted[A]
   }
+
+  /** A result and what is left to spend after it, or the reason there is none. */
+  private[symbolum] type Counted[+A] = Either[Refusal, Done[A]]
+
+  /** An operation of the expression `at`, refused there when it comes to more steps than are left. */
+  private def counted[A](at: Expr, work: Allowance)(operation: Allowance => Allowance.Counted[A]): Counted[A] =
+    operation(work).left.map(Refusal.TooLarge(shown(at), _, Limit.Work(work.limit)))
+
+  /** The most parts an expression has and is still written out in a refusal. */
+  private val Written = 1000
+
+  /**
+   * How a refusal names an expression: as it is written, or by the node at its head when it has more than
+   * `Written` parts. Writing is work too, and no step pays for it. An expression that shares its parts is
+   * written part by part, so twenty-two sums of a sum with itself, refused at the first visit, took
+   * forty-eight seconds to say so in sixteen million characters.
+   */
+  private def shown(e: Expr): String = {
+    @annotation.tailrec
+    def fits(waiting: List[Expr], left: Int): Boolean = waiting match {
+      case Nil => true
+      case _ if left == 0 => false
+      case part :: rest => fits(Symbols.children(part).toList ::: rest, left - 1)
+    }
+    if (fits(List(e), Written)) e.toString
+    else s"an expression of more than $Written parts, ${e.getClass.getSimpleName} at its head"
+  }
+
+  private def tooHigh(at: Expr, order: Long): Refusal =
+    Refusal.TooLarge(shown(at), order, Limit.Order(MaxOrder.toLong))
+
+  private def tooBig(at: Expr, bits: Long): Refusal = Refusal.TooLarge(shown(at), bits, Limit.Size(Budget))
 
   /** The cyclotomic fields, exactly. */
   object Field extends Arithmetic[Cyclotomic] {
@@ -209,18 +314,28 @@ object Exact {
     def minus(a: Cyclotomic, b: Cyclotomic): Cyclotomic = a - b
     def times(a: Cyclotomic, b: Cyclotomic): Cyclotomic = a * b
     def inverse(a: Cyclotomic, at: Expr): Either[Refusal, Cyclotomic] =
-      a.inverse.toRight(Refusal.DivisionByZero(at.toString))
+      a.inverse.toRight(Refusal.DivisionByZero(shown(at)))
     def unity(order: Int, power: Int, at: Expr): Either[Refusal, Cyclotomic] =
-      if (order > MaxOrder) Left(Refusal.TooLarge(at.toString, order.toLong))
+      if (order > MaxOrder) Left(tooHigh(at, order.toLong))
       else Right(Cyclotomic.unity(order, power))
     def bits(a: Cyclotomic): Long = a.bits
-    def sumCost(a: Cyclotomic, b: Cyclotomic): Cost = Cyclotomic.sumCost(a, b)
-    def productCost(a: Cyclotomic, b: Cyclotomic): Cost = Cyclotomic.productCost(a, b)
-    def inverseCost(a: Cyclotomic): Cost = Cyclotomic.inverseCost(a)
     def order(a: Cyclotomic, b: Cyclotomic): Long = {
       val g = BigInt(a.order).gcd(BigInt(b.order)).toLong
       a.order.toLong / g * b.order.toLong
     }
+
+    private[symbolum] def rationalWithin(q: BigRational, at: Expr, work: Allowance) = Right(Done(Cyclotomic(q), work))
+    private[symbolum] def plusWithin(a: Cyclotomic, b: Cyclotomic, at: Expr, work: Allowance) =
+      counted(at, work)(Cyclotomic.sum(a, b, _))
+    private[symbolum] def timesWithin(a: Cyclotomic, b: Cyclotomic, at: Expr, work: Allowance) =
+      counted(at, work)(Cyclotomic.product(a, b, _))
+    private[symbolum] def negatedWithin(a: Cyclotomic, at: Expr, work: Allowance) =
+      counted(at, work)(_.buy(Allowance.pass(a.coefficients.length))(-a))
+    private[symbolum] def inverseWithin(a: Cyclotomic, at: Expr, work: Allowance) =
+      if (a.isZero) Left(Refusal.DivisionByZero(shown(at))) else counted(at, work)(Cyclotomic.inverse(a, _))
+    private[symbolum] def unityWithin(order: Int, power: Int, at: Expr, work: Allowance) =
+      if (order > MaxOrder) Left(tooHigh(at, order.toLong))
+      else counted(at, work)(Cyclotomic.unity(order, power, _))
   }
 
   /**
@@ -255,22 +370,45 @@ object Exact {
 
     def rational(q: BigRational, at: Expr): Either[Refusal, BigInt] = {
       val d = q.denominator.mod(modulus)
-      if (d == 0) Left(Refusal.VanishesModulo(at.toString, modulus))
+      if (d == 0) Left(Refusal.VanishesModulo(shown(at), modulus))
       else Right((q.numerator.mod(modulus) * d.modInverse(modulus)).mod(modulus))
     }
     def plus(a: BigInt, b: BigInt): BigInt = (a + b).mod(modulus)
     def minus(a: BigInt, b: BigInt): BigInt = (a - b).mod(modulus)
     def times(a: BigInt, b: BigInt): BigInt = (a * b).mod(modulus)
     def inverse(a: BigInt, at: Expr): Either[Refusal, BigInt] =
-      if (a == 0) Left(Refusal.VanishesModulo(at.toString, modulus)) else Right(a.modInverse(modulus))
+      if (a == 0) Left(Refusal.VanishesModulo(shown(at), modulus)) else Right(a.modInverse(modulus))
     def unity(order: Int, power: Int, at: Expr): Either[Refusal, BigInt] =
       if (smooth % order != 0) Left(Refusal.NoRootOfUnity(order, modulus))
       else Right(generator.modPow(smooth / order, modulus).modPow(BigInt(Math.floorMod(power, order)), modulus))
     def bits(a: BigInt): Long = modulus.bitLength.toLong
-    def sumCost(a: BigInt, b: BigInt): Cost = Cost(bits(a), 1L)
-    def productCost(a: BigInt, b: BigInt): Cost = Cost(bits(a), 1L)
-    def inverseCost(a: BigInt): Cost = Cost(bits(a), 1L)
     def order(a: BigInt, b: BigInt): Long = 1L
+
+    private val words = Allowance.words(modulus)
+
+    /** The steps of a product of two residues with its remainder. */
+    private val product = Allowance.product(words, words) + Allowance.quotient(2 * words, words)
+
+    /** The steps of a power, which is a product or two for every bit; an inverse is within it. */
+    private val power = 2 * modulus.bitLength * product
+
+    private def charged(steps: Long, at: Expr, work: Allowance)(result: => Either[Refusal, BigInt]): Counted[BigInt] =
+      counted(at, work)(_.buy(steps)(result)).flatMap(done => done.value.map(Done(_, done.left)))
+
+    private[symbolum] def rationalWithin(q: BigRational, at: Expr, work: Allowance) = {
+      val remainders = Vector(q.numerator, q.denominator).map(n => Allowance.quotient(Allowance.words(n), words)).sum
+      charged(remainders + power, at, work)(rational(q, at))
+    }
+    private[symbolum] def plusWithin(a: BigInt, b: BigInt, at: Expr, work: Allowance) =
+      charged(product, at, work)(Right(plus(a, b)))
+    private[symbolum] def timesWithin(a: BigInt, b: BigInt, at: Expr, work: Allowance) =
+      charged(product, at, work)(Right(times(a, b)))
+    private[symbolum] def negatedWithin(a: BigInt, at: Expr, work: Allowance) =
+      charged(product, at, work)(Right((-a).mod(modulus)))
+    private[symbolum] def inverseWithin(a: BigInt, at: Expr, work: Allowance) =
+      charged(power, at, work)(inverse(a, at))
+    private[symbolum] def unityWithin(order: Int, power: Int, at: Expr, work: Allowance) =
+      charged(2 * this.power, at, work)(unity(order, power, at))
 
     /** A field element's image under the same choice of roots, for comparing the two arithmetics. */
     def image(c: Cyclotomic): Either[Refusal, BigInt] =
@@ -298,47 +436,75 @@ object Exact {
 
   /* ------------------------------------------------------------------------ the evaluator */
 
+  /** `cos(pi a / b)` where it is rational, `a / b` in lowest terms and from zero to two. */
+  private val Niven: Map[(Int, Int), BigRational] = Map(
+    (0, 1) -> BigRational(1),
+    (1, 1) -> BigRational(-1),
+    (1, 2) -> BigRational(0),
+    (3, 2) -> BigRational(0),
+    (1, 3) -> BigRational(1, 2),
+    (5, 3) -> BigRational(1, 2),
+    (2, 3) -> BigRational(-1, 2),
+    (4, 3) -> BigRational(-1, 2)
+  )
+
   /** What a subexpression evaluates to: a rational known exactly, pi times one, or a field element. */
   private sealed trait Value[+A]
   private final case class Known(q: BigRational) extends Value[Nothing]
   private final case class PiTimes(q: BigRational) extends Value[Nothing]
   private final case class Element[A](a: A) extends Value[A]
 
+  /**
+   * One pass over the expression. Every operation, on rationals and on field elements alike, is given
+   * what is left to spend and hands on what is left after it, so the limit is on the whole evaluation.
+   */
   private final class Evaluator[A](ar: Arithmetic[A], point: Map[String, BigRational], pi: Set[String]) {
 
-    def at(e: Expr): Either[Refusal, Value[A]] = e match {
-      case literal: Num => literalValue(literal)
-      case Var(name) if pi.contains(name) => Right(PiTimes(BigRational.One))
-      case Var(name) => point.get(name).map(Known(_)).toRight(Refusal.Unbound(name))
-      case Add(terms) => fold(terms, e)(add)
-      case Mul(factors) => fold(factors, e)(multiply)
-      case Sub(parts) => fold(parts, e)((a, b, at) => negate(b).flatMap(add(a, _, at)))
-      case Div(operands) => fold(operands, e)(divide)
-      case Neg(argument) => at(argument).flatMap(negate)
+    private type Answer = Counted[Value[A]]
+
+    /**
+     * The value of `e`. A visit is charged whatever it finds, because an expression can share its parts:
+     * `x + x` of itself forty times over is forty nodes in memory and a million million here.
+     */
+    def at(e: Expr, work: Allowance): Answer =
+      counted(e, work)(_.buy(Allowance.Visit)(e)).flatMap(seen => valueOf(e, seen.left))
+
+    private def valueOf(e: Expr, work: Allowance): Answer = e match {
+      case literal: Num => literalValue(literal).map(Done(_, work))
+      case Var(name) if pi.contains(name) => Right(Done(PiTimes(BigRational.One), work))
+      case Var(name) => point.get(name).map(q => Done(Known(q), work)).toRight(Refusal.Unbound(name))
+      case Add(terms) => fold(terms, e, work)(add)
+      case Mul(factors) => fold(factors, e, work)(multiply)
+      case Sub(parts) =>
+        fold(parts, e, work) { (a, b, at, left) =>
+          negate(b, at, left).flatMap(minus => add(a, minus.value, at, minus.left))
+        }
+      case Div(operands) => fold(operands, e, work)(divide)
+      case Neg(argument) => at(argument, work).flatMap(v => negate(v.value, e, v.left))
       case Pow(base, exponent) =>
         for {
-          b <- at(base)
-          n <- at(exponent)
-          v <- power(b, n, e)
+          b <- at(base, work)
+          n <- at(exponent, b.left)
+          v <- power(b.value, n.value, e, n.left)
         } yield v
-      case Cos(argument) => at(argument).flatMap(cosine(_, e))
-      case Sin(argument) => at(argument).flatMap(sine(_, e))
+      case Cos(argument) => at(argument, work).flatMap(x => cosine(x.value, e, x.left))
+      case Sin(argument) => at(argument, work).flatMap(x => sine(x.value, e, x.left))
       case Tan(argument) =>
         for {
-          x <- at(argument)
-          s <- sine(x, e)
-          c <- cosine(x, e)
-          t <- divide(s, c, e)
+          x <- at(argument, work)
+          s <- sine(x.value, e, x.left)
+          c <- cosine(x.value, e, s.left)
+          t <- divide(s.value, c.value, e, c.left)
         } yield t
       case Exp(argument) =>
-        at(argument).flatMap {
-          case Known(q) if q.isZero => Right(Known(BigRational.One))
-          case _ => Left(Refusal.Transcendental(e.toString))
+        at(argument, work).flatMap {
+          case Done(Known(q), left) if q.isZero => Right(Done(Known(BigRational.One), left))
+          case _ => Left(Refusal.Transcendental(shown(e)))
         }
       case Log(argument) =>
-        at(argument).flatMap {
-          case Known(q) if q == BigRational.One => Right(Known(BigRational.Zero))
-          case _ => Left(Refusal.Transcendental(e.toString))
+        at(argument, work).flatMap {
+          case Done(Known(q), left) if q == BigRational.One => Right(Done(Known(BigRational.Zero), left))
+          case _ => Left(Refusal.Transcendental(shown(e)))
         }
       case other => Left(Refusal.Declined(other.getClass.getSimpleName))
     }
@@ -349,86 +515,89 @@ object Exact {
         Right(Known(BigRational(BigInt(literal.numerator.toLong), BigInt(literal.denominator.toLong))))
       else Left(Refusal.InexactLiteral(literal.toString))
 
-    private def fold(parts: Vector[Expr], e: Expr)(
-      op: (Value[A], Value[A], Expr) => Either[Refusal, Value[A]]
-    ): Either[Refusal, Value[A]] =
-      parts.tail.foldLeft(at(parts.head)) { (done, part) =>
+    private def fold(parts: Vector[Expr], e: Expr, work: Allowance)(
+      op: (Value[A], Value[A], Expr, Allowance) => Answer
+    ): Answer =
+      parts.tail.foldLeft(at(parts.head, work)) { (before, part) =>
         for {
-          a <- done
-          b <- at(part)
-          v <- op(a, b, e)
+          a <- before
+          b <- at(part, a.left)
+          v <- op(a.value, b.value, e, b.left)
         } yield v
       }
 
-    private def element(v: Value[A], e: Expr): Either[Refusal, A] = v match {
-      case Known(q) => ar.rational(q, e)
-      case Element(a) => Right(a)
-      case PiTimes(_) => Left(Refusal.UnsupportedPi(e.toString))
+    private def element(v: Value[A], e: Expr, work: Allowance): Counted[A] = v match {
+      case Known(q) => ar.rationalWithin(q, e, work)
+      case Element(a) => Right(Done(a, work))
+      case PiTimes(_) => Left(Refusal.UnsupportedPi(shown(e)))
     }
 
-    /** An operation on two elements, done only when the field they meet in and its cost are allowed. */
-    private def both(a: Value[A], b: Value[A], e: Expr)(
-      cost: (A, A) => Cost,
-      op: (A, A) => A
-    ): Either[Refusal, Value[A]] =
+    /** An operation on two elements, done only when the field they meet in is allowed. */
+    private def both(a: Value[A], b: Value[A], e: Expr, work: Allowance)(op: (A, A, Allowance) => Counted[A]): Answer =
       for {
-        x <- element(a, e)
-        y <- element(b, e)
-        order = ar.order(x, y)
-        // The order first: an estimate asks for the degree of the field, and so for its polynomial.
-        _ <- if (order > MaxOrder) Left(Refusal.TooLarge(e.toString, order)) else Right(())
-        _ <- affordable(cost(x, y), e)
-      } yield Element(op(x, y))
+        x <- element(a, e, work)
+        y <- element(b, e, x.left)
+        order = ar.order(x.value, y.value)
+        _ <- if (order > MaxOrder) Left(tooHigh(e, order)) else Right(())
+        result <- op(x.value, y.value, y.left)
+      } yield result.map(Element(_))
 
-    private def affordable(cost: Cost, e: Expr): Either[Refusal, Unit] =
-      if (cost.bits > Budget) Left(Refusal.TooLarge(e.toString, cost.bits))
-      else if (cost.work > MaxWork) Left(Refusal.TooLarge(e.toString, cost.work.toLong))
-      else Right(())
+    /** A result whose size was estimated first, computed only when that is allowed. */
+    private def sized[B](estimate: Long, e: Expr)(result: => Counted[B]): Counted[B] =
+      if (estimate > Budget) Left(tooBig(e, estimate)) else result
 
-    private def add(a: Value[A], b: Value[A], e: Expr): Either[Refusal, Value[A]] = (a, b) match {
-      case (Known(p), Known(q)) =>
-        sized(Known(p + q), Cyclotomic.sumBits(p.bits, p.denominator, q.bits, q.denominator), e)
-      case (PiTimes(p), PiTimes(q)) => Right(if ((p + q).isZero) Known(BigRational.Zero) else PiTimes(p + q))
-      case (Known(z), PiTimes(_)) if z.isZero => Right(b)
-      case (PiTimes(_), Known(z)) if z.isZero => Right(a)
-      case _ => both(a, b, e)(ar.sumCost, ar.plus)
+    private def plus(p: BigRational, q: BigRational, e: Expr, work: Allowance): Counted[BigRational] =
+      counted(e, work)(BigRational.sum(p, q, _))
+
+    private def times(p: BigRational, q: BigRational, e: Expr, work: Allowance): Counted[BigRational] =
+      counted(e, work)(BigRational.product(p, q, _))
+
+    private def add(a: Value[A], b: Value[A], e: Expr, work: Allowance): Answer = (a, b) match {
+      case (Known(p), Known(q)) => plus(p, q, e, work).map(_.map(Known(_)))
+      case (PiTimes(p), PiTimes(q)) => plus(p, q, e, work).map(_.map(ofPi))
+      case (Known(z), PiTimes(_)) if z.isZero => Right(Done(b, work))
+      case (PiTimes(_), Known(z)) if z.isZero => Right(Done(a, work))
+      case _ => both(a, b, e, work)(ar.plusWithin(_, _, e, _))
     }
 
-    private def negate(v: Value[A]): Either[Refusal, Value[A]] = v match {
-      case Known(q) => Right(Known(-q))
-      case PiTimes(q) => Right(PiTimes(-q))
-      case Element(a) => ar.rational(BigRational.Zero, Num(0)).map(z => Element(ar.minus(z, a)))
+    /** `q` times pi, which is the rational zero when `q` is. */
+    private def ofPi(q: BigRational): Value[A] = if (q.isZero) Known(q) else PiTimes(q)
+
+    private def negate(v: Value[A], e: Expr, work: Allowance): Answer = v match {
+      case Known(q) => Right(Done(Known(-q), work))
+      case PiTimes(q) => Right(Done(PiTimes(-q), work))
+      case Element(a) => ar.negatedWithin(a, e, work).map(_.map(Element(_)))
     }
 
-    private def multiply(a: Value[A], b: Value[A], e: Expr): Either[Refusal, Value[A]] = (a, b) match {
-      case (Known(p), Known(q)) => sized(Known(p * q), p.bits + q.bits, e)
-      case (Known(p), PiTimes(q)) => Right(if (p.isZero) Known(BigRational.Zero) else PiTimes(p * q))
-      case (PiTimes(p), Known(q)) => Right(if (q.isZero) Known(BigRational.Zero) else PiTimes(p * q))
-      case (PiTimes(_), _) | (_, PiTimes(_)) => Left(Refusal.UnsupportedPi(e.toString))
-      case _ => both(a, b, e)(ar.productCost, ar.times)
+    private def multiply(a: Value[A], b: Value[A], e: Expr, work: Allowance): Answer = (a, b) match {
+      case (Known(p), Known(q)) => sized(p.bits + q.bits, e)(times(p, q, e, work)).map(_.map(Known(_)))
+      case (Known(p), PiTimes(q)) => times(p, q, e, work).map(_.map(ofPi))
+      case (PiTimes(p), Known(q)) => times(p, q, e, work).map(_.map(ofPi))
+      case (PiTimes(_), _) | (_, PiTimes(_)) => Left(Refusal.UnsupportedPi(shown(e)))
+      case _ =>
+        both(a, b, e, work)((x, y, left) => sized(ar.bits(x) + ar.bits(y), e)(ar.timesWithin(x, y, e, left)))
     }
 
-    private def divide(a: Value[A], b: Value[A], e: Expr): Either[Refusal, Value[A]] = b match {
-      case Known(q) if q.isZero => Left(Refusal.DivisionByZero(e.toString))
-      case Known(q) => multiply(a, Known(BigRational.One.over(q).get), e)
-      case PiTimes(_) => Left(Refusal.UnsupportedPi(e.toString))
+    private def divide(a: Value[A], b: Value[A], e: Expr, work: Allowance): Answer = b match {
+      case Known(q) =>
+        q.reciprocal.toRight(Refusal.DivisionByZero(shown(e))).flatMap(r => multiply(a, Known(r), e, work))
+      case PiTimes(_) => Left(Refusal.UnsupportedPi(shown(e)))
       case Element(y) =>
-        for {
-          _ <- affordable(ar.inverseCost(y), e)
-          inverse <- ar.inverse(y, e)
-          v <- multiply(a, Element(inverse), e)
-        } yield v
+        ar.inverseWithin(y, e, work).flatMap(i => multiply(a, Element(i.value), e, i.left))
     }
 
-    private def power(base: Value[A], exponent: Value[A], e: Expr): Either[Refusal, Value[A]] =
+    private def power(base: Value[A], exponent: Value[A], e: Expr, work: Allowance): Answer =
       exponent match {
         case Known(n) if n.isWhole =>
           val k = n.numerator
           base match {
-            case _ if k == 0 => Right(Known(BigRational.One))
-            case PiTimes(_) if k == 1 => Right(base)
-            case PiTimes(_) => Left(Refusal.UnsupportedPi(e.toString))
-            case Known(q) if q.isZero && k < 0 => Left(Refusal.DivisionByZero(e.toString))
+            case _ if k == 0 => Right(Done(Known(BigRational.One), work))
+            case PiTimes(_) if k == 1 => Right(Done(base, work))
+            case PiTimes(_) => Left(Refusal.UnsupportedPi(shown(e)))
+            case Known(q) if q.isZero && k < 0 => Left(Refusal.DivisionByZero(shown(e)))
+            // Zero, one and minus one do not grow, whatever the exponent, which the estimate cannot see.
+            case Known(q) if q.isWhole && q.numerator.abs <= 1 =>
+              Right(Done(Known(if (k.testBit(0)) q else q * q), work))
             case _ =>
               val size = base match {
                 case Known(q) => q.bits
@@ -436,72 +605,64 @@ object Exact {
                 case PiTimes(_) => 0L
               }
               val estimate = BigInt(size) * k.abs
-              if (estimate > Budget) Left(Refusal.TooLarge(e.toString, estimate.min(Long.MaxValue).toLong))
+              if (estimate > Budget) Left(tooBig(e, estimate.min(Long.MaxValue).toLong))
               else {
-                val positive = repeated(base, k.abs.toLong, e)
-                if (k > 0) positive else positive.flatMap(divide(Known(BigRational.One), _, e))
+                val positive = repeated(base, k.abs.toLong, e, work)
+                if (k > 0) positive
+                else positive.flatMap(p => divide(Known(BigRational.One), p.value, e, p.left))
               }
           }
-        case Known(_) | PiTimes(_) | Element(_) => Left(Refusal.NonIntegerExponent(e.toString))
+        case Known(_) | PiTimes(_) | Element(_) => Left(Refusal.NonIntegerExponent(shown(e)))
       }
 
-    private def repeated(base: Value[A], k: Long, e: Expr): Either[Refusal, Value[A]] =
-      if (k == 1) Right(base)
+    private def repeated(base: Value[A], k: Long, e: Expr, work: Allowance): Answer =
+      if (k == 1) Right(Done(base, work))
       else
-        repeated(base, k / 2, e).flatMap { half =>
-          multiply(half, half, e).flatMap(square => if (k % 2 == 0) Right(square) else multiply(square, base, e))
-        }
-
-    /** The value when its estimated size is allowed; by name, so that it is not computed when it is not. */
-    private def sized(v: => Value[A], estimate: Long, e: Expr): Either[Refusal, Value[A]] =
-      if (estimate > Budget) Left(Refusal.TooLarge(e.toString, estimate)) else Right(v)
+        for {
+          half <- repeated(base, k / 2, e, work)
+          square <- multiply(half.value, half.value, e, half.left)
+          v <- if (k % 2 == 0) Right(square) else multiply(square.value, base, e, square.left)
+        } yield v
 
     /**
      * `cos(pi q)`: one of Niven's five rational values when `q` has denominator one, two or three,
      * and otherwise `(w^a + w^-a) / 2` with `w` of order `2b` for `q = a / b`.
      */
-    private def cosine(x: Value[A], e: Expr): Either[Refusal, Value[A]] = x match {
-      case Known(q) if q.isZero => Right(Known(BigRational.One))
+    private def cosine(x: Value[A], e: Expr, work: Allowance): Answer = x match {
+      case Known(q) if q.isZero => Right(Done(Known(BigRational.One), work))
       case PiTimes(q) =>
-        val r = reduced(q)
-        val niven = Map(
-          BigRational(0) -> BigRational(1),
-          BigRational(1) -> BigRational(-1),
-          BigRational(1, 2) -> BigRational(0),
-          BigRational(3, 2) -> BigRational(0),
-          BigRational(1, 3) -> BigRational(1, 2),
-          BigRational(5, 3) -> BigRational(1, 2),
-          BigRational(2, 3) -> BigRational(-1, 2),
-          BigRational(4, 3) -> BigRational(-1, 2)
-        )
-        niven.get(r) match {
-          case Some(value) => Right(Known(value))
-          case None =>
-            val order = r.denominator * 2
-            if (order > MaxOrder) Left(Refusal.TooLarge(e.toString, order.min(Long.MaxValue).toLong))
-            else {
-              val a = r.numerator.toInt
-              for {
-                up <- ar.unity(order.toInt, a, e)
-                down <- ar.unity(order.toInt, -a, e)
-                half <- ar.rational(BigRational(1, 2), e)
-              } yield Element(ar.times(ar.plus(up, down), half))
+        val order = q.denominator * 2
+        if (order > MaxOrder) Left(tooHigh(e, order.min(Long.MaxValue).toLong))
+        else
+          for {
+            // `cos(pi q)` has period two in `q`, and whole turns share no factor with the denominator.
+            turn <- counted(e, work)(
+              _.buy(Allowance.quotient(Allowance.words(q.numerator), 1))(q.numerator.mod(order).toInt)
+            )
+            value <- Niven.get((turn.value, q.denominator.toInt)) match {
+              case Some(known) => Right(Done(Known(known), turn.left))
+              case None => halfSum(order.toInt, turn.value, e, turn.left)
             }
-        }
-      case _ => Left(Refusal.Transcendental(e.toString))
+          } yield value
+      case _ => Left(Refusal.Transcendental(shown(e)))
     }
+
+    /** `(w^a + w^-a) / 2`, `w` of the given order. */
+    private def halfSum(order: Int, a: Int, e: Expr, work: Allowance): Answer =
+      for {
+        up <- ar.unityWithin(order, a, e, work)
+        down <- ar.unityWithin(order, -a, e, up.left)
+        half <- ar.rationalWithin(BigRational(1, 2), e, down.left)
+        sum <- ar.plusWithin(up.value, down.value, e, half.left)
+        cosine <- ar.timesWithin(sum.value, half.value, e, sum.left)
+      } yield cosine.map(Element(_))
 
     /** `sin(pi q) = cos(pi (q - 1/2))`, so the field and Niven's values serve both. */
-    private def sine(x: Value[A], e: Expr): Either[Refusal, Value[A]] = x match {
-      case Known(q) if q.isZero => Right(Known(BigRational.Zero))
-      case PiTimes(q) => cosine(PiTimes(q - BigRational(1, 2)), e)
-      case _ => Left(Refusal.Transcendental(e.toString))
-    }
-
-    /** `q` modulo two, into `[0, 2)`, since `cos(pi q)` has period two in `q`. */
-    private def reduced(q: BigRational): BigRational = {
-      val twice = q.denominator * 2
-      BigRational(q.numerator.mod(twice), q.denominator)
+    private def sine(x: Value[A], e: Expr, work: Allowance): Answer = x match {
+      case Known(q) if q.isZero => Right(Done(Known(BigRational.Zero), work))
+      case PiTimes(q) =>
+        plus(q, BigRational(-1, 2), e, work).flatMap(shifted => cosine(PiTimes(shifted.value), e, shifted.left))
+      case _ => Left(Refusal.Transcendental(shown(e)))
     }
   }
 }

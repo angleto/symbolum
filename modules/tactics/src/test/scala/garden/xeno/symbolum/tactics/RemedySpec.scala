@@ -861,7 +861,10 @@ class RemedySpec extends AnyFlatSpec with Matchers {
       ),
       CollatzScreen.Agreed(16),
       CollatzScreen.NotExact(BigInt(3), garden.xeno.symbolum.Exact.Refusal.Transcendental("cos(3)")),
-      CollatzScreen.NotExact(BigInt(3), garden.xeno.symbolum.Exact.Refusal.TooLarge("2^n", 1L << 30)),
+      CollatzScreen.NotExact(
+        BigInt(3),
+        garden.xeno.symbolum.Exact.Refusal.TooLarge("2^n", 1L << 30, garden.xeno.symbolum.Exact.Limit.Size(1L << 20))
+      ),
       CollatzScreen.NotEvaluable(BigInt(3))
     )
 
@@ -870,6 +873,26 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     Ledger.Verdict.values.foreach(verdict => Remedy.of(verdict).message should not be empty)
     decided.foreach(verdict => Remedy.of(verdict).message should not be empty)
     screened.foreach(verdict => Remedy.of(verdict).message should not be empty)
+  }
+
+  "An exact evaluation that ran into a limit" should "say which of the three it was" in {
+    // Raising the wrong one changes nothing. Until 2026-12-25 the three were one, called a size.
+    import garden.xeno.symbolum.Exact
+    val limits = Vector(
+      Exact.Limit.Size(Exact.Budget) -> "Exact.Budget",
+      Exact.Limit.Order(Exact.MaxOrder.toLong) -> "Exact.MaxOrder",
+      Exact.Limit.Work(Exact.MaxWork) -> "Exact.MaxWork"
+    )
+    limits.foreach { case (limit, name) =>
+      val reached = limit.allowed + 7
+      Remedy.of(CollatzScreen.NotExact(BigInt(3), Exact.Refusal.TooLarge("2^n", reached, limit))) match {
+        case RaiseALimit(named, at) =>
+          named should include(name)
+          at should include(reached.toString)
+          at should include(limit.allowed.toString)
+        case other => fail(s"expected a limit to raise, got $other")
+      }
+    }
   }
 
   "A screening outcome" should "carry the next step of the refusal underneath it" in {

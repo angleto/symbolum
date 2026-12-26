@@ -28,21 +28,11 @@ import java.util.concurrent.ConcurrentHashMap
  */
 final class Cyclotomic private (val order: Int, val coefficients: Vector[BigRational]) {
 
-  def +(that: Cyclotomic): Cyclotomic = combine(that)((a, b) => a.coefficients.lazyZip(b.coefficients).map(_ + _))
+  def +(that: Cyclotomic): Cyclotomic = Allowance.unlimited(Cyclotomic.sum(this, that, _))
 
-  def -(that: Cyclotomic): Cyclotomic = combine(that)((a, b) => a.coefficients.lazyZip(b.coefficients).map(_ - _))
+  def -(that: Cyclotomic): Cyclotomic = this + -that
 
-  def *(that: Cyclotomic): Cyclotomic = {
-    val common = Cyclotomic.lcm(order, that.order)
-    val a = lift(common).coefficients
-    val b = that.lift(common).coefficients
-    val product = Array.fill(math.max(0, a.length + b.length - 1))(BigRational.Zero)
-    for {
-      i <- a.indices if !a(i).isZero
-      j <- b.indices if !b(j).isZero
-    } product(i + j) = product(i + j) + a(i) * b(j)
-    Cyclotomic.reduced(common, product.toVector)
-  }
+  def *(that: Cyclotomic): Cyclotomic = Allowance.unlimited(Cyclotomic.product(this, that, _))
 
   def unary_- : Cyclotomic = new Cyclotomic(order, coefficients.map(c => -c))
 
@@ -58,52 +48,15 @@ final class Cyclotomic private (val order: Int, val coefficients: Vector[BigRati
    *
    * The extended Euclidean algorithm on this element's polynomial and `Phi(order)`: the cyclotomic
    * polynomial is irreducible over the rationals, so their greatest common divisor is a non-zero
-   * constant for every non-zero element, and the cofactor of the element is its inverse. What it
-   * costs is estimated by [[Cyclotomic.inverseCost]] and not here: this does the work it is asked.
+   * constant for every non-zero element, and the cofactor of the element is its inverse.
    */
-  def inverse: Option[Cyclotomic] =
-    if (isZero) None
-    else {
-      val (cofactor, constant) = Cyclotomic.euclid(Cyclotomic.trim(numerators), Cyclotomic.phi(order))
-      // `cofactor * numerators = constant`, and the element is `numerators / denominator`.
-      Some(Cyclotomic.reduced(order, cofactor.map(c => BigRational(c * denominator, constant))))
-    }
+  def inverse: Option[Cyclotomic] = if (isZero) None else Some(Allowance.unlimited(Cyclotomic.inverse(this, _)))
 
-  /** The least common denominator of the coefficients. */
-  lazy val denominator: BigInt =
-    coefficients.foldLeft(BigInt(1))((l, c) => l / l.gcd(c.denominator) * c.denominator)
-
-  /** The coefficients over [[denominator]]. */
-  private def numerators: Vector[BigInt] = coefficients.map(c => c.numerator * (denominator / c.denominator))
-
-  /**
-   * The sum of the absolute values of the coefficients' numerators over [[denominator]].
-   *
-   * This and not the largest coefficient is what the estimates are made from, because it is what an
-   * operation multiplies: before reduction the weight of a product is at most the product of the
-   * weights, and every conjugate of the numerator is at most the weight in absolute value, so its
-   * norm is at most the weight to the power of the degree.
-   */
-  lazy val weight: BigInt = numerators.foldLeft(BigInt(0))((sum, n) => sum + n.abs)
-
-  /** The larger size in bits of [[denominator]] and [[weight]], a bound on every coefficient's. */
-  def bits: Long = math.max(denominator.bitLength, weight.bitLength).toLong
+  /** The largest coefficient size in bits, which is what the next product's cost grows with. */
+  def bits: Long = coefficients.iterator.map(_.bits).foldLeft(0L)(math.max)
 
   /** The same element written in a field of an order this one divides. */
-  def lift(target: Int): Cyclotomic =
-    if (target == order) this
-    else {
-      require(target % order == 0, s"order $order does not divide $target")
-      val step = target / order
-      val spread = Array.fill(math.max(1, (coefficients.length - 1) * step + 1))(BigRational.Zero)
-      coefficients.indices.foreach(i => spread(i * step) = coefficients(i))
-      Cyclotomic.reduced(target, spread.toVector)
-    }
-
-  private def combine(that: Cyclotomic)(op: (Cyclotomic, Cyclotomic) => Vector[BigRational]): Cyclotomic = {
-    val common = Cyclotomic.lcm(order, that.order)
-    new Cyclotomic(common, op(lift(common), that.lift(common)))
-  }
+  def lift(target: Int): Cyclotomic = Allowance.unlimited(Cyclotomic.lifted(this, target, _))
 
   override def equals(other: Any): Boolean = other match {
     case that: Cyclotomic => (this - that).isZero
@@ -124,16 +77,13 @@ final class Cyclotomic private (val order: Int, val coefficients: Vector[BigRati
 
 object Cyclotomic {
 
+  import Allowance.{commonDivisor, each, exact, words, Counted, Done}
+
   /** A rational number, as an element of the field of order one, which is the rationals. */
   def apply(q: BigRational): Cyclotomic = new Cyclotomic(1, Vector(q))
 
   /** `z^power`, `z` a primitive root of unity of the given order. */
-  def unity(order: Int, power: Int): Cyclotomic = {
-    require(order >= 1, "a root of unity has a positive order")
-    val exponent = Math.floorMod(power, order)
-    val coefficients = Vector.fill(exponent + 1)(BigRational.Zero).updated(exponent, BigRational.One)
-    reduced(order, coefficients)
-  }
+  def unity(order: Int, power: Int): Cyclotomic = Allowance.unlimited(unity(order, power, _))
 
   /**
    * The degree of `Phi(order)`, which is Euler's totient and the length of every element of that
@@ -141,100 +91,174 @@ object Cyclotomic {
    */
   def degree(order: Int): Int = phi(order).length - 1
 
-  /**
-   * What an operation is estimated to cost, before it is done.
-   *
-   * @param bits
-   *   an upper bound on the size of the result, its `bits`
-   * @param products
-   *   how many products of two integers of that size the operation costs as much as
-   */
-  final case class Cost(bits: Long, products: Long) {
+  /* ------------------------------------------------------------------------ the counted operations */
 
-    /** The estimate in steps on one machine word: a product of two integers of `w` words takes `w * w`. */
-    def work: BigInt = {
-      val words = BigInt(bits / 32 + 1)
-      BigInt(products) * words * words
+  // Each takes what may still be spent and gives back what is left with its result. An integer
+  // operation is charged before it is done, one coefficient or one row of them at a time, so the count
+  // is of the sizes the coefficients have and not of a bound on them.
+  //
+  // A rational operand, which has order one, is not lifted: it changes the constant coefficient of a sum
+  // and scales what is not zero in a product. The Collatz closed forms are mostly these two.
+
+  private[symbolum] def unity(order: Int, power: Int, work: Allowance): Counted[Cyclotomic] = {
+    require(order >= 1, "a root of unity has a positive order")
+    val monomial = Vector.fill(Math.floorMod(power, order))(BigInt(0)) :+ BigInt(1)
+    reduced(order, Fractions(monomial, 1), work)
+  }
+
+  private[symbolum] def sum(a: Cyclotomic, b: Cyclotomic, work: Allowance): Counted[Cyclotomic] =
+    if (a.order == 1) shifted(b, a.coefficients.head, work)
+    else if (b.order == 1) shifted(a, b.coefficients.head, work)
+    else {
+      val common = lcm(a.order, b.order)
+      for {
+        x <- lifted(a, common, work)
+        y <- lifted(b, common, x.left)
+        sums <- each(x.value.coefficients.zip(y.value.coefficients), y.left) { case ((p, q), left) =>
+          BigRational.sum(p, q, left)
+        }
+      } yield sums.map(new Cyclotomic(common, _))
     }
-  }
+
+  /** `a + q`. */
+  private def shifted(a: Cyclotomic, q: BigRational, work: Allowance): Counted[Cyclotomic] =
+    BigRational.sum(a.coefficients.head, q, work).map(_.map(c => new Cyclotomic(a.order, a.coefficients.updated(0, c))))
+
+  /** `q * a`. */
+  private def scaled(a: Cyclotomic, q: BigRational, work: Allowance): Counted[Cyclotomic] =
+    each(a.coefficients, work)(BigRational.product(_, q, _)).map(_.map(new Cyclotomic(a.order, _)))
 
   /**
-   * What an operation on two fractions costs, in products of their integers: the greatest common
-   * divisor that puts the result back in lowest terms goes over every word once for every bit or two
-   * it takes off, which is some tens of times what the product took.
+   * The product, over the integers: one common denominator for each operand, and one greatest common
+   * divisor for each coefficient of the result.
    */
-  private val Fraction = 64L
-
-  /** The cost of `a + b` and of `a - b`: one pass over the coefficients, over a common denominator. */
-  def sumCost(a: Cyclotomic, b: Cyclotomic): Cost = {
-    val order = lcm(a.order, b.order)
-    Cost(sumBits(a.bits, a.denominator, b.bits, b.denominator) + growth(order), Fraction * degree(order))
-  }
-
-  /**
-   * The size of `p / c + q / d`, from the sizes of the two fractions and their denominators: the
-   * denominators multiply, and each numerator is multiplied by the other's.
-   */
-  private[symbolum] def sumBits(p: Long, c: BigInt, q: Long, d: BigInt): Long =
-    if (c == d) math.max(p, q) + 1 else math.max(p + d.bitLength, q + c.bitLength) + 1
-
-  /**
-   * The cost of `a * b`. The sizes add, and so do the bits a reduction can put on top; the products
-   * are one for each pair of coefficients that are not zero, and those of the reduction, which are
-   * none when the highest exponent stays below the degree.
-   */
-  def productCost(a: Cyclotomic, b: Cyclotomic): Cost = {
-    val order = lcm(a.order, b.order)
-    val d = degree(order)
-    // A lift that stays below the degree moves the coefficients and reduces nothing, which is every
-    // lift of a rational and every lift between powers of two; any other can fill the whole basis.
-    def lifted(c: Cyclotomic): (Int, Int) = {
-      val top = c.coefficients.lastIndexWhere(!_.isZero) * (order / c.order)
-      if (top < d) (top, c.coefficients.count(!_.isZero)) else (d - 1, d)
+  private[symbolum] def product(a: Cyclotomic, b: Cyclotomic, work: Allowance): Counted[Cyclotomic] =
+    if (a.order == 1) scaled(b, a.coefficients.head, work)
+    else if (b.order == 1) scaled(a, b.coefficients.head, work)
+    else {
+      val common = lcm(a.order, b.order)
+      for {
+        x <- lifted(a, common, work)
+        y <- lifted(b, common, x.left)
+        p <- fractions(x.value, y.left)
+        q <- fractions(y.value, p.left)
+        numerators <- convolution(p.value.numerators, q.value.numerators, q.left)
+        denominator <- numerators.left.buy(product(p.value.denominator, q.value.denominator))(
+          p.value.denominator * q.value.denominator
+        )
+        result <- reduced(common, Fractions(numerators.value, denominator.value), denominator.left)
+      } yield result
     }
-    val ((topA, termsA), (topB, termsB)) = (lifted(a), lifted(b))
-    val reduction = if (topA + topB < d) 0L else d.toLong * phi(order).count(_ != 0)
-    Cost(a.bits + b.bits + growth(order), Fraction * (termsA.toLong * termsB + reduction))
-  }
+
+  /** The inverse of an element that is not zero. */
+  private[symbolum] def inverse(a: Cyclotomic, work: Allowance): Counted[Cyclotomic] =
+    for {
+      element <- fractions(a, work)
+      denominator = element.value.denominator
+      // `cofactor * numerators = constant`, and the element is `numerators / denominator`.
+      divided <- euclid(trim(element.value.numerators), phi(a.order), element.left)
+      (cofactor, constant) = divided.value
+      // The constant has either sign, and a denominator has one.
+      factor = denominator * constant.signum
+      scaled <- divided.left.buy(products(factor, cofactor))(cofactor.map(_ * factor))
+      result <- reduced(a.order, Fractions(scaled.value, constant.abs), scaled.left)
+    } yield result
+
+  private def lifted(a: Cyclotomic, target: Int, work: Allowance): Counted[Cyclotomic] =
+    if (target == a.order) Right(Done(a, work))
+    else {
+      require(target % a.order == 0, s"order ${a.order} does not divide $target")
+      val (step, d) = (target / a.order, degree(target))
+      def spread[A](coefficients: Vector[A], zero: A, length: Int): Vector[A] =
+        Vector.tabulate(length)(i => if (i % step == 0 && i / step < coefficients.length) coefficients(i / step) else zero)
+      // Below the degree nothing is reduced and the coefficients only move: every lift of a rational,
+      // and every lift between two powers of two.
+      if ((a.coefficients.length - 1) * step < d)
+        work.buy(Allowance.pass(d))(new Cyclotomic(target, spread(a.coefficients, BigRational.Zero, d)))
+      else
+        for {
+          p <- fractions(a, work)
+          numerators = spread(p.value.numerators, BigInt(0), a.coefficients.length * step)
+          result <- reduced(target, p.value.copy(numerators = numerators), p.left)
+        } yield result
+    }
+
+  /** A polynomial in the root of unity: integers over one positive denominator. */
+  private final case class Fractions(numerators: Vector[BigInt], denominator: BigInt)
 
   /**
-   * The cost of `a.inverse`, which is not that of a product.
-   *
-   * The inverse of `A / D` is `D` times the product of the other conjugates of `A`, over the norm of
-   * `A`. The norm is a product of `d` numbers of absolute value at most `A`'s weight, `d` the degree,
-   * and the product of the conjugates has at most that weight before it is reduced, so the inverse
-   * can have `d` times the bits the element has. That factor is what an estimate made from the
-   * operands' sizes alone does not see.
-   *
-   * There are up to `d` divisions, each of two passes over a remainder and a cofactor that have `d`
-   * coefficients or so between them, with two products of integers for a coefficient, and as much
-   * again to take the common factor out: eight for each of the `d * d`.
+   * An element's coefficients over their least common denominator. Most denominators are the one already
+   * found, or one, and those take no arithmetic.
    */
-  def inverseCost(a: Cyclotomic): Cost = {
-    val d = degree(a.order).toLong
-    Cost(a.denominator.bitLength + d * a.weight.bitLength + growth(a.order), 8 * d * d)
+  private def fractions(a: Cyclotomic, work: Allowance): Counted[Fractions] = {
+    val pass = a.coefficients.foldLeft(Allowance.pass(a.coefficients.length))((sum, c) => sum + words(c.denominator))
+    for {
+      denominator <- a.coefficients.foldLeft(work.buy(pass)(BigInt(1))) { (before, c) =>
+        before.flatMap { found =>
+          if (c.isWhole || c.denominator == found.value) before
+          else
+            for {
+              common <- commonDivisor(found.value, c.denominator, found.left)
+              rest <- exact(c.denominator, common.value, common.left)
+              least <- rest.left.buy(product(found.value, rest.value))(found.value * rest.value)
+            } yield least
+        }
+      }
+      numerators <- each(a.coefficients, denominator.left) { (c, left) =>
+        if (c.isZero || c.denominator == denominator.value) Right(Done(c.numerator, left))
+        else
+          exact(denominator.value, c.denominator, left).flatMap { factor =>
+            factor.left.buy(product(c.numerator, factor.value))(c.numerator * factor.value)
+          }
+      }
+    } yield numerators.map(Fractions(_, denominator.value))
   }
 
-  /**
-   * The bits a reduction by `Phi(order)` can add to a weight. A power of the root of unity written in
-   * the basis has a weight of at most the order: computed for every power at every order up to
-   * `Exact.MaxOrder`, on 2026-12-25, and not proved past it.
-   */
-  private def growth(order: Int): Long = BigInt(order).bitLength.toLong
+  /** The product of two polynomials, a row for each term of the first. */
+  private def convolution(p: Vector[BigInt], q: Vector[BigInt], work: Allowance): Counted[Vector[BigInt]] = {
+    val product = Array.fill(math.max(0, p.length + q.length - 1))(BigInt(0))
+    val terms = q.indices.filter(q(_).signum != 0).toArray
+    val factors = terms.map(q)
+    p.indices
+      .filter(p(_).signum != 0)
+      .foldLeft(work.spend(Allowance.pass(product.length))) { (before, i) =>
+        val c = p(i)
+        before.flatMap(_.spend(products(c, factors))).map { left =>
+          terms.indices.foreach(k => product(i + terms(k)) += c * factors(k))
+          left
+        }
+      }
+      .map(Done(product.toVector, _))
+  }
 
-  private def reduced(order: Int, polynomial: Vector[BigRational]): Cyclotomic = {
+  /** A polynomial in the root of unity, written in the basis. */
+  private def reduced(order: Int, p: Fractions, work: Allowance): Counted[Cyclotomic] = {
     val modulus = phi(order)
     val d = modulus.length - 1
-    val work = polynomial.toArray.padTo(math.max(polynomial.length, d), BigRational.Zero)
+    lazy val terms = modulus.indices.filter(modulus(_) != 0)
+    val rest = p.numerators.toArray.padTo(math.max(p.numerators.length, d), BigInt(0))
     // `Phi` is monic, so long division needs no inverse: subtract `c x^(i-d) Phi` from the top down.
-    for (i <- (work.length - 1) to d by -1) {
-      val c = work(i)
-      if (!c.isZero)
-        (0 to d).foreach { k =>
-          if (modulus(k) != 0) work(i - d + k) = work(i - d + k) - c * BigRational(modulus(k))
+    val divided = (rest.length - 1 to d by -1).foldLeft(work.spend(Allowance.pass(rest.length))) { (before, i) =>
+      val c = rest(i)
+      if (c.signum == 0) before
+      else
+        before.flatMap(_.spend(terms.length * Allowance.product(words(c), 1))).map { left =>
+          terms.foreach(k => rest(i - d + k) -= c * modulus(k))
+          left
         }
     }
-    new Cyclotomic(order, work.take(d).toVector)
+    for {
+      left <- divided
+      coefficients <- each(rest.take(d).toVector, left)(BigRational.lowest(_, p.denominator, _))
+    } yield coefficients.map(new Cyclotomic(order, _))
+  }
+
+  private def product(a: BigInt, b: BigInt): Long = Allowance.product(words(a), words(b))
+
+  /** The steps of multiplying every integer of `p` by `c`. */
+  private def products(c: BigInt, p: Iterable[BigInt]): Long = {
+    val size = words(c)
+    p.foldLeft(0L)((sum, n) => sum + Allowance.product(size, words(n)))
   }
 
   /** `Phi(n)`, integer coefficients from the constant term up, cached. */
@@ -288,13 +312,15 @@ object Cyclotomic {
    * Here a division multiplies through by the leading coefficient instead of dividing by it, and what
    * a remainder and its cofactor then have in common is divided out of both, which leaves
    * `s * a = r` modulo `m` true. The subresultants bound what is left, and they have the size of the
-   * inverse at its largest, which is what [[inverseCost]] estimates. Dividing by the factor their
-   * theory gives, without looking for a common one, was measured beside this on ten such divisors:
+   * inverse at its largest. That size is not known before: it can be the degree times the bits of `a`,
+   * and for a cosine it is a few bits, after two or three divisions where another element of the same
+   * size takes three hundred. So the work is counted here and not estimated from `a`. Dividing by the
+   * factor their theory gives, without looking for a common one, was measured beside this on ten such divisors:
    * between 0.6 and 2.3 times the time, with coefficients of 990 bits where these have 105. Rational
    * remainders made monic are as small as these and ten to fifty times slower, for the greatest
    * common divisor every one of their operations takes.
    */
-  private def euclid(a: Vector[BigInt], m: Vector[BigInt]): (Vector[BigInt], BigInt) = {
+  private def euclid(a: Vector[BigInt], m: Vector[BigInt], work: Allowance): Counted[(Vector[BigInt], BigInt)] = {
 
     /** `l * p - k * x^shift * q`. */
     def combined(l: BigInt, p: Vector[BigInt], k: BigInt, shift: Int, q: Vector[BigInt]): Vector[BigInt] =
@@ -309,29 +335,64 @@ object Cyclotomic {
       r: Vector[BigInt],
       s: Vector[BigInt],
       by: Vector[BigInt],
-      cofactor: Vector[BigInt]
-    ): (Vector[BigInt], Vector[BigInt]) =
-      if (r.length < by.length) (r, s)
+      cofactor: Vector[BigInt],
+      work: Allowance
+    ): Counted[(Vector[BigInt], Vector[BigInt])] =
+      if (r.length < by.length) Right(Done((r, s), work))
       else {
-        val common = r.last.gcd(by.last)
-        val (l, k, shift) = (by.last / common, r.last / common, r.length - by.length)
-        divided(combined(l, r, k, shift, by), combined(l, s, k, shift, cofactor), by, cofactor)
+        val shift = r.length - by.length
+        val once = for {
+          common <- commonDivisor(r.last, by.last, work)
+          l <- exact(by.last, common.value, common.left)
+          k <- exact(r.last, common.value, l.left)
+          both <- k.left.buy(
+            products(l.value, r) + products(l.value, s) + products(k.value, by) + products(k.value, cofactor)
+          )((combined(l.value, r, k.value, shift, by), combined(l.value, s, k.value, shift, cofactor)))
+        } yield both
+        once match {
+          case Left(steps) => Left(steps)
+          case Right(Done((rest, multiple), left)) => divided(rest, multiple, by, cofactor, left)
+        }
       }
+
+    /** What `found` and every integer of `p` have in common, which nothing after a one can change. */
+    @annotation.tailrec
+    def content(found: BigInt, p: List[BigInt], work: Allowance): Counted[BigInt] = p match {
+      case n :: rest if found != 1 =>
+        if (n == 0) content(found, rest, work)
+        else
+          commonDivisor(n, found, work) match {
+            case Left(steps) => Left(steps)
+            case Right(common) => content(common.value, rest, common.left)
+          }
+      case _ => Right(Done(found, work))
+    }
+
+    def over(g: BigInt, p: Vector[BigInt], work: Allowance): Counted[Vector[BigInt]] =
+      if (g == 1) Right(Done(p, work)) else each(p, work)(exact(_, g, _))
 
     @annotation.tailrec
     def step(
       r0: Vector[BigInt],
       s0: Vector[BigInt],
       r1: Vector[BigInt],
-      s1: Vector[BigInt]
-    ): (Vector[BigInt], BigInt) =
-      if (r1.length == 1) (s1, r1.head)
+      s1: Vector[BigInt],
+      work: Allowance
+    ): Counted[(Vector[BigInt], BigInt)] =
+      if (r1.length == 1) Right(Done((s1, r1.head), work))
       else {
-        val (r, s) = divided(r0, s0, r1, s1)
-        val content = (r.iterator ++ s.iterator).foldLeft(BigInt(0))(_ gcd _)
-        step(r1, s1, r.map(_ / content), s.map(_ / content))
+        val next = for {
+          rest <- divided(r0, s0, r1, s1, work)
+          common <- content(0, rest.value._1.toList ++ rest.value._2, rest.left)
+          r <- over(common.value, rest.value._1, common.left)
+          s <- over(common.value, rest.value._2, r.left)
+        } yield s.map((r.value, _))
+        next match {
+          case Left(steps) => Left(steps)
+          case Right(Done((r, s), left)) => step(r1, s1, r, s, left)
+        }
       }
 
-    step(m, Vector.empty, a, Vector(BigInt(1)))
+    step(m, Vector.empty, a, Vector(BigInt(1)), work)
   }
 }

@@ -855,8 +855,8 @@ object Remedy {
         s"the candidate agreed with iteration at ${Prose.count(points, "point")}, which is evidence and not a decision"
       )
 
-    case CollatzScreen.NotExact(n, garden.xeno.symbolum.Exact.Refusal.TooLarge(at, estimate)) =>
-      RaiseALimit(s"the exact evaluator's size bound, reached at n = $n in $at", estimate.toString)
+    case CollatzScreen.NotExact(n, garden.xeno.symbolum.Exact.Refusal.TooLarge(at, reached, limit)) =>
+      RaiseALimit(limit.name, s"n = $n in $at, ${limit.exceeded(reached)}")
 
     case CollatzScreen.NotExact(n, why) =>
       RestateTheProblem(

@@ -11,7 +11,7 @@ import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.scalacheck.Checkers
 
 import garden.xeno.symbolum.Dsl.*
-import garden.xeno.symbolum.Exact.{Number, Refusal}
+import garden.xeno.symbolum.Exact.{Limit, Number, Refusal}
 
 /**
  * The exact evaluator: what it answers, that its two arithmetics agree, and what it refuses.
@@ -90,6 +90,28 @@ class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAf
     val third = cos(pi * Num(10, 7)) - (cos(pi * Num(5, 12)) + cos(pi * Num(1, 5)))
     val upper = Num(-2) / Num(-1) - (x - cos(pi * Num(-3, 5)))
     at(upper / third * third - upper, "x" -> q(-9)) shouldBe rational(q(0))
+  }
+
+  it should "come back when it is cheap, whatever its field and its numbers look like" in {
+    // Orders 514, 1024 and 254, about a millisecond each. On 2026-12-25 an estimate of the work, made from
+    // the degree of the field and the size of the operand, was asked before an inverse, and it refused the
+    // three of them, the first at three hundred times the steps it takes: the first assertion failed at
+    // bbe9afd7 on `Left(TooLarge("1/cos(pi/257)", 2215116800)) was not equal to Right(Rational(1))`.
+    val (c, t) = (cos(pi / 257), cos(pi / 512))
+    at(Num(1) / c * c) shouldBe rational(q(1))
+    at(tan(pi / 512) * t - sin(pi / 512)) shouldBe rational(q(0))
+    at(Num(1) / (Num(1e9) * cos(pi / 127)) * cos(pi / 127)) shouldBe rational(q(1, 1000000000))
+  }
+
+  "A product and a sum" should "come back when they are cheap, however long one number in them is" in {
+    // The estimates of that day took the longest number for every coefficient, and every denominator for
+    // as long as its numerator. The first assertion failed at bbe9afd7 on `TooLarge("x * cos(pi/5)",
+    // 7502400192)`. `4c^2 - 2c = 1` for `c = cos(pi/5)`.
+    val long = q(BigInt(2).pow(200000) + 5)
+    val c = cos(pi / 5)
+    at(x * c * (Num(4) * c - Num(2)), "x" -> long) shouldBe rational(long)
+    at(x + y, "x" -> q(1, BigInt(2).pow(600000)), "y" -> q(1, BigInt(2).pow(599999))) shouldBe
+      rational(q(3, BigInt(2).pow(600000)))
   }
 
   /* ------------------------------------------------------------------------ properties */
@@ -212,28 +234,89 @@ class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAf
     info(s"rational $rationals, irrational $irrationals")
   }
 
-  "The estimated size of an operation" should "bound the size its result has" in {
-    // A limit asked before the work is worth what the estimate behind it is, so the estimate is
-    // compared with the size reached, for the three operations of the field. The two operands are one
-    // expression at two points. An estimate can be far above the size, and an inverse's often is; it
-    // must never be below.
-    var bounded = 0
-    sampled("the estimates") { (e, point) =>
-      val mirrored = Map("x" -> point("y"), "y" -> point("x"))
-      (Exact.value(e, point), Exact.value(e, mirrored)) match {
-        case (Right(Number.Irrational(a)), Right(Number.Irrational(b))) =>
-          val (sum, product, inverse) =
-            (Cyclotomic.sumCost(a, b), Cyclotomic.productCost(a, b), Cyclotomic.inverseCost(a))
-          (a + b).bits should be <= sum.bits
-          if (product.work <= Exact.MaxWork) (a * b).bits should be <= product.bits
-          if (inverse.work <= Exact.MaxWork) {
-            bounded += 1
-            a.inverse.map(_.bits).get should be <= inverse.bits
-          }
-        case _ => ()
+  /* ------------------------------------------------------------------------ the work counted */
+
+  private def steps(e: Expr, point: (String, BigRational)*): Long =
+    Exact.counting(e, point.toMap).fold(why => fail(s"no value for $e: $why"), _.left.spent)
+
+  "A value" should "be written one way, so that equality is of the numbers" in {
+    // The counted operations build their fractions without the constructor that puts them in lowest terms.
+    // While they were being written `1/cos(pi/257)` came out over a negative denominator: the right number,
+    // equal to nothing else.
+    def written(c: BigRational): Unit = {
+      c.denominator.signum shouldBe 1
+      c.numerator.gcd(c.denominator) shouldBe BigInt(1)
+    }
+    def all(v: Number): Unit = v match {
+      case Number.Rational(c) => written(c)
+      case Number.Irrational(a) => a.coefficients.foreach(written)
+    }
+    at(Num(1) / cos(pi / 257)).foreach(all)
+    sampled("the representation")((e, point) => Exact.value(e, point).foreach(all))
+  }
+
+  "The work an evaluation is allowed" should "be what it takes, and a step less is a refusal" in {
+    // What a limit on counted work promises and one on an estimate cannot: at the count there is the
+    // value, one step below there is none, and the refusal says both numbers.
+    var refused = 0
+    sampled("the allowance") { (e, point) =>
+      Exact.counting(e, point).foreach { done =>
+        val taken = done.left.spent
+        Exact.value(e, point, work = taken) shouldBe Right(done.value)
+        refused += 1
+        Exact.value(e, point, work = taken - 1) match {
+          case Left(Refusal.TooLarge(_, reached, limit)) => (reached, limit) shouldBe (taken, Limit.Work(taken - 1))
+          case other => fail(s"a value past its allowance: $e at $point gave $other")
+        }
       }
     }
-    bounded should be >= Samples / 10
+    // A run where nothing had a value would have refused nothing.
+    refused should be >= Samples / 2
+  }
+
+  it should "be the same on every machine" in {
+    // Pinned, because the limit is only as fair as the count is: a value refused on one machine and given
+    // on another would be worse than a slow one. The count is made of the sizes of integers, so these move
+    // when the arithmetic or its prices do, and then what `MaxWork` says it measured is to be measured
+    // again.
+    steps(Num(1) / cos(pi / 257)) shouldBe 6178088L
+    steps(Num(1) / (cos(pi * Num(10, 7)) - cos(pi * Num(5, 12)) - cos(pi / 5))) shouldBe 44672439L
+    steps(x * cos(pi / 5), "x" -> q(BigInt(2).pow(200000) + 5)) shouldBe 368737L
+    steps(x + y, "x" -> q(1, BigInt(3).pow(1000)), "y" -> q(1, BigInt(5).pow(1000))) shouldBe 232347L
+  }
+
+  it should "be charged for a visit that finds nothing to do" in {
+    // Doubled twenty-four times these are twenty-four nodes in memory and sixteen million visits, of which the
+    // work allowed pays for thirty thousand. Adding zero to zero was free until this was asked, and the first
+    // of these was then a value after sixteen million.
+    def doubled(e: Expr): Expr = (0 until 24).foldLeft(e)((sum, _) => sum + sum)
+    val allowed = 1L << 24
+    Vector(Num(0), x, cos(pi), Num(0) * cos(pi / 5)).foreach { e =>
+      val (sum, point) = (doubled(e), Map("x" -> q(0)))
+      Exact.value(sum, point, work = allowed).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
+      Exact.residue(sum, point, Exact.Modular.standard, work = allowed).left.map(_.getClass.getSimpleName) shouldBe
+        Left("TooLarge")
+    }
+  }
+
+  it should "not be exceeded by saying so" in {
+    // Sixteen doublings are sixty-five thousand parts to write out, and forty are more than there is memory for.
+    val shared = (0 until 16).foldLeft[Expr](Num(0))((sum, _) => Add(Vector(sum, sum)))
+    Exact.value(shared, Map.empty, work = 1L) shouldBe
+      Left(Refusal.TooLarge("an expression of more than 1000 parts, Add at its head", Allowance.Visit, Limit.Work(1L)))
+  }
+
+  it should "be one allowance for the whole expression" in {
+    // Thirty inverses, none of which takes a tenth of it. Before 2026-12-25 a limit was on one operation
+    // and an expression could spend it as many times as it had terms.
+    def dear(i: Int): Expr = Num(1) / (Num(i.toDouble) + x * cos(pi / 11) + cos(pi / 4))
+    val each = (0 until 30).map(i => steps(dear(i), "x" -> q(-50, 7)))
+    val allowed = each.max * 10
+    (0 until 30).foreach(i => Exact.value(dear(i), Map("x" -> q(-50, 7)), work = allowed).isRight shouldBe true)
+    Exact.value((0 until 30).map(dear).reduce(_ + _), Map("x" -> q(-50, 7)), work = allowed) match {
+      case Left(Refusal.TooLarge(_, reached, Limit.Work(`allowed`))) => reached should be > allowed
+      case other => fail(s"thirty inverses were given for the work of ten: $other")
+    }
   }
 
   /* ------------------------------------------------------------------------ refusals */
@@ -251,24 +334,51 @@ class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAf
     at(Derivative(x * x, "x"), "x" -> q(1)) shouldBe Left(Refusal.Declined("Derivative"))
   }
 
+  /** Two rationals over denominators of a million bits, a prime apart from each other. */
+  private val Coprime: (Expr, Expr) = (Pow(Num(1, 31), Num(209000)), Pow(Num(1, 127), Num(149000)))
+
   it should "refuse a size it cannot afford before attempting it" in {
     // Two to the billion would be a hundred and twenty-five megabytes; refused in no time.
     at(Pow(Num(2), Num(1e9))).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
     at(cos(pi / Num(1e6))).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
-    // Each of these two fits; their sum is over the product of the denominators and does not.
-    val (third, fifth) = (Pow(Num(1, 3), Num(500000)), Pow(Num(1, 5), Num(340000)))
-    at(third).isRight && at(fifth).isRight shouldBe true
-    at(third + fifth).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
+    // Each of these two fits. Their sum is over the product of the denominators, which have nothing in
+    // common, and finding that out is more than 5e10 steps.
+    at(Coprime._1).isRight && at(Coprime._2).isRight shouldBe true
+    at(Coprime._1 + Coprime._2).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
   }
 
-  it should "refuse an inverse by the size it would have, which no operand shows" in {
+  it should "say which limit was reached, and what it allows" in {
+    // Less work than by default, which the sum would take a second to go through.
+    val allowed = 1L << 28
+    def limit(e: Expr): Limit = Exact.value(e, Map.empty, work = allowed) match {
+      case Left(Refusal.TooLarge(_, reached, limit)) => reached should be > limit.allowed; limit
+      case other => fail(s"expected a limit, got $other")
+    }
+    limit(Pow(Num(2), Num(1e9))) shouldBe Limit.Size(Exact.Budget)
+    limit(cos(pi / Num(1e6))) shouldBe Limit.Order(Exact.MaxOrder.toLong)
+    limit(cos(pi / 7) * cos(pi / 11) * cos(pi / 13)) shouldBe Limit.Order(Exact.MaxOrder.toLong)
+    limit(Coprime._1 + Coprime._2) shouldBe Limit.Work(allowed)
+  }
+
+  it should "not take a power that cannot grow for one that does" in {
+    // `(-1)^n` is how a closed form writes a parity, and at `n = 2^80 + 5` it was refused as a number of
+    // `2^80` bits until 2026-12-25.
+    val n = q(BigInt(2).pow(80) + 5)
+    at(Pow(Num(-1), x), "x" -> n) shouldBe rational(q(-1))
+    at(Pow(Num(-1), -x), "x" -> (n + q(1))) shouldBe rational(q(1))
+    at(Pow(Num(1), x), "x" -> n) shouldBe rational(q(1))
+    at(Pow(y, x), "x" -> n, "y" -> q(0)) shouldBe rational(q(0))
+    at(Pow(y, -x), "x" -> n, "y" -> q(0)).left.map(_.getClass.getSimpleName) shouldBe Left("DivisionByZero")
+  }
+
+  it should "stop an inverse at its work, which no operand shows" in {
     // Fifty-two bits in the operand and order 770 for the field, so `Budget` and `MaxOrder` have nothing
-    // to say; the inverse can have two hundred and forty times those bits. With the degree left out of
-    // the estimate this inverse was computed, in eight seconds, and the assertion failed on its value.
+    // to say; the inverse has twenty-five times those bits and takes 4.9e10 steps, five to nine seconds on a CI
+    // runner.
     val divisor = x * cos(pi / Num(7)) + y * cos(pi / Num(11)) + cos(pi / Num(5))
-    val (p, r) = (q(BigInt(2).pow(43) + 1, 3), q(BigInt(2).pow(44) + 1, 5))
-    at(divisor, "x" -> p, "y" -> r).isRight shouldBe true
-    at(Num(1) / divisor, "x" -> p, "y" -> r).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
+    val at770 = Map("x" -> q(BigInt(2).pow(43) + 1, 3), "y" -> q(BigInt(2).pow(44) + 1, 5))
+    Exact.value(divisor, at770, work = 1L << 28).isRight shouldBe true
+    Exact.value(Num(1) / divisor, at770, work = 1L << 28).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
   }
 
   "The residue" should "refuse what the prime cannot represent, rather than answer it" in {
@@ -282,10 +392,9 @@ class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAf
 
   /* ------------------------------------------------------------------------ the census */
 
-  "Every node type this module defines" should "be evaluated or be named as declined" in {
-    // The same guard `PreciseSpec` keeps over that evaluator: the catch-all refuses with
-    // `Declined`, which is safe and silent, so a node added later fails here until it is placed.
-    val declared = Files
+  /** The node types there are, read off the module's own sources. */
+  private def declared: Vector[String] =
+    Files
       .list(PreciseSpec.sources)
       .iterator
       .asScala
@@ -295,7 +404,74 @@ class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAf
       .map(path => path.getFileName.toString.stripSuffix(".scala"))
       .sorted
 
+  "Every node type this module defines" should "be evaluated or be named as declined" in {
+    // The same guard `PreciseSpec` keeps over that evaluator: the catch-all refuses with
+    // `Declined`, which is safe and silent, so a node added later fails here until it is placed.
     declared should not be empty
     declared shouldBe (Exact.Handled ++ Exact.Declined).sorted
+  }
+
+  it should "take from the allowance, and more for longer operands" in {
+    // Work nobody paid for was found by reading four times on 2026-12-25 and the day after, each time in one
+    // more node, so this asks all of them. A node type added later fails here until it has an example.
+    //
+    // It says that work is charged and not that the charge is right. That was measured, by spending a whole
+    // allowance on one shape after another, and `Exact.MaxWork` has the figures.
+    val (c, d) = (cos(pi / 5), cos(pi / 512))
+    val (u, v, n, w) = (Var("u"), Var("v"), Var("n"), Var("w"))
+    val short = Map("x" -> q(1, 3), "y" -> q(1, 5), "n" -> q(3))
+    val (threes, fives, twos) = (BigInt(3).pow(1000), BigInt(5).pow(1000), BigInt(2).pow(4000))
+    val point = short ++ Map("u" -> q(1, threes), "v" -> q(1, fives), "w" -> q(twos + 1))
+
+    /** A node over short operands and the same node over long ones: rationals, field elements, one of each. */
+    def binary(node: (Expr, Expr) => Expr): Vector[(Expr, Expr)] =
+      Vector(node(x, y) -> node(u, v), node(c, c) -> node(d, d), node(x, c) -> node(u, c))
+    val computing: Map[String, Vector[(Expr, Expr)]] = Map(
+      "Add" -> binary((a, b) => Add(Vector(a, b))),
+      "Sub" -> binary((a, b) => Sub(Vector(a, b))),
+      "Mul" -> binary((a, b) => Mul(Vector(a, b))),
+      "Div" -> binary((a, b) => Div(Vector(a, b))),
+      "Pow" -> Vector(x -> u, c -> d).flatMap((a, b) => Vector(3, -1).map(k => Pow(a, Num(k)) -> Pow(b, Num(k)))),
+      // A rational is negated by its sign alone, whatever its length.
+      "Neg" -> Vector(Neg(c) -> Neg(d)),
+      "Cos" -> Vector(c -> d, Cos(n * pi) -> Cos(w * pi)),
+      "Sin" -> Vector(Sin(pi / 5) -> Sin(pi / 512)),
+      "Tan" -> Vector(Tan(pi / 5) -> Tan(pi / 512))
+    )
+    // These find their value or their refusal in the visit.
+    val visited: Map[String, Expr] = Map(
+      "Num" -> Num(3),
+      "Var" -> x,
+      "Exp" -> Exp(Num(0)),
+      "Log" -> Log(Num(1)),
+      "Derivative" -> Derivative(x, "x"),
+      "Integral" -> Integral(x, "x")
+    )
+    (computing.keySet ++ visited.keySet).toVector.sorted shouldBe declared
+
+    val prime = Exact.Modular.standard
+    val refused = Left(Refusal.TooLarge("", Allowance.Visit, Limit.Work(0L)))
+    def unnamed(answer: Either[Refusal, Any]): Either[Refusal, Any] = answer.left.map {
+      case large: Refusal.TooLarge => large.copy(expression = "")
+      case other => other
+    }
+    (visited.values ++ computing.values.flatten.map(_._1)).foreach { e =>
+      withClue(s"$e with no work allowed: ") {
+        unnamed(Exact.value(e, point, work = 0L)) shouldBe refused
+        unnamed(Exact.residue(e, point, prime, work = 0L)) shouldBe refused
+      }
+    }
+    // What a node takes beside what its operands do.
+    def own[A](in: Exact.Arithmetic[A])(e: Expr): Long = {
+      def all(e: Expr): Long = Exact.steps(in, e, point).fold(why => fail(s"$e: $why"), identity)
+      all(e) - Symbols.children(e).map(all).sum
+    }
+    for ((few, many) <- computing.values.flatten) withClue(s"$few and $many: ") {
+      own(Exact.Field)(few) should be >= Allowance.Visit + Allowance.product(1, 1)
+      own(Exact.Field)(many) should be > own(Exact.Field)(few)
+      // Residues are all of one length, whatever they are residues of.
+      own(prime)(few) should be >= Allowance.Visit + Allowance.product(1, 1)
+      own(prime)(many) should be >= own(prime)(few)
+    }
   }
 }
