@@ -3,10 +3,12 @@ package garden.xeno.symbolum
 import java.nio.file.Files
 import scala.jdk.CollectionConverters.*
 
-import org.scalacheck.Gen
+import org.scalacheck.{Gen, Prop, Test}
+import org.scalacheck.rng.Seed
+import org.scalatest.{BeforeAndAfterAllConfigMap, ConfigMap}
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
-import org.scalatestplus.scalacheck.ScalaCheckPropertyChecks
+import org.scalatestplus.scalacheck.Checkers
 
 import garden.xeno.symbolum.Dsl.*
 import garden.xeno.symbolum.Exact.{Number, Refusal}
@@ -20,7 +22,7 @@ import garden.xeno.symbolum.Exact.{Number, Refusal}
  * defect it guards against is a wrong case in a traversal and a handful of examples would not
  * reach most of them. The refusals are one example each, since each names one reason.
  */
-class ExactSpec extends AnyFlatSpec with Matchers with ScalaCheckPropertyChecks {
+class ExactSpec extends AnyFlatSpec with Matchers with Checkers with BeforeAndAfterAllConfigMap {
 
   private val x = Var("x")
   private val y = Var("y")
@@ -65,6 +67,31 @@ class ExactSpec extends AnyFlatSpec with Matchers with ScalaCheckPropertyChecks 
     at(t * t + Num(2) * t) shouldBe rational(q(1))
   }
 
+  "An inverse in a large field" should "come back on the samples the properties below used to hang on" in {
+    // Three samples these generators drew, from `Seed(14)`, `Seed(2)` and `Seed(0)` at 105, 239 and 180:
+    // an inverse at order 176, 560 and 840, of a divisor of 14, 13 and 7 bits. On the evaluator as it was
+    // until 2026-12-25 they took 240, 319 and 118 seconds of CPU on a CI runner, at f30553a3, inside
+    // `Cyclotomic.inverse`, whose remainders reach 29 314, 10 141 and 6 935 bits there.
+    //
+    // They are not the dearest these generators draw. Six CI runs of this suite of seventy-five had cost
+    // from 50 to 113 minutes or been cancelled by then, none had printed a seed, and that they hung in a
+    // sample of this kind is an inference: the cost of that evaluator grows with the size its remainders
+    // reach, which can be computed without it, and over three million samples it puts 292 runs of 3 000
+    // above 50 minutes. One computed at 3 021 seconds, `Seed(340)` at 316, was run and took 2 644.
+    //
+    // What is asserted is the equation that defines an inverse, and a field has only one.
+    val first = cos(pi * Num(-8, 11)) * Num(-1) - (x - cos(pi * Num(9, 8)))
+    at(Pow(first, Num(-2)) * Pow(first, Num(2)), "x" -> q(-50)) shouldBe rational(q(1))
+
+    val second = cos(pi * Num(-11, 10)) * y / (cos(pi * Num(11, 8)) - cos(pi * Num(-1, 7)))
+    val over = (y + Num(-1)) - (y + x)
+    at(over / second * second - over, "x" -> q(-13, 3), "y" -> q(-25, 3)) shouldBe rational(q(0))
+
+    val third = cos(pi * Num(10, 7)) - (cos(pi * Num(5, 12)) + cos(pi * Num(1, 5)))
+    val upper = Num(-2) / Num(-1) - (x - cos(pi * Num(-3, 5)))
+    at(upper / third * third - upper, "x" -> q(-9)) shouldBe rational(q(0))
+  }
+
   /* ------------------------------------------------------------------------ properties */
 
   /**
@@ -103,12 +130,41 @@ class ExactSpec extends AnyFlatSpec with Matchers with ScalaCheckPropertyChecks 
    * The counts each property asserts at its end are what say the samples exercised both kinds of
    * value; more samples buy depth of combination rather than coverage of cases.
    */
-  implicit override val generatorDrivenConfig: PropertyCheckConfiguration =
-    PropertyCheckConfiguration(minSuccessful = 500)
+  private val Samples = 500
+
+  /** The seed every property starts from when a run is asked to repeat another's, or nothing. */
+  private var repeated: Option[Seed] = None
+
+  override def beforeAll(arguments: ConfigMap): Unit =
+    repeated = arguments.getOptional[String]("seed").map(Seed.fromBase64(_).get)
+
+  /**
+   * A property over [[Samples]] generated expressions and points, its seed printed before the first.
+   *
+   * Before and not after, and to the standard output and not through the reporter, because the run a
+   * seed is wanted from is one that was killed inside a sample: six of the seventy-five CI runs this
+   * suite had by 2026-12-22 cost from 50 to 113 minutes or were cancelled, and none could be repeated,
+   * since nothing had said what it was drawing. The line printed is the command that draws the same
+   * samples in the same order.
+   */
+  private def sampled(property: String)(holds: (Expr, Map[String, BigRational]) => Unit): Unit = {
+    val seed = repeated.getOrElse(Seed.random())
+    println(
+      s"ExactSpec draws '$property' from seed ${seed.toBase64}; to draw it again: " +
+        s"""tools/sbt "core/testOnly garden.xeno.symbolum.ExactSpec -- -Dseed=${seed.toBase64}""""
+    )
+    check(
+      Prop.forAllNoShrink(expressions(3), points) { (e, point) =>
+        holds(e, point)
+        true
+      },
+      Test.Parameters.default.withMinSuccessfulTests(Samples).withInitialSeed(seed)
+    )
+  }
 
   "The exact value" should "agree with the double evaluator wherever both answer" in {
     var compared = 0
-    forAll(expressions(3), points) { (e, point) =>
+    sampled("the exact value") { (e, point) =>
       Exact.value(e, point) match {
         case Right(Number.Rational(v)) =>
           compared += 1
@@ -121,12 +177,12 @@ class ExactSpec extends AnyFlatSpec with Matchers with ScalaCheckPropertyChecks 
             // that a wrong case in the traversal, a sign or a missing factor, cannot pass it.
             math.abs(d - exact) should be <= 1e-6 * math.max(1.0, math.abs(exact))
           }
-        case _ => succeed
+        case _ => ()
       }
     }
     // What would make this empty is a generator whose expressions all refuse, and then every
     // sample passes by comparing nothing. So the comparisons are counted.
-    compared should be >= generatorDrivenConfig.minSuccessful.value / 4
+    compared should be >= Samples / 4
   }
 
   "The residue" should "be the exact value reduced modulo the prime" in {
@@ -136,7 +192,7 @@ class ExactSpec extends AnyFlatSpec with Matchers with ScalaCheckPropertyChecks 
     val p = Exact.Modular.standard
     var rationals = 0
     var irrationals = 0
-    forAll(expressions(3), points) { (e, point) =>
+    sampled("the residue") { (e, point) =>
       (Exact.value(e, point), Exact.residue(e, point, p)) match {
         case (Right(Number.Rational(v)), Right(r)) =>
           rationals += 1
@@ -146,14 +202,38 @@ class ExactSpec extends AnyFlatSpec with Matchers with ScalaCheckPropertyChecks 
           p.image(c) shouldBe Right(r)
         case (Left(Refusal.DivisionByZero(_)), Right(_)) =>
           fail(s"the residue answered where the exact value is a division by zero: $e at $point")
-        case _ => succeed
+        case _ => ()
       }
     }
     // Both halves of the claim have to be exercised: a run in which no value came out irrational
     // would say nothing about the roots of unity, which is the half that is not plain arithmetic.
-    rationals should be >= generatorDrivenConfig.minSuccessful.value / 10
-    irrationals should be >= generatorDrivenConfig.minSuccessful.value / 10
+    rationals should be >= Samples / 10
+    irrationals should be >= Samples / 10
     info(s"rational $rationals, irrational $irrationals")
+  }
+
+  "The estimated size of an operation" should "bound the size its result has" in {
+    // A limit asked before the work is worth what the estimate behind it is, so the estimate is
+    // compared with the size reached, for the three operations of the field. The two operands are one
+    // expression at two points. An estimate can be far above the size, and an inverse's often is; it
+    // must never be below.
+    var bounded = 0
+    sampled("the estimates") { (e, point) =>
+      val mirrored = Map("x" -> point("y"), "y" -> point("x"))
+      (Exact.value(e, point), Exact.value(e, mirrored)) match {
+        case (Right(Number.Irrational(a)), Right(Number.Irrational(b))) =>
+          val (sum, product, inverse) =
+            (Cyclotomic.sumCost(a, b), Cyclotomic.productCost(a, b), Cyclotomic.inverseCost(a))
+          (a + b).bits should be <= sum.bits
+          if (product.work <= Exact.MaxWork) (a * b).bits should be <= product.bits
+          if (inverse.work <= Exact.MaxWork) {
+            bounded += 1
+            a.inverse.map(_.bits).get should be <= inverse.bits
+          }
+        case _ => ()
+      }
+    }
+    bounded should be >= Samples / 10
   }
 
   /* ------------------------------------------------------------------------ refusals */
@@ -175,6 +255,20 @@ class ExactSpec extends AnyFlatSpec with Matchers with ScalaCheckPropertyChecks 
     // Two to the billion would be a hundred and twenty-five megabytes; refused in no time.
     at(Pow(Num(2), Num(1e9))).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
     at(cos(pi / Num(1e6))).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
+    // Each of these two fits; their sum is over the product of the denominators and does not.
+    val (third, fifth) = (Pow(Num(1, 3), Num(500000)), Pow(Num(1, 5), Num(340000)))
+    at(third).isRight && at(fifth).isRight shouldBe true
+    at(third + fifth).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
+  }
+
+  it should "refuse an inverse by the size it would have, which no operand shows" in {
+    // Fifty-two bits in the operand and order 770 for the field, so `Budget` and `MaxOrder` have nothing
+    // to say; the inverse can have two hundred and forty times those bits. With the degree left out of
+    // the estimate this inverse was computed, in eight seconds, and the assertion failed on its value.
+    val divisor = x * cos(pi / Num(7)) + y * cos(pi / Num(11)) + cos(pi / Num(5))
+    val (p, r) = (q(BigInt(2).pow(43) + 1, 3), q(BigInt(2).pow(44) + 1, 5))
+    at(divisor, "x" -> p, "y" -> r).isRight shouldBe true
+    at(Num(1) / divisor, "x" -> p, "y" -> r).left.map(_.getClass.getSimpleName) shouldBe Left("TooLarge")
   }
 
   "The residue" should "refuse what the prime cannot represent, rather than answer it" in {

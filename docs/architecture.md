@@ -111,13 +111,15 @@ aggregate -> the libraries      no source: a pom, so one coordinate resolves the
 dist      -> tactics, examples, published, lsp, temporal
                                 the tarball a person installs, with every program in it
 scan      -> (nothing)          what in a source of this repository is a comment, reached only at
-                                test scope by `theories`, `tactics` and `dist`
+                                test scope by `logic`, `theories`, `tactics` and `dist`; its tests
+                                are the guards over the repository's text, which so need no prover
 ```
 
 `aggregate` and `dist` are what the system ships as, and they are two artifacts rather than one read
 two ways: the library modules go to a registry under their own coordinates for a build tool to
 resolve, and the distribution carries every jar with a launcher per entry point for a person to
-run.
+run. What it carries of others' it carries with their licences, on a list generated as it is packaged,
+`docs/adr/0105`.
 
 `sat` is the second module depending on nothing, and the reason is the first one read backwards.
 `kernel` depends on nothing so that what has to be believed can be pointed at; `sat` depends on

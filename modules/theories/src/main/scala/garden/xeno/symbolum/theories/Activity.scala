@@ -1,9 +1,7 @@
 package garden.xeno.symbolum.theories
 
 import java.io.PrintStream
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
-import scala.jdk.CollectionConverters.*
+import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
 import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
@@ -21,8 +19,8 @@ import scala.util.control.NonFatal
  *
  * Code that does a unit of work names it with [[Activity.within]], and a pass over many items opens
  * a [[Activity.Batch]] and advances it per item. Both are records in a [[Activity.Register]], one
- * stack of frames per thread, and recording costs a list cons and a map write: nothing is printed
- * and nothing is rendered there. Beside the stack each thread has a [[Activity.Run]], its outermost
+ * stack of frames per thread, and recording costs a list cons and a swap of one reference: nothing
+ * is printed and nothing is rendered there. Beside the stack each thread has a [[Activity.Run]], its outermost
  * units one after another with pauses no longer than [[Activity.GapSeconds]], which is what makes a
  * loop of short units as visible as one long unit. A daemon thread, the [[Activity.Heartbeat]], looks
  * at the register once a second and prints, at most once per period, only when an open batch or a
@@ -43,6 +41,50 @@ import scala.util.control.NonFatal
  * asked, and below which an answer arrives before anybody has wondered. The status a reader sees is
  * therefore at most one period old.
  *
+ * == When the thread lives ==
+ *
+ * From the first unit or batch recorded until nothing is: no unit open, no batch open, and no run
+ * that a next unit could still continue, which is [[Activity.GapSeconds]] after the last unit
+ * ended. The thread looks once a second, so it is gone about six seconds after the work is, and the
+ * next unit recorded starts another. A process that ends with its main sees no difference.
+ *
+ * It ends because a JVM can outlive a main. sbt runs one inside its own launcher, in a class loader
+ * made for it, and a live thread keeps the loader of the class it runs, with every static in it: a
+ * finished chain of theories, about 570 MB. The thread never ended at first, and on 2026-12-25 the
+ * fourth main in one launcher of 2048 MB died of `OutOfMemoryError`; with the heartbeat off the same
+ * four came back to the heap they started from, so nothing else held them.
+ *
+ * **No unit is left without a thread**, and the reason is in the shape of [[Activity.Register]]
+ * rather than in a second check. What is recorded and whether a thread is looking are one value,
+ * replaced in one step, so a unit recorded and the thread's decision to end cannot overlap; one
+ * comes first:
+ *
+ *  - the unit first: the decision reads a register that holds it, and the thread stays;
+ *  - the decision first: the unit's own step finds that nobody is looking, says that somebody is, and
+ *    the thread that took that step starts the next heartbeat before its unit's work begins;
+ *  - two units after the decision, on two threads: only the earlier finds nobody looking, so one
+ *    heartbeat is started and not two. It sees the later unit as well, which may have been at work
+ *    for the moment it takes the other thread to start it;
+ *  - a unit that ends beside the decision: either it is still open there, and the thread stays, or it
+ *    has just ended, and its run keeps the thread for a gap.
+ *
+ * What is outside that argument is a thread that cannot be started, or that dies. Either says that
+ * nobody is looking, so the next unit recorded, an inner one included, starts another; the units
+ * already open have no heartbeat until then.
+ *
+ * **Why it waits for the runs and not only for the open units.** Ending at the first look that finds
+ * nothing open would let go five seconds sooner, and would tie the looks to the units: in a loop of
+ * half a second of work and a second of pause, each new thread would look one second after a unit
+ * began, which is always in a pause, and the run would go unnamed however long it lasted. As it is,
+ * whatever a new thread finds was recorded after the one before it ended, so it carries nothing over
+ * and the status is still at most one per period.
+ *
+ * **Why not an executor whose worker times out.** It moves the question without answering it: a
+ * repeating look keeps its worker for ever, so it has to be cancelled when nothing is recorded and
+ * scheduled again by the next unit, which is the same decision over the same state. One delayed look
+ * per run needs no decision, and keeps the worker, and the chain with it, for a period after the
+ * last run began: a minute rather than six seconds.
+ *
  * == What it is not ==
  *
  * **Standard error and never standard output.** The language server speaks its protocol on standard
@@ -50,8 +92,9 @@ import scala.util.control.NonFatal
  *
  * **An observer that cannot break what it observes.** Rendering a unit's detail runs on the
  * heartbeat's thread, from a closure the unit left, and a closure that throws is reported as such
- * on that line rather than propagated; the thread recording a frame only ever conses and writes a
- * map entry. A heartbeat that cannot render a detail costs a line, never a proof.
+ * on that line rather than propagated; the thread recording a frame only ever conses and swaps a
+ * reference. A heartbeat that cannot render a detail costs a line, never a proof, and one whose
+ * thread the system refuses to start costs the lines and not the unit.
  *
  * **Not a profiler.** The ages are wall-clock times of units still open, not an account of where
  * the time went. A unit that finishes inside one period is never seen.
@@ -99,48 +142,133 @@ object Activity {
     def done: Int = count.get
   }
 
+  /** What one thread is doing: the run it is in, and the units open on it now, the innermost first. */
+  private final case class Track(run: Run, frames: List[Frame])
+
+  /** [[GapSeconds]] as the clock counts. */
+  private val Gap: Long = GapSeconds * 1000000000L
+
+  /**
+   * Everything a register holds, with whether a heartbeat is `looking` at it, as one value.
+   *
+   * One value and not a map beside a flag, because the two are only ever right together: `looking`
+   * is true whenever anything is recorded, and each step below keeps that by itself.
+   */
+  private final case class Held(tracks: Map[Thread, Track], batches: Set[Batch], looking: Boolean) {
+
+    /**
+     * With `frame` open on `thread`. An outermost unit continues the thread's run when the last one
+     * ended under a gap ago, and starts one otherwise.
+     */
+    def opened(thread: Thread, frame: Frame): Held = {
+      val track = tracks.get(thread)
+        .filter(last => last.frames.nonEmpty || frame.started - last.run.lastEnded <= Gap)
+        .getOrElse(Track(Run(frame.started, 0, frame.started), Nil))
+      copy(tracks = tracks.updated(thread, track.copy(frames = frame :: track.frames)), looking = true)
+    }
+
+    /**
+     * With the innermost unit of `thread` ended at `now`. The thread is always here: its units close
+     * in the order they nest, and only a track with none open is ever let go.
+     */
+    def closed(thread: Thread, now: Long): Held = {
+      val track = tracks(thread)
+      val outer = track.frames.drop(1)
+      val run = if (outer.isEmpty) track.run.copy(finished = track.run.finished + 1, lastEnded = now) else track.run
+      copy(tracks = tracks.updated(thread, Track(run, outer)))
+    }
+
+    /** With `batch` open. */
+    def opened(batch: Batch): Held = copy(batches = batches + batch, looking = true)
+
+    /** With `batch` ended. */
+    def closed(batch: Batch): Held = copy(batches = batches - batch)
+
+    /**
+     * Without the runs whose thread went idle for longer than a gap, which are over: what is left is
+     * the threads busy recently rather than every thread that ever recorded.
+     */
+    def lapsed(now: Long): Held = {
+      val recent = tracks.filter { case (_, track) => track.frames.nonEmpty || now - track.run.lastEnded <= Gap }
+      if (recent.size == tracks.size) this else copy(tracks = recent)
+    }
+
+    /** What is left at `now`, with nobody looking if that is nothing. */
+    def rested(now: Long): Held = {
+      val left = lapsed(now)
+      if (left.tracks.isEmpty && left.batches.isEmpty) left.unwatched else left
+    }
+
+    /** With nobody looking. */
+    def unwatched: Held = copy(looking = false)
+  }
+
   /**
    * The open units of every thread, and the open batches.
    *
    * A class rather than state in the object, so a test can build one over a clock it controls and
    * read what a heartbeat would print without waiting a period or sharing the process's register.
+   *
+   * `beat` starts a thread that looks at the register it is given. It is called on the thread that
+   * recorded something nobody was looking at, once for each time that happens. A register without
+   * one is looked at by whoever holds it, and since it could not start another thread it lets none
+   * end.
    */
-  final class Register(val clock: () => Long) {
-    private val stacks = new ConcurrentHashMap[Thread, List[Frame]]
-    private val runs = new ConcurrentHashMap[Thread, Run]
-    private val batches = ConcurrentHashMap.newKeySet[Batch]()
-    private val gap = GapSeconds * 1000000000L
+  final class Register(val clock: () => Long, beat: Option[Register => Unit] = None) {
+    private val held = new AtomicReference(Held(Map.empty, Set.empty, looking = false))
 
     /** `body`, recorded as the unit `what` on this thread for as long as it runs. */
     def within[A](what: String, detail: () => String)(body: => A): A = {
       val thread = Thread.currentThread
-      val outer = Option(stacks.get(thread)).getOrElse(Nil)
-      val now = clock()
-      // An outermost unit continues the thread's run when the last one ended under a gap ago, and
-      // starts one otherwise. Only this thread writes its own entries, in both maps.
-      val run =
-        if (outer.nonEmpty) None
-        else {
-          val current = Option(runs.get(thread)).filter(previous => now - previous.lastEnded <= gap)
-            .getOrElse(Run(now, 0, now))
-          runs.put(thread, current)
-          Some(current)
-        }
-      stacks.put(thread, Frame(what, detail, now) :: outer)
-      try body
-      finally {
-        if (outer.isEmpty) stacks.remove(thread) else stacks.put(thread, outer)
-        run.foreach(current => runs.put(thread, current.copy(finished = current.finished + 1, lastEnded = clock())))
+      val frame = Frame(what, detail, clock())
+      val before = held.getAndUpdate(_.opened(thread, frame))
+      try {
+        watched(before)
+        body
+      } finally {
+        val now = clock()
+        held.updateAndGet(_.closed(thread, now)); ()
       }
     }
 
     /** `body`, given a batch of `total` items that is open for as long as it runs. */
     def batch[A](title: String, total: Int)(body: Batch => A): A = {
-      val opened = new Batch(title, total, clock())
-      batches.add(opened)
-      try body(opened)
-      finally { batches.remove(opened); () }
+      val batch = new Batch(title, total, clock())
+      val before = held.getAndUpdate(_.opened(batch))
+      try {
+        watched(before)
+        body(batch)
+      } finally { held.updateAndGet(_.closed(batch)); () }
     }
+
+    /**
+     * Starts a heartbeat if nobody was looking `before` the step just taken, which says that
+     * somebody is.
+     *
+     * Everything thrown is caught, errors included, because the one to expect is one: a system out
+     * of threads answers `Thread.start` with `OutOfMemoryError`. The unit this is called for goes
+     * on, and the next one tries again.
+     */
+    private def watched(before: Held): Unit =
+      if (!before.looking) beat.foreach { start =>
+        try start(this)
+        catch { case _: Throwable => unwatched() }
+      }
+
+    /** Says that nobody is looking, for a heartbeat that did not start or did not end by [[letGo]]. */
+    private[theories] def unwatched(): Unit = { held.updateAndGet(_.unwatched); () }
+
+    /**
+     * Whether the heartbeat that asks is to end, because nothing is recorded any more.
+     *
+     * Deciding it and saying that nobody is looking are one step, so what is recorded next finds
+     * that said, and starts another.
+     */
+    private[theories] def letGo(): Boolean =
+      beat.nonEmpty && {
+        val now = clock()
+        !held.updateAndGet(_.rested(now)).looking
+      }
 
     /**
      * What a heartbeat prints now: nothing when every open batch, and every busy thread's run, is
@@ -153,17 +281,10 @@ object Activity {
      */
     def status(period: Long): Vector[String] = {
       val now = clock()
-      // A run whose thread went idle for longer than a gap is over, and this is where it is let go,
-      // so the map holds the threads busy recently rather than every thread that ever recorded.
-      runs.asScala.foreach { case (thread, run) =>
-        if (!stacks.containsKey(thread) && now - run.lastEnded > gap) runs.remove(thread, run)
-      }
-      val open = batches.asScala.toVector.sortBy(_.started)
-      val busy = stacks.asScala.toVector
-        .collect { case (thread, frames) if frames.nonEmpty =>
-          val run = Option(runs.get(thread)).filter(_.started <= frames.last.started)
-          (thread, frames, run.fold(frames.last.started)(_.started), run.fold(0)(_.finished))
-        }
+      val Held(tracks, batches, _) = held.updateAndGet(_.lapsed(now))
+      val open = batches.toVector.sortBy(_.started)
+      val busy = tracks.toVector
+        .collect { case (thread, Track(run, frames)) if frames.nonEmpty => (thread, frames, run.started, run.finished) }
         .sortBy(_._3)
       val oldest = (open.map(_.started) ++ busy.map(_._3)).minOption
       oldest match {
@@ -227,7 +348,8 @@ object Activity {
 
   /**
    * The thread that prints a register's status once per period, on its own and as a daemon, so it
-   * never keeps a JVM alive.
+   * never keeps a JVM alive. It ends when the register lets it go, so that it does not keep a class
+   * loader alive either.
    */
   final class Heartbeat(register: Register, period: Long, out: PrintStream) extends Thread("symbolum-heartbeat") {
     setDaemon(true)
@@ -240,11 +362,20 @@ object Activity {
      */
     override def run(): Unit =
       try looked(Never)
-      catch { case _: InterruptedException => () }
+      catch {
+        case ended: Throwable =>
+          // Not let go but interrupted, or killed by what it rendered: the register is told, or it
+          // would go on saying that somebody is looking.
+          register.unwatched()
+          ended match {
+            case _: InterruptedException => ()
+            case failure => throw failure
+          }
+      }
 
     private val Never = Long.MinValue
 
-    /** One look, then the next, carrying when a line was last printed. */
+    /** One look, then the next until the register lets go, carrying when a line was last printed. */
     @tailrec private def looked(printed: Long): Unit = {
       Thread.sleep(math.min(period / 1000000L, 1000L).max(1L))
       val now = register.clock()
@@ -256,35 +387,33 @@ object Activity {
             lines.foreach(out.println)
             lines.nonEmpty
           } catch { case NonFatal(_) => false }
-      looked(if (printedNow) now else printed)
+      if (!register.letGo()) looked(if (printedNow) now else printed)
     }
   }
 
-  /** The process's register, over the JVM's monotonic clock. */
-  val register: Register = new Register(() => System.nanoTime())
-
   /**
-   * Started the first time anything is recorded, and only if the period is not `0`. With the
-   * heartbeat off nothing is recorded either, since nobody would read it: a run is let go by the
-   * status that finds it idle, so recording with no status would keep one per thread for the life
-   * of the process.
+   * This process's period, read when something is first recorded. With none nothing is recorded
+   * either, since nobody would read it: a run is let go by the look that finds it over, so recording
+   * with nobody looking would keep one per thread for the life of the process.
    */
-  private lazy val heartbeat: Option[Heartbeat] =
-    periodFrom(Option(System.getProperty(HeartbeatProperty))).map { period =>
-      val beating = new Heartbeat(register, period, System.err)
-      beating.start()
-      beating
-    }
+  private lazy val period: Option[Long] = periodFrom(Option(System.getProperty(HeartbeatProperty)))
+
+  /** Where every heartbeat of this process prints: standard error as it was when the first started. */
+  private lazy val out: PrintStream = System.err
+
+  /** The process's register, over the JVM's monotonic clock. */
+  val register: Register =
+    new Register(() => System.nanoTime(), Some(looked => period.foreach(new Heartbeat(looked, _, out).start())))
 
   /** `body`, recorded in the process's register as the unit `what`, with `detail` printed if it runs long. */
   def within[A](what: String, detail: => String)(body: => A): A =
-    if (heartbeat.isEmpty) body else register.within(what, () => detail)(body)
+    if (period.isEmpty) body else register.within(what, () => detail)(body)
 
   /** `body`, recorded as the unit `what`, with no detail. */
   def within[A](what: String)(body: => A): A =
-    if (heartbeat.isEmpty) body else register.within(what, NoDetail)(body)
+    if (period.isEmpty) body else register.within(what, NoDetail)(body)
 
   /** `body`, given a batch of `total` items in the process's register. */
   def batch[A](title: String, total: Int)(body: Batch => A): A =
-    if (heartbeat.isEmpty) body(new Batch(title, total, 0L)) else register.batch(title, total)(body)
+    if (period.isEmpty) body(new Batch(title, total, 0L)) else register.batch(title, total)(body)
 }

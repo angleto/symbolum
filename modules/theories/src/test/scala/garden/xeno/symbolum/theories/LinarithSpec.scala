@@ -138,7 +138,7 @@ class LinarithSpec extends AnyFlatSpec with Matchers {
     // falsity as its goal, and falsity is a term the caller never wrote. What finished is a search
     // about the denial.
     linarith.prove("!x:real. ~(x = 0)") match {
-      case Left(DoesNotFollow(goal, _, _)) =>
+      case Left(DoesNotFollow(goal, _, _, _, _)) =>
         goal should not be reals.logic.falsity
         reals.show(goal) should include("~")
       case other => fail(s"expected a decision about the denial, got $other")
@@ -151,22 +151,84 @@ class LinarithSpec extends AnyFlatSpec with Matchers {
     // variable, where the decision is the whole answer and nothing is named: a refusal that named
     // every atom would make the distinction empty.
     linarith.prove("!f:real -> real. !x:real. 0 <= f x") match {
-      case Left(refusal @ DoesNotFollow(_, _, unknowns)) =>
+      case Left(refusal @ DoesNotFollow(_, _, unknowns, _, _)) =>
         unknowns.map(reals.show) shouldBe Vector("f x")
         refusal.render(reals.show) should include("decides nothing about the claim")
       case other => fail(s"expected a decision naming its unknowns, got $other")
     }
     linarith.prove("!x:real. 0 <= x") match {
-      case Left(refusal @ DoesNotFollow(_, _, unknowns)) =>
+      case Left(refusal @ DoesNotFollow(_, _, unknowns, _, _)) =>
         unknowns shouldBe empty
         refusal.render(reals.show) should include("decided rather than merely unproved")
       case other => fail(s"expected a decision over a variable, got $other")
     }
     // And a product of variables is an atom of the fragment itself, not an unknown: the products
-    // of the hypotheses are facts about it, so the decision is the procedure's own answer.
+    // of the hypotheses are facts about it. It is named apart, because the sign of `x * x * x` is
+    // not one of those facts and a true claim about it is refused too.
     linarith.prove("!x:real y:real. 0 < x /\\ 0 < y ==> 1 < x * y") match {
-      case Left(DoesNotFollow(_, _, unknowns)) => unknowns shouldBe empty
+      case Left(DoesNotFollow(_, _, unknowns, products, _)) =>
+        unknowns shouldBe empty
+        products.map(reals.show) shouldBe Vector("x * y")
       case other => fail(s"expected a decision over a product of variables, got $other")
+    }
+  }
+
+  it should "call decided only what the linear fragment decides, premises included" in {
+    val decided = "decided rather than merely unproved"
+    def message(text: String): String = linarith.prove(text) match {
+      case Left(refusal) => refusal.render(reals.show)
+      case Right(theorem) => fail(s"$text was proved: ${reals.show(theorem.conclusion)}")
+    }
+
+    // True, each by something outside the fragment. The first two were called decided at `f30553a3`,
+    // where this was seen failing on 2026-12-24: only the atoms of an inequality in the conclusion
+    // were looked at, and neither the premises' nor a product.
+    val outside = Vector(
+      // congruence
+      "(f:real -> real) x < f y ==> ~(x = y)",
+      // the sign of a cube
+      "0 < x * x * x ==> 0 < x:real",
+      // congruence, the unknowns being the conclusion's
+      "x = y:real ==> (f:real -> real) (g x) = f (g y)"
+    )
+    outside.filter(message(_).contains(decided)) shouldBe empty
+    outside.foreach(text => message(text) should include("decides nothing about the claim"))
+
+    // False, and linear over variables from end to end: the search is the whole answer.
+    val inside = Vector(
+      "x <= y:real ==> x < y",
+      "0 < x /\\ x < y ==> y < 2 * x:real",
+      "x + y = 1 ==> x = y:real",
+      "~((x:real) = 0)"
+    )
+    inside.filterNot(message(_).contains(decided)) shouldBe empty
+  }
+
+  it should "speak of the equation it was asked for, and not of the half it stopped at" in {
+    // The first was seen failing on 2026-12-24, told that `x <= y` did not follow. The second is the
+    // same half in a refusal that names a shape.
+    val refusals = Vector("x + y = 1 ==> x = y:real" -> "gives x = y,", "x = y:real ==> x / y = 1" -> "found x / y = 1")
+    refusals.foreach { case (text, said) =>
+      withClue(s"$text: ")(linarith.prove(text).fold(_.render(reals.show), _ => "proved") should include(said))
+    }
+  }
+
+  it should "call decided no denial it did not read whole" in {
+    // True, all three, and linear over variables from end to end. The search is given what a goal
+    // denies as a fact, and it reads a comparison or an equation there: a conjunction or a denial
+    // reaches it as one opaque proposition, so what finished was a search that never saw `x = 0`.
+    // Seen failing on 2026-12-24, all three called decided, while the goal was taken to read under a
+    // denial whenever it read without one.
+    val partly = Vector(
+      "0 < x ==> ~(x = 0 /\\ y = 1:real)",
+      "x < y:real ==> ~(~(x < y))",
+      "0 < x:real ==> 0 < 2 * x /\\ ~(x < 0 /\\ y = 1:real)"
+    )
+    val refusals = partly.map(text => text -> linarith.prove(text).left.map(_.render(reals.show)))
+    refusals.collect { case (text, Right(_)) => text } shouldBe empty
+    refusals.collect { case (text, Left(said)) if said.contains("decided rather than merely unproved") => text } shouldBe empty
+    refusals.foreach { case (text, said) =>
+      withClue(s"$text: ")(said.left.getOrElse("") should include("the denial of one"))
     }
   }
 
@@ -579,6 +641,30 @@ class LinarithSpec extends AnyFlatSpec with Matchers {
       .fold(error => fail(error.message), identity)
 
     Derivation.axiomsOf(theorem).subsetOf(reals.theory.axioms.toSet) shouldBe true
+  }
+
+  "A refusal about variables that stand for terms" should "be put about the terms, whichever case it is" in {
+    // The two that wrap another refusal have no goal that reaches them, since every certificate this
+    // finds is rebuilt, so the function is asked rather than the procedure. `ComplexSpec` asks the
+    // procedure for the rest.
+    val q = force(reals.term("q:real")) match {
+      case free: FVar => free
+      case other => fail(s"not a variable: $other")
+    }
+    def real(text: String): Term = force(reals.term(text))
+    val quotient = real("1 / (a:real)")
+    val before = force(reals.proposition("(q:real) < b"))
+    val after = force(reals.proposition("1 / (a:real) < b"))
+    def put(refusal: LogicError): LogicError = Linarith.restored(Map(q -> quotient), refusal)
+
+    put(DoesNotFollow(before, "LINARITH", Vector(q), Vector(real("q * (c:real)")), relaxed = true)) shouldBe
+      DoesNotFollow(after, "LINARITH", Vector(quotient), Vector(real("1 / a * (c:real)")), relaxed = true)
+    put(BoundReached("Linarith.Facts", 2, 1, before)) shouldBe BoundReached("Linarith.Facts", 2, 1, after)
+    put(NotOfForm("a goal", before)) shouldBe NotOfForm("a goal", after)
+    put(NotRebuilt(before, "LINARITH", NotEqualTo(q, real("q + 1")))) shouldBe
+      NotRebuilt(after, "LINARITH", NotEqualTo(quotient, real("1 / (a:real) + 1")))
+    // the control: with nothing standing for anything, the refusal is the one that was given
+    Linarith.restored(Map.empty, NotOfForm("a goal", before)) shouldBe NotOfForm("a goal", before)
   }
 
   "The theory" should "still assert only the axioms the reals are built on" in {

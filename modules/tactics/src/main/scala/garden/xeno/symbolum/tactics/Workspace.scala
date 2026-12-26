@@ -176,16 +176,22 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
         case entry if entry.status == Status.Incomplete || entry.status == Status.Refused =>
           entry.name -> Imported.Failure(done.name, entry.line)
       }
+      val before = (name: String) => acc.facts.get(name).map(_.document).orElse(acc.failures.get(name).map(_.document))
+      // What a claim here may write and will not find: a declaration that was not accepted there, and
+      // a definition left out below because an earlier import has its name.
+      val missing = done.parsed.declarations.zip(done.report.entries).flatMap { case (declaration, entry) =>
+        val leftOut = entry.made.filterNot(made => definitions.exists(d => d.made == made && before(d.name).isEmpty))
+        (Elaborate.missing(entry, declaration) ++ leftOut.toVector.flatMap(_.gives)).map(_ -> Imported.Failure(done.name, entry.line))
+      }
       // Two imported documents declaring one name: the first is kept, and the second is a problem
       // of this document's imports, since a citation of the name could mean either.
       val ours = (facts.map(_._1) ++ failures.map(_._1)).distinct
-      val before = (name: String) => acc.facts.get(name).map(_.document).orElse(acc.failures.get(name).map(_.document))
       val clash = ours.flatMap(name => before(name).map(other =>
         Problem(line, s"$name is declared in both $other and ${done.name}, which this document imports",
           Some("one of them has to rename it"), None)))
       val fresh = (name: String) => before(name).isEmpty
       (Imported(acc.definitions ++ definitions.filter(d => fresh(d.name)),
-        acc.facts ++ facts.filter(f => fresh(f._1)), acc.failures ++ failures.filter(f => fresh(f._1))),
+        acc.facts ++ facts.filter(f => fresh(f._1)), acc.failures ++ failures.filter(f => fresh(f._1)), missing.toMap ++ acc.missing),
         clashing ++ vocabularyClash ++ clash)
     }
     (imported, problems ++ clashes)

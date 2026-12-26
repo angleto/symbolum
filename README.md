@@ -236,6 +236,11 @@ is the escape from it. What the allowlist keeps out is the mains that regenerate
 you unpacked the tarball. They are still reachable through `bin/symbolum -main`, which is a
 different thing from being offered.
 
+`LICENSE` is at the root of the archive, and `THIRD-PARTY-LICENCES.txt` lists every jar that is
+somebody else's, with its version, its licence and where the text of it is. That list is generated
+when the archive is packaged, and a library it cannot account for stops the packaging: see
+[0105](docs/adr/0105-the-distribution-is-packaged-only-with-the-licences-of-what-it-carries.md).
+
 From a checkout instead of a distribution, each of them is
 `sbt "tactics/runMain garden.xeno.symbolum.tactics.Ask ..."` and its siblings, and the checker and
 the notebook are `published/runMain` with `garden.xeno.symbolum.published.Check` and `...Notebook`,
@@ -831,7 +836,8 @@ solutions.foreach { sol =>
 
 ## Contributing
 
-Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, and for the
+agreement ([CLA.md](CLA.md)) a contributor accepts once, before a first pull request is merged.
 
 ### Development Setup
 
@@ -856,6 +862,11 @@ This project is licensed under the GNU Affero General Public License, version 3 
 any later version (`AGPL-3.0-or-later`) - see the [LICENSE](LICENSE) file for details. Releases up
 to 7.0.4 were published under `GPL-3.0-or-later`; [docs/adr/0068](docs/adr/0068-the-licence-is-agplv3.md)
 records the change and why.
+
+A separate commercial licence is available for whoever cannot or does not want to accept the AGPL's
+obligations: write to angelo@leto.blue. [NOTICE](NOTICE) states both licences and
+names the files here that stay under a licence of their own, and [docs/adr/0104](docs/adr/0104-a-second-licence-is-the-authors-to-grant-and-a-contribution-needs-an-agreement.md)
+records the decision.
 
 ## Acknowledgments
 

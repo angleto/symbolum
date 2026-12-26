@@ -58,20 +58,36 @@ final class Cyclotomic private (val order: Int, val coefficients: Vector[BigRati
    *
    * The extended Euclidean algorithm on this element's polynomial and `Phi(order)`: the cyclotomic
    * polynomial is irreducible over the rationals, so their greatest common divisor is a non-zero
-   * constant for every non-zero element, and the cofactor of the element is its inverse.
+   * constant for every non-zero element, and the cofactor of the element is its inverse. What it
+   * costs is estimated by [[Cyclotomic.inverseCost]] and not here: this does the work it is asked.
    */
   def inverse: Option[Cyclotomic] =
     if (isZero) None
     else {
-      val modulus = Cyclotomic.phi(order).map(BigRational(_))
-      val (g, s) = Cyclotomic.euclid(Cyclotomic.trim(coefficients), modulus)
-      // `g` is a non-zero constant by irreducibility; dividing by it makes `s * this = 1`.
-      val scale = BigRational.One.over(g.head).get
-      Some(Cyclotomic.reduced(order, s.map(_ * scale)))
+      val (cofactor, constant) = Cyclotomic.euclid(Cyclotomic.trim(numerators), Cyclotomic.phi(order))
+      // `cofactor * numerators = constant`, and the element is `numerators / denominator`.
+      Some(Cyclotomic.reduced(order, cofactor.map(c => BigRational(c * denominator, constant))))
     }
 
-  /** The largest coefficient size in bits, which is what the next product's cost grows with. */
-  def bits: Long = coefficients.iterator.map(_.bits).foldLeft(0L)(math.max)
+  /** The least common denominator of the coefficients. */
+  lazy val denominator: BigInt =
+    coefficients.foldLeft(BigInt(1))((l, c) => l / l.gcd(c.denominator) * c.denominator)
+
+  /** The coefficients over [[denominator]]. */
+  private def numerators: Vector[BigInt] = coefficients.map(c => c.numerator * (denominator / c.denominator))
+
+  /**
+   * The sum of the absolute values of the coefficients' numerators over [[denominator]].
+   *
+   * This and not the largest coefficient is what the estimates are made from, because it is what an
+   * operation multiplies: before reduction the weight of a product is at most the product of the
+   * weights, and every conjugate of the numerator is at most the weight in absolute value, so its
+   * norm is at most the weight to the power of the degree.
+   */
+  lazy val weight: BigInt = numerators.foldLeft(BigInt(0))((sum, n) => sum + n.abs)
+
+  /** The larger size in bits of [[denominator]] and [[weight]], a bound on every coefficient's. */
+  def bits: Long = math.max(denominator.bitLength, weight.bitLength).toLong
 
   /** The same element written in a field of an order this one divides. */
   def lift(target: Int): Cyclotomic =
@@ -125,6 +141,87 @@ object Cyclotomic {
    */
   def degree(order: Int): Int = phi(order).length - 1
 
+  /**
+   * What an operation is estimated to cost, before it is done.
+   *
+   * @param bits
+   *   an upper bound on the size of the result, its `bits`
+   * @param products
+   *   how many products of two integers of that size the operation costs as much as
+   */
+  final case class Cost(bits: Long, products: Long) {
+
+    /** The estimate in steps on one machine word: a product of two integers of `w` words takes `w * w`. */
+    def work: BigInt = {
+      val words = BigInt(bits / 32 + 1)
+      BigInt(products) * words * words
+    }
+  }
+
+  /**
+   * What an operation on two fractions costs, in products of their integers: the greatest common
+   * divisor that puts the result back in lowest terms goes over every word once for every bit or two
+   * it takes off, which is some tens of times what the product took.
+   */
+  private val Fraction = 64L
+
+  /** The cost of `a + b` and of `a - b`: one pass over the coefficients, over a common denominator. */
+  def sumCost(a: Cyclotomic, b: Cyclotomic): Cost = {
+    val order = lcm(a.order, b.order)
+    Cost(sumBits(a.bits, a.denominator, b.bits, b.denominator) + growth(order), Fraction * degree(order))
+  }
+
+  /**
+   * The size of `p / c + q / d`, from the sizes of the two fractions and their denominators: the
+   * denominators multiply, and each numerator is multiplied by the other's.
+   */
+  private[symbolum] def sumBits(p: Long, c: BigInt, q: Long, d: BigInt): Long =
+    if (c == d) math.max(p, q) + 1 else math.max(p + d.bitLength, q + c.bitLength) + 1
+
+  /**
+   * The cost of `a * b`. The sizes add, and so do the bits a reduction can put on top; the products
+   * are one for each pair of coefficients that are not zero, and those of the reduction, which are
+   * none when the highest exponent stays below the degree.
+   */
+  def productCost(a: Cyclotomic, b: Cyclotomic): Cost = {
+    val order = lcm(a.order, b.order)
+    val d = degree(order)
+    // A lift that stays below the degree moves the coefficients and reduces nothing, which is every
+    // lift of a rational and every lift between powers of two; any other can fill the whole basis.
+    def lifted(c: Cyclotomic): (Int, Int) = {
+      val top = c.coefficients.lastIndexWhere(!_.isZero) * (order / c.order)
+      if (top < d) (top, c.coefficients.count(!_.isZero)) else (d - 1, d)
+    }
+    val ((topA, termsA), (topB, termsB)) = (lifted(a), lifted(b))
+    val reduction = if (topA + topB < d) 0L else d.toLong * phi(order).count(_ != 0)
+    Cost(a.bits + b.bits + growth(order), Fraction * (termsA.toLong * termsB + reduction))
+  }
+
+  /**
+   * The cost of `a.inverse`, which is not that of a product.
+   *
+   * The inverse of `A / D` is `D` times the product of the other conjugates of `A`, over the norm of
+   * `A`. The norm is a product of `d` numbers of absolute value at most `A`'s weight, `d` the degree,
+   * and the product of the conjugates has at most that weight before it is reduced, so the inverse
+   * can have `d` times the bits the element has. That factor is what an estimate made from the
+   * operands' sizes alone does not see.
+   *
+   * There are up to `d` divisions, each of two passes over a remainder and a cofactor that have `d`
+   * coefficients or so between them, with two products of integers for a coefficient, and as much
+   * again to take the common factor out: eight for each of the `d * d`.
+   */
+  def inverseCost(a: Cyclotomic): Cost = {
+    val d = degree(a.order).toLong
+    Cost(a.denominator.bitLength + d * a.weight.bitLength + growth(a.order), 8 * d * d)
+  }
+
+  /**
+   * The bits a reduction by `Phi(order)` can add to a weight. A power of the root of unity written in
+   * the basis has a weight of at most the order: computed for every power at every order up to
+   * `Exact.MaxOrder`, on 2026-12-25, and not proved past it.
+   */
+  private def growth(order: Int): Long = BigInt(order).bitLength.toLong
+
   private def reduced(order: Int, polynomial: Vector[BigRational]): Cyclotomic = {
     val modulus = phi(order)
     val d = modulus.length - 1
@@ -172,52 +269,69 @@ object Cyclotomic {
     Math.multiplyExact(a / g, b)
   }
 
-  private[symbolum] def trim(p: Vector[BigRational]): Vector[BigRational] = {
-    val last = p.lastIndexWhere(!_.isZero)
-    p.take(last + 1)
-  }
+  private def trim(p: Vector[BigInt]): Vector[BigInt] = p.take(p.lastIndexWhere(_ != 0) + 1)
 
-  /** `(g, s)` with `g = gcd(a, m)` and `s * a = g` modulo `m`, over the rationals. */
-  private def euclid(a: Vector[BigRational], m: Vector[BigRational]): (Vector[BigRational], Vector[BigRational]) = {
+  /**
+   * `(s, g)` with `g` a constant and `s * a = g` modulo `m`, for an `a` that is not zero and an
+   * irreducible `m` of higher degree.
+   *
+   * == Integers, with the common factor taken out at every step ==
+   *
+   * Over the rationals the textbook algorithm is the same dozen lines, and it is what stood here until
+   * 2026-12-25. Its remainders are right and their coefficients are not small: each remainder is a
+   * constant times one that nobody would call large, the constant of two steps ago multiplies into
+   * the next, and with a hundred steps the constants are all the work there is. Measured that day on
+   * a divisor of fourteen bits at order 176, they reached 29 314 bits where the remainders themselves
+   * need 1 004 and the inverse has 266: the old sequence took 240 seconds of CPU on a CI runner, and
+   * this one 72 milliseconds on another machine.
+   *
+   * Here a division multiplies through by the leading coefficient instead of dividing by it, and what
+   * a remainder and its cofactor then have in common is divided out of both, which leaves
+   * `s * a = r` modulo `m` true. The subresultants bound what is left, and they have the size of the
+   * inverse at its largest, which is what [[inverseCost]] estimates. Dividing by the factor their
+   * theory gives, without looking for a common one, was measured beside this on ten such divisors:
+   * between 0.6 and 2.3 times the time, with coefficients of 990 bits where these have 105. Rational
+   * remainders made monic are as small as these and ten to fifty times slower, for the greatest
+   * common divisor every one of their operations takes.
+   */
+  private def euclid(a: Vector[BigInt], m: Vector[BigInt]): (Vector[BigInt], BigInt) = {
+
+    /** `l * p - k * x^shift * q`. */
+    def combined(l: BigInt, p: Vector[BigInt], k: BigInt, shift: Int, q: Vector[BigInt]): Vector[BigInt] =
+      trim(Vector.tabulate(math.max(p.length, q.length + shift)) { i =>
+        val kept = if (i < p.length) l * p(i) else BigInt(0)
+        if (i >= shift && i - shift < q.length) kept - k * q(i - shift) else kept
+      })
+
+    /** The remainder of `r` by `by` up to a constant factor, and `s` taken through the same steps. */
     @annotation.tailrec
-    def step(
-      r0: Vector[BigRational],
-      r1: Vector[BigRational],
-      s0: Vector[BigRational],
-      s1: Vector[BigRational]
-    ): (Vector[BigRational], Vector[BigRational]) =
-      if (r1.isEmpty) (r0, s0)
+    def divided(
+      r: Vector[BigInt],
+      s: Vector[BigInt],
+      by: Vector[BigInt],
+      cofactor: Vector[BigInt]
+    ): (Vector[BigInt], Vector[BigInt]) =
+      if (r.length < by.length) (r, s)
       else {
-        val (q, r) = divide(r0, r1)
-        step(r1, r, s1, subtract(s0, multiply(q, s1)))
+        val common = r.last.gcd(by.last)
+        val (l, k, shift) = (by.last / common, r.last / common, r.length - by.length)
+        divided(combined(l, r, k, shift, by), combined(l, s, k, shift, cofactor), by, cofactor)
       }
 
-    step(trim(m), trim(a), Vector.empty, Vector(BigRational.One))
-  }
+    @annotation.tailrec
+    def step(
+      r0: Vector[BigInt],
+      s0: Vector[BigInt],
+      r1: Vector[BigInt],
+      s1: Vector[BigInt]
+    ): (Vector[BigInt], BigInt) =
+      if (r1.length == 1) (s1, r1.head)
+      else {
+        val (r, s) = divided(r0, s0, r1, s1)
+        val content = (r.iterator ++ s.iterator).foldLeft(BigInt(0))(_ gcd _)
+        step(r1, s1, r.map(_ / content), s.map(_ / content))
+      }
 
-  private def divide(a: Vector[BigRational], b: Vector[BigRational]): (Vector[BigRational], Vector[BigRational]) = {
-    val work = a.toArray
-    val db = b.length - 1
-    val lead = b.last
-    val quotient = Array.fill(math.max(0, a.length - db))(BigRational.Zero)
-    for (i <- (a.length - 1) to db by -1) {
-      val c = work(i).over(lead).get
-      quotient(i - db) = c
-      if (!c.isZero) (0 to db).foreach(k => work(i - db + k) = work(i - db + k) - c * b(k))
-    }
-    (trim(quotient.toVector), trim(work.take(db).toVector))
-  }
-
-  private def multiply(a: Vector[BigRational], b: Vector[BigRational]): Vector[BigRational] =
-    if (a.isEmpty || b.isEmpty) Vector.empty
-    else {
-      val out = Array.fill(a.length + b.length - 1)(BigRational.Zero)
-      for (i <- a.indices; j <- b.indices) out(i + j) = out(i + j) + a(i) * b(j)
-      trim(out.toVector)
-    }
-
-  private def subtract(a: Vector[BigRational], b: Vector[BigRational]): Vector[BigRational] = {
-    val n = math.max(a.length, b.length)
-    trim(Vector.tabulate(n)(i => a.lift(i).getOrElse(BigRational.Zero) - b.lift(i).getOrElse(BigRational.Zero)))
+    step(m, Vector.empty, a, Vector(BigInt(1)))
   }
 }

@@ -1,0 +1,5 @@
+The Public Suffix List is subject to the terms of the Mozilla Public License, v. 2.0. A copy of that
+licence is at https://mozilla.org/MPL/2.0/.
+
+Guava carries the list's data compiled into com.google.thirdparty.publicsuffix.PublicSuffixPatterns.
+The list in source form is at https://publicsuffix.org/list/public_suffix_list.dat.

@@ -221,14 +221,55 @@ object Model {
 
   /**
    * The rounding of one correctly rounded operation, half a unit in the last place. A whole unit is
-   * charged for the functions of `math`, which promise no better than that.
+   * charged for the functions of `math`, which promise no better than that. Never nought, which
+   * half the least `Double` would round to, so that a product near `1e-313` is not called exact.
    */
-  private def rounding(value: Double): Double = math.ulp(value) / 2
+  private def rounding(value: Double): Double = math.max(math.ulp(value) / 2, Double.MinPositiveValue)
 
-  /** A sum. A sum that is nought was not rounded, which is what keeps `x - x` exact. */
+  /**
+   * The rounding of an operation whose remainder is at hand, which is nought where the remainder is.
+   *
+   * An error of nought is a statement that the value is the real, and it is what
+   * `Evaluate.compared` needs before it lets two reals of one value refute a claim, so `4 + 1` and
+   * `1 * 1` have to be able to say it. Charging every operation half a unit was harmless while a
+   * coincidence was taken for equality whatever the errors were, and stopped being so then.
+   */
+  private def rounding(value: Double, remainder: Double): Double =
+    if (remainder == 0.0) 0.0 else rounding(value)
+
+  /**
+   * What an operation inherits from its arguments, never nought where one of them has an error.
+   *
+   * Two errors multiply, and one is divided by the square of a size, so a bound that is not nought
+   * can leave the range of a `Double`: `x + exp (-x) - x` is nought to within `8e-15` at `x = 93.4`,
+   * and to the thirtieth power that is `1e-424`, which reads as an error of nought and calls the
+   * power exactly nought. The least `Double` is a bound there, being more than what was lost.
+   */
+  private def inherited(moved: Double, arguments: Quantity*): Double =
+    if (moved == 0.0 && arguments.exists(_.error > 0.0)) Double.MinPositiveValue else moved
+
+  /**
+   * The magnitude above which the remainder of a product is itself a `Double`. The remainder is a
+   * multiple of the product's last place squared, some 106 binary places under it, and the least
+   * `Double` is `2^-1074`; under this a remainder of nought may be one that underflowed.
+   */
+  private val Remaindered: Double = math.pow(2.0, -960)
+
+  /** `left * right - product`, or not a number where a `Double` could not hold it. */
+  private def remainder(left: Double, right: Double, product: Double): Double =
+    if (left == 0.0 || right == 0.0) -product
+    else if (product.abs < Remaindered) Double.NaN
+    else java.lang.Math.fma(left, right, -product)
+
+  /**
+   * A sum, whose remainder Knuth's two-sum gives exactly in `Double` whatever the two magnitudes
+   * are. A sum that is nought was not rounded, which is what keeps `x - x` exact.
+   */
   private def added(left: Quantity, right: Quantity): Option[Quantity] = {
     val sum = left.value + right.value
-    Quantity.within(sum, left.error + right.error + (if (sum == 0.0) 0.0 else rounding(sum)))
+    val taken = sum - left.value
+    val lost = (left.value - (sum - taken)) + (right.value - taken)
+    Quantity.within(sum, left.error + right.error + rounding(sum, lost))
   }
 
   /** `1 / x`, with no value where the argument is not told apart from nought. */
@@ -238,13 +279,30 @@ object Model {
     else if (size <= argument.error) None
     else {
       val inverse = 1.0 / argument.value
-      Quantity.within(inverse, argument.error / (size * (size - argument.error)) + rounding(inverse))
+      Quantity.within(
+        inverse,
+        // Divided twice and not by the product of the two sizes, which is infinite from `1e155` up
+        // and would leave the error at nought.
+        inherited(argument.error / size / (size - argument.error), argument) +
+          rounding(inverse, remainder(inverse, argument.value, 1.0))
+      )
     }
   }
 
   /** A function of `math` of a real, whose value moves by at most `moved` over the argument's error. */
   private def computed(value: Double, moved: Double): Option[Quantity] =
     Quantity.within(value, moved + math.ulp(value))
+
+  /**
+   * The same, except at the one argument where the function takes a value a `Double` holds.
+   *
+   * A claim that is false only where a bound is attained is false exactly there: `1 - x * x / 2 <
+   * cos x` fails at nought and nowhere else, and a unit charged to `cos 0` hides it.
+   */
+  private def attaining(argument: Quantity, at: Double, value: Quantity)(
+    elsewhere: => Option[Quantity]
+  ): Option[Quantity] =
+    if (argument.value == at && argument.error == 0.0) Some(value) else elsewhere
 
   /**
    * A value as a reader checks it, which is the last place a constructor name belongs.
@@ -514,10 +572,14 @@ object Model {
       // The arithmetic of `Modular`, each read off the definition it is introduced by, and each
       // **total exactly where the definition is**. Quotient and remainder at a zero modulus are
       // `0` and `m`, which `DivAtZero` and `ModAtZero` prove. The greatest common divisor of `0`
-      // and `0` and the valuation outside `1 < p` and `0 < n` are a choice over an empty set,
+      // and `0`, and the valuation at `p = 1` or at `n = 0`, are a choice over an empty set,
       // about which nothing is provable, so they have **no value** here: any number would let
       // this model refute a statement the chain cannot refute, which is the one output an
       // untrusted model must never produce.
+      //
+      // The valuation at `p = 0` and `0 < n` has no value here either, and there the definition
+      // does determine one, `0`: `0^0` is one and divides `n`, and `0^1` does not. Leaving it out is
+      // safe, since a point without a value is skipped and refutes nothing.
       Peano.Exponentiation -> onWholePair((base, exponent) =>
         Option.when(exponent <= Terms && base.bitLength.toLong * exponent.toLong <= Bits)(
           Whole(base.pow(exponent.toInt))
@@ -588,13 +650,18 @@ object Model {
         // The angle jumps by a whole turn across the positive axis, so a point not told apart from
         // it has no value unless it is exactly on it.
         val jump = re.value > 0 && im.value.abs <= im.error && im.error > 0
-        Option.when(size > slack && !jump && turned < 2 * math.Pi)(turned)
-          .flatMap(computed(_, 2 * slack / (size - slack) + math.ulp(2 * math.Pi)))
+        // On the positive axis exactly, the angle is nought exactly.
+        if (re.value > re.error && im.value == 0.0 && im.error == 0.0) Some(Quantity.Zero)
+        else
+          Option.when(size > slack && !jump && turned < 2 * math.Pi)(turned)
+            .flatMap(computed(_, 2 * slack / (size - slack) + math.ulp(2 * math.Pi)))
       },
       // The root that is not negative, where there is one; `complex_norm` unfolds to it.
       Root.SquareRoot -> unary { argument =>
         val root = math.sqrt(argument.value)
-        if (argument.error == 0.0) Option.when(argument.value >= 0)(root).flatMap(Quantity.rounded)
+        if (argument.error == 0.0)
+          Option.when(argument.value >= 0)(root)
+            .flatMap(value => Quantity.within(value, rounding(value, remainder(value, value, argument.value))))
         else Option.when(argument.value > argument.error)(root).flatMap(computed(_, argument.error / root))
       },
       // The magnitudes and the transcendental functions, as good as a `Double` and no better,
@@ -609,17 +676,23 @@ object Model {
         Quantity.within(left.value min right.value, left.error max right.error)),
       Magnitude.AbsName -> unary(argument => Quantity.within(argument.value.abs, argument.error)),
       Circle.PiName -> Quantity.rounded(math.Pi).get,
-      Transcendental.Sine -> unary(argument => computed(math.sin(argument.value), argument.error)),
-      Transcendental.Cosine -> unary(argument => computed(math.cos(argument.value), argument.error)),
+      Transcendental.Sine -> unary(argument =>
+        attaining(argument, 0.0, Quantity.Zero)(computed(math.sin(argument.value), argument.error))),
+      Transcendental.Cosine -> unary(argument =>
+        attaining(argument, 0.0, Quantity.One)(computed(math.cos(argument.value), argument.error))),
       // Never nought, so a nought is an underflow and not the exponential: `exp (-845)` is `0.0`
       // in a `Double`, and a model answering with it refuted `EXP_POSITIVE` on 2026-12-11.
       Transcendental.Exponential -> unary { argument =>
         val power = math.exp(argument.value)
-        Option.when(power != 0.0)(power).flatMap(computed(_, power * math.expm1(argument.error)))
+        attaining(argument, 0.0, Quantity.One)(
+          Option.when(power != 0.0)(power).flatMap(computed(_, power * math.expm1(argument.error)))
+        )
       },
       Transcendental.Logarithm -> unary(argument =>
-        Option.when(argument.value > argument.error)(math.log(argument.value))
-          .flatMap(computed(_, argument.error / (argument.value - argument.error)))
+        attaining(argument, 1.0, Quantity.Zero)(
+          Option.when(argument.value > argument.error)(math.log(argument.value))
+            .flatMap(computed(_, argument.error / (argument.value - argument.error)))
+        )
       ),
       Peano.EmbeddingName -> onWhole(embedded),
       Series.PowerName -> Mapping(real, {
@@ -692,7 +765,11 @@ object Model {
     else
       Quantity.within(
         product,
-        left.value.abs * right.error + right.value.abs * left.error + left.error * right.error + rounding(product)
+        inherited(
+          left.value.abs * right.error + right.value.abs * left.error + left.error * right.error,
+          left,
+          right
+        ) + rounding(product, remainder(left.value, right.value, product))
       )
   }
 
@@ -700,12 +777,37 @@ object Model {
   private def raised(base: Quantity, exponent: BigInt): Option[Value] =
     if (exponent < 0 || exponent > Terms) None
     else if (exponent == 0) Some(Quantity.One)
-    else {
-      val power = math.pow(base.value, exponent.toDouble)
-      if (base.value == 0.0) Quantity.within(0.0, math.pow(base.error, exponent.toDouble))
-      else if (power == 0.0) None
-      else computed(power, power.abs * math.expm1(exponent.toDouble * math.log1p(base.error / base.value.abs)))
+    else if (base.value == 0.0) Quantity.within(0.0, inherited(math.pow(base.error, exponent.toDouble), base))
+    else
+      squared(base, exponent.toInt).orElse {
+        val power = math.pow(base.value, exponent.toDouble)
+        Option.when(power != 0.0)(power)
+          .flatMap(computed(_, power.abs * math.expm1(exponent.toDouble * math.log1p(base.error / base.value.abs))))
+      }
+
+  /**
+   * `base ^ exponent` where a `Double` holds it, by squaring, and nothing as soon as a step rounds.
+   *
+   * `math.pow` does not say when it was exact, and a claim false only where a power is attained,
+   * `x < 0 ==> ~(Power x 2 = 1)` at minus one, wants to know. Every step here has fewer digits than
+   * the power it is a factor of, so none rounds where the power is held; and a sample has fifty-three
+   * digits, so off the ties the first square ends it.
+   */
+  private def squared(base: Quantity, exponent: Int): Option[Quantity] = {
+    def exact(product: Option[Quantity]): Option[Quantity] = product.filter(_.error == 0.0)
+
+    @annotation.tailrec
+    def go(running: Quantity, square: Quantity, left: Int): Option[Quantity] = {
+      val taken = if (left % 2 == 1) exact(multiplied(running, square)) else Some(running)
+      if (left == 1) taken
+      else (taken, exact(multiplied(square, square))) match {
+        case (Some(next), Some(twice)) => go(next, twice, left / 2)
+        case _ => None
+      }
     }
+
+    exact(Some(base)).flatMap(go(Quantity.One, _, exponent))
+  }
 
   /**
    * `z ^ exponent` by its recurrence, `z ^ 0 = 1` and `z ^ (n + 1) = z z ^ n`, declining past

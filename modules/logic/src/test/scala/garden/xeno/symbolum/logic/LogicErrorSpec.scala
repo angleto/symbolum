@@ -203,6 +203,30 @@ class LogicErrorSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  "A search not given every fact" should "never be a decision, and say which facts it was not given" in {
+    val goal = Term.variable("goal", Type.Bool)
+    val missing = Term.variable("missing", Type.Bool)
+    val reasons: Vector[LogicError] = Vector(
+      DoesNotFollow(goal, "LINARITH"),
+      BoundReached("a limit", 1, 0, goal),
+      SyntaxError("a text that does not read", 0)
+    )
+    reasons.map(_.standing).distinct should contain theSameElementsAs Standing.values.toSeq
+    reasons.map(LeftOut.of(Vector(missing), _)).foreach { refusal =>
+      withClue(s"$refusal: ") {
+        LogicError.decided(Left(refusal)) shouldBe false
+        refusal.message should include("left out missing")
+        refusal.message should not include "decided rather than merely unproved"
+      }
+    }
+    // The control: the first reason does say it alone, so its absence above is the wrapper's doing.
+    reasons.head.message should include("decided rather than merely unproved")
+    // Nothing left out is no wrapper, and two of them are one naming both.
+    LeftOut.of(Vector.empty, reasons.head) shouldBe reasons.head
+    LeftOut.of(Vector(goal), LeftOut.of(Vector(missing), reasons.head)) shouldBe
+      LeftOut(Vector(goal, missing), reasons.head)
+  }
+
   "A certificate found and not rebuilt" should "never be a decision, whatever the step that refused says" in {
     // The refusal exists because its reason is usually a decision about the wrong thing: RING
     // deciding that the assembled combination is not the goal's difference, which is a statement

@@ -141,6 +141,13 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     val atom = force(reals.term("0:real < x"))
     Remedy.of(reals, DoesNotFollow(atom, "LINARITH", Vector(atom))) shouldBe a[RestateTheProblem]
     Remedy.of(reals, DoesNotFollow(atom, "LINARITH")) shouldBe a[Settled]
+    // A product, and naturals read as reals, are the fragment's own way of not reading a goal as it
+    // is; and a search that was not given a fact settles nothing, whatever it answered.
+    Remedy.of(reals, DoesNotFollow(atom, "LINARITH", products = Vector(atom))) shouldBe a[RestateTheProblem]
+    Remedy.of(reals, DoesNotFollow(atom, "LINARITH", relaxed = true)) shouldBe a[RestateTheProblem]
+    Remedy.of(reals, LeftOut(Vector(atom), DoesNotFollow(atom, "LINARITH"))) shouldBe a[RestateTheProblem]
+    // Where the reason has a move of its own, that move is still the one to make.
+    Remedy.of(reals, LeftOut(Vector(atom), BoundReached("Linarith.Facts", 76, 48, atom))) shouldBe a[RaiseALimit]
   }
 
   it should "send a countermodel over bare propositions to a restatement and not to a decision" in {
@@ -682,6 +689,9 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     everyKernelRefusal.map(FromKernel.apply) ++ Vector(
       NotOfForm("an implication", x),
       DoesNotFollow(x, "LINARITH"),
+      // The same search, not given a fact: both arms, a reason that settles and one that does not.
+      LeftOut(Vector(x), DoesNotFollow(x, "LINARITH")),
+      LeftOut(Vector(x), BoundReached("Linarith.Facts", 76, 48, x)),
       // The procedure holds the opposite of the goal as a theorem, which is `Settled` like the one
       // above and for a stronger reason: that one searched a fragment, this one refuted the goal.
       Denied(x, Term.variable("y", realType), "Convergence"),

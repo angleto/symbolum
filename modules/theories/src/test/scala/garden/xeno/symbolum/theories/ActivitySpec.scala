@@ -1,9 +1,13 @@
 package garden.xeno.symbolum.theories
 
 import java.io.{ByteArrayOutputStream, PrintStream}
+import java.lang.ref.WeakReference
+import java.net.URLClassLoader
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.{CountDownLatch, TimeUnit}
+import java.util.concurrent.{ConcurrentLinkedQueue, CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.{AtomicInteger, AtomicLong}
+
+import scala.jdk.CollectionConverters.*
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -226,5 +230,205 @@ class ActivitySpec extends AnyFlatSpec with Matchers {
     printed should include("long")
     printed should include("the claim")
     printed should not include "instant"
+  }
+
+  /** Whether `condition` came to hold within thirty seconds, which is a machine too busy to run a thread. */
+  private def soon(condition: => Boolean): Boolean = {
+    val deadline = System.nanoTime() + 30 * second
+    while (!condition && System.nanoTime() < deadline) Thread.sleep(5)
+    condition
+  }
+
+  it should "end when nothing is recorded, and be started again by the next unit, which gets its line" in {
+    val now = new AtomicLong(0L)
+    val short = second / 50
+    val bytes = new ByteArrayOutputStream
+    val out = new PrintStream(bytes, true, StandardCharsets.UTF_8)
+    val threads = new ConcurrentLinkedQueue[Thread]
+    val register = new Activity.Register(() => now.get, Some { looked =>
+      val beating = new Activity.Heartbeat(looked, short, out)
+      threads.add(beating)
+      beating.start()
+    })
+    /** A unit that grows a period old and stays open until a line names it. */
+    def named(what: String): Boolean = register.within(what, Activity.NoDetail) {
+      now.addAndGet(short)
+      soon(bytes.toString(StandardCharsets.UTF_8).contains(what))
+    }
+
+    named("before") shouldBe true
+    threads should have size 1
+    now.addAndGet(Activity.GapSeconds * second + 1)
+    // Seen failing here on 2026-12-26 with a heartbeat that is never let go, which is what it was
+    // until then: "false was not equal to true".
+    soon(threads.asScala.forall(!_.isAlive)) shouldBe true
+
+    named("after") shouldBe true
+    threads should have size 2
+    now.addAndGet(Activity.GapSeconds * second + 1)
+    soon(threads.asScala.forall(!_.isAlive)) shouldBe true
+  }
+
+  /** A register over a clock the test moves, and how many heartbeats it has started. */
+  private def counted(): (Activity.Register, AtomicLong, AtomicInteger) = {
+    val now = new AtomicLong(0L)
+    val started = new AtomicInteger
+    (new Activity.Register(() => now.get, Some { _ => started.incrementAndGet(); () }), now, started)
+  }
+
+  "A register's heartbeat" should "stay while a unit, a batch or a run is there, and be let go a nanosecond after" in {
+    val gap = Activity.GapSeconds * second
+    val (register, now, started) = counted()
+    register.within("unit", Activity.NoDetail) {
+      now.addAndGet(100 * period)
+      register.letGo() shouldBe false
+    }
+    // Between two units of a run: a thread that ended here would be a new one for each pause.
+    now.addAndGet(gap)
+    register.letGo() shouldBe false
+    now.addAndGet(1)
+    register.letGo() shouldBe true
+
+    register.batch("pass", 2) { _ =>
+      now.addAndGet(100 * period)
+      register.letGo() shouldBe false
+    }
+    register.letGo() shouldBe true
+    started.get shouldBe 2
+  }
+
+  it should "be started by the first unit recorded after it was let go, and by that one only" in {
+    val (register, now, started) = counted()
+    register.within("outer", Activity.NoDetail) {
+      register.within("inner", Activity.NoDetail)(started.get shouldBe 1)
+    }
+    now.addAndGet(Activity.GapSeconds * second + 1)
+    register.letGo() shouldBe true
+    register.batch("pass", 1) { _ =>
+      started.get shouldBe 2
+      register.within("unit", Activity.NoDetail)(started.get shouldBe 2)
+    }
+  }
+
+  it should "cost no unit when it cannot be started, and be tried again by the next one" in {
+    val tried = new AtomicInteger
+    // What `Thread.start` throws where the system is out of threads, twice, and then it starts.
+    val register = new Activity.Register(() => 0L, Some { _ =>
+      if (tried.incrementAndGet() <= 2) throw new OutOfMemoryError("unable to create native thread")
+    })
+    register.within("unit", Activity.NoDetail) {
+      tried.get shouldBe 1
+      register.batch("pass", 1)(_ => tried.get) shouldBe 2
+      register.within("inner", Activity.NoDetail)(tried.get) shouldBe 3
+      register.within("inner", Activity.NoDetail)(tried.get) shouldBe 3
+    }
+  }
+
+  it should "be started again after one that died of what it rendered" in {
+    val now = new AtomicLong(0L)
+    val threads = new ConcurrentLinkedQueue[Thread]
+    val register = new Activity.Register(() => now.get, Some { looked =>
+      val beating = new Activity.Heartbeat(looked, second / 50, new PrintStream(new ByteArrayOutputStream))
+      beating.setUncaughtExceptionHandler((_, _) => ())
+      threads.add(beating)
+      beating.start()
+    })
+    register.within("deep", () => throw new StackOverflowError("a term too deep to print")) {
+      now.addAndGet(second)
+      soon(threads.asScala.forall(!_.isAlive)) shouldBe true
+      threads should have size 1
+      register.within("next", Activity.NoDetail)(threads should have size 2)
+    }
+    threads.asScala.foreach(_.interrupt())
+  }
+
+  /**
+   * The hand-over at which a unit was left without a heartbeat, if one was in the first `handOvers`.
+   *
+   * One thread plays every heartbeat in turn, asking to be let go as fast as it can while one is
+   * alive, and `recorders` threads open and close units over a clock on which every run is over as
+   * soon as it is asked about. So each hand-over is a unit falling beside a heartbeat's end.
+   *
+   * A heartbeat is counted as ended after it was let go, so inside a unit the count of those started
+   * is above it. With two recorders it can be equal for a moment, when the other one has found
+   * nobody looking and is about to start the next, so a unit that finds it equal waits for that one
+   * before it says that there is none.
+   */
+  private def unitAlone(recorders: Int, handOvers: Int): Option[Int] = {
+    val now = new AtomicLong(0L)
+    val started, ended = new AtomicInteger
+    val alone = new AtomicInteger(-1)
+    val step = Activity.GapSeconds * second + 1
+    val register = new Activity.Register(() => now.addAndGet(step), Some { _ => started.incrementAndGet(); () })
+    val deadline = System.nanoTime() + 120 * second
+    def going: Boolean = ended.get < handOvers && alone.get < 0 && System.nanoTime() < deadline
+    // The order matters: read the other way round, a hand-over between the two reads looks like none.
+    def looked: Boolean = { val ends = ended.get; started.get > ends }
+
+    val heartbeat = new Thread(() =>
+      while (going) if (looked && register.letGo()) ended.incrementAndGet(), "every heartbeat")
+    val recording = (1 to recorders).map { index =>
+      new Thread(() => {
+        val pauses = new scala.util.Random(index)
+        while (going) {
+          register.within("unit", Activity.NoDetail) {
+            val seen = ended.get
+            if ((1 to 50).exists { _ => Thread.onSpinWait(); !looked } && !soon(looked)) alone.compareAndSet(-1, seen)
+          }
+          (0 until pauses.nextInt(50)).foreach(_ => Thread.onSpinWait())
+        }
+      }, s"recorder $index")
+    }
+    val threads = heartbeat +: recording
+    threads.foreach { thread => thread.setDaemon(true); thread.start() }
+    threads.foreach(_.join(200000))
+    if (alone.get < 0) withClue("hand-overs before the deadline: ")(ended.get should be >= handOvers)
+    Some(alone.get).filter(_ >= 0)
+  }
+
+  /**
+   * How many hand-overs the race is given: three times the most a wrong version was seen to need.
+   *
+   * Measured on 2026-12-26, on 8 cores at a load above 100, with each of two wrong versions. With the
+   * end in two steps, a check that nothing is recorded and then the word that nobody is looking, one
+   * recorder had a unit alone in every one of 26 runs, at hand-over 35 on average and at 306 at the
+   * latest. With a unit that reads whether somebody is looking and is recorded after that, two
+   * recorders had one in every one of 20 runs, at 17 on average and at 80 at the latest. The other
+   * pairing of each is slower, and missed once in twenty runs of 2000 hand-overs, which is why the
+   * race is run with one recorder and with two.
+   */
+  private val HandOvers = 1000
+
+  it should "leave no unit without a heartbeat, however the unit falls beside the heartbeat's end" in {
+    // Seen failing here on 2026-12-26 with each of the two wrong versions above: "Some(103) was not
+    // equal to None" with the first, "Some(3) was not equal to None" with the second.
+    unitAlone(recorders = 1, HandOvers) shouldBe None
+    unitAlone(recorders = 2, HandOvers) shouldBe None
+  }
+
+  /**
+   * What sbt does with a main: a loader of its own, which nobody holds once the main has returned.
+   * The unit runs through the object's own register, over the JVM's clock, so this waits the gap.
+   */
+  "A class loader whose code recorded a unit" should "be collected once the heartbeat has ended" in {
+    def recorded(): WeakReference[ClassLoader] = {
+      val here = classOf[Activity.Register]
+      val own = here.getName.takeWhile(_ != '$')
+      val classes = here.getProtectionDomain.getCodeSource.getLocation
+      val loader = new URLClassLoader(Array(classes), here.getClassLoader) {
+        override def loadClass(name: String, resolve: Boolean): Class[?] =
+          if (name == own || name.startsWith(own + "$")) Option(findLoadedClass(name)).getOrElse(findClass(name))
+          else super.loadClass(name, resolve)
+      }
+      val activity = loader.loadClass(own)
+      activity.getClassLoader shouldBe loader
+      val unit = activity.getMethod("within", classOf[String], classOf[() => Any])
+      unit.invoke(activity, "a unit of a main", () => "its result") shouldBe "its result"
+      new WeakReference(loader)
+    }
+    val loader = recorded()
+    // Seen failing here on 2026-12-26 on the code before the thread could end: "false was not equal
+    // to true", after the thirty seconds.
+    soon { System.gc(); Option(loader.get).isEmpty } shouldBe true
   }
 }

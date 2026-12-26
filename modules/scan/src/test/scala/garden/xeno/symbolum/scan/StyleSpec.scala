@@ -1,6 +1,4 @@
-package garden.xeno.symbolum.tactics
-
-import garden.xeno.symbolum.scan.Comments
+package garden.xeno.symbolum.scan
 
 import java.nio.file.{Files, Path, Paths}
 import scala.jdk.CollectionConverters.*
@@ -243,13 +241,15 @@ class StyleSpec extends AnyFlatSpec with Matchers {
         "every value of every node"),
     "Activity.scala" ->
       ("what each thread is doing and how far each pass over many items has got, read by a daemon " +
-        "that prints a status line when a unit or a run of them is older than the period: a map from " +
-        "thread to its stack of frames, one from thread to its run of units, a set of open batches " +
-        "and each batch's count. Mutable " +
+        "that prints a status line when a unit or a run of them is older than the period: one " +
+        "`AtomicReference` to an immutable value holding each thread's run and open units, the open " +
+        "batches, and whether that daemon is running, and beside it each batch's count. Mutable " +
         "because a second thread reads what the first is in the middle of, which is the whole " +
-        "point; each thread writes only its own entries, a stack is removed when its outermost unit " +
-        "ends and a run when a status finds its thread idle longer than the gap, so both maps are " +
-        "bounded by the threads busy recently, and nothing they hold decides a result"),
+        "point. One reference and not one per part, because the daemon ends when nothing is " +
+        "recorded and is started by the unit that finds it gone, and a unit recorded between a " +
+        "check and an end would have none. A thread's entry goes when a look finds it idle longer " +
+        "than the gap, so the value is bounded by the threads busy recently, and nothing it holds " +
+        "decides a result"),
     "Cyclotomic.scala" ->
       ("the table of cyclotomic polynomials by order, since `docs/adr/0087`: `Phi(n)` is computed " +
         "by dividing `x^n - 1` by every proper divisor's, recursively, so without it a product at " +

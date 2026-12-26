@@ -64,9 +64,20 @@ final class Session private (
 
   /** Run one more command against the current state. */
   def run(command: Session.Command): Session = Depth.within {
-    val (outcome, next) = surface.apply(state, command)
+    val (outcome, next) = surface.apply(state, command, missing)
     new Session(base, entries :+ Session.Entry(entries.size + 1, command, outcome, next), surface)
   }
+
+  /**
+   * The constants a cell was refused, each with the cell. A later claim that writes one reads it as
+   * a variable, so what a point refutes is a claim nobody wrote; see `Elaborate.within`. Read off the
+   * transcript and not kept in the state, which a refused cell leaves as it was.
+   */
+  private def missing: Map[String, String] =
+    entries.collect {
+      case Session.Entry(cell, Session.Command.Declare(name, _), _: Session.Outcome.Refused, _) => name -> s"in cell $cell"
+      case Session.Entry(cell, Session.Command.Define(name, _), _: Session.Outcome.Refused, _) => name -> s"in cell $cell"
+    }.toMap
 
   /** Read a line and run it, so that a client can hand over what a user typed. */
   def run(line: String): Session =
@@ -499,13 +510,14 @@ object Session {
     source: String => Option[String]
   ) {
 
-    def apply(state: State, command: Command): (Outcome, State) = command match {
+    /** One command against `state`; `missing` is the constants a cell before it was refused, each with the cell. */
+    def apply(state: State, command: Command, missing: Map[String, String]): (Outcome, State) = command match {
       case Command.Declare(name, schema) => declare(state, name, schema)
       case Command.Define(name, body) => define(state, name, body)
       case Command.Assume(name, claim) => assume(state, name, claim)
       case Command.Prove(name, claim) => proving(state, name, claim)
       case Command.Derive(name, step) => deriving(state, name, step)
-      case Command.Theorem(text) => theorem(state, text)
+      case Command.Theorem(text) => theorem(state, missing, text)
       case Command.Import(name) => importing(state, name)
       case Command.Ask(claim) => (report(Ask.of(state, cost, claim)), state)
       case Command.Find(query) => (report(Find.of(state, library, query)), state)
@@ -839,9 +851,9 @@ object Session {
      * What the elaborator answers is kept whole, the price on a theorem it proved and every problem
      * of one it did not, each with its goal, so a session shows what the checker shows.
      */
-    private def theorem(state: State, text: String): (Outcome, State) = {
+    private def theorem(state: State, missing: Map[String, String], text: String): (Outcome, State) = {
       val parsed = Document.read(text)
-      val report = elaborate.within(state.scope, state.named, state.imported, parsed)
+      val report = elaborate.within(state.scope, state.named, state.imported, missing, parsed)
       val syntax = parsed.errors.map(e => Elaborate.Problem(e.line, e.reason, None, None))
       report.entries match {
         case Vector(entry) if entry.kind == Elaborate.Kind.Theorem =>

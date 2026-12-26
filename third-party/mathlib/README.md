@@ -32,10 +32,10 @@ update it.*
 ## Licence and attribution
 
 Mathlib is copyright The mathlib Community and is released under the Apache License, Version 2.0,
-whose text is in `LICENSE` beside this file. This repository is under the GNU GPL v3, which Apache
-2.0 material may be combined into; the combination is under the GPL and the Apache terms continue
-to govern this directory. Nothing here is relicensed and nothing here has been changed: all three
-files are byte-identical to upstream, which is what the hashes above are for.
+whose text is in `LICENSE` beside this file. This repository is under the GNU AGPL, version 3 or
+later, which Apache 2.0 material may be combined into; the combination is under the AGPL and the
+Apache terms continue to govern this directory. Nothing here is relicensed and nothing here has been
+changed: all three files are byte-identical to upstream, which is what the hashes above are for.
 
 Neither file carries a per-file copyright header, unlike most of Mathlib; the project's `LICENSE`
 governs both. The canonical citation, from Mathlib's own `CITATION.md`, is: The mathlib Community,

@@ -96,28 +96,103 @@ final case class NotOfForm(expected: String, found: Term) extends LogicError {
  * false is `Cost.Outcome.Fails`. This says a search finished and found nothing, which is a fact
  * about the question and never about the world.
  *
- * **`unknowns` is what makes that caveat reach the reader**, and it is the goal's atoms that are
- * not variables: a construction the fragment reads as an unknown, `COND p 1 0` or `LIVE t now r`,
- * and a product of unknowns. Until 2026-12-07 the message said "decided rather than merely
- * unproved" over `COND F 1 0 + LIVE u now ls <= 1`, which is true and which a case split on the
- * guard proves, and a reader took the question for closed. With none, the atoms are variables and
- * the sentence above is the whole of it; with some, the message names them and says a fact about
- * them can change the answer. The standing stays `Decided`, because what it reports is unchanged:
- * the search over the fragment finished.
+ * **Three fields are what make that caveat reach the reader**, and [[DoesNotFollow.decides]] is where they are
+ * read: only with all three empty is the goal, as it was written, linear over variables from end to
+ * end, and only then does the message say "decided".
+ *
+ *   - `unknowns`, the terms that are not variables and that the fragment read as if they were:
+ *     `COND p 1 0`, `f x`, in the goal or in a premise. Until 2026-12-07 the message said "decided
+ *     rather than merely unproved" over `COND F 1 0 + LIVE u now ls <= 1`, which is true and which a
+ *     case split on the guard proves, and a reader took the question for closed. Until 2026-12-24
+ *     only the goal's own were looked at, so `f x < f y ==> ~(x = y)`, true by congruence, was still
+ *     called decided.
+ *   - `products` of variables, which the fragment keeps as unknowns beside their factors.
+ *     `0 < x * x * x ==> 0 < x` is true and no linear combination gives it.
+ *   - `relaxed`, that the numbers in question are naturals and were read as real numbers.
+ *     `~(2 * x = 2 * y + 1)` is true and is false of the reals.
+ *
+ * What the search was not given at all is not here but in [[LeftOut]], since any refusal can come
+ * out of a search that left something out. The standing stays `Decided`, because what it reports is
+ * unchanged: the search over the fragment finished.
  */
-final case class DoesNotFollow(goal: Term, procedure: String, unknowns: Vector[Term] = Vector.empty) extends LogicError {
+final case class DoesNotFollow(
+  goal: Term,
+  procedure: String,
+  unknowns: Vector[Term] = Vector.empty,
+  products: Vector[Term] = Vector.empty,
+  relaxed: Boolean = false
+) extends LogicError {
+
+  /** Whether the fragment decides the goal as it was written, so that the search is the answer. */
+  def decides: Boolean = unknowns.isEmpty && products.isEmpty && !relaxed
+
+  /** What the fragment took for something else, as the end of "it read". Empty where [[DoesNotFollow.decides]] holds. */
+  def misread(show: Term => String): Vector[String] =
+    Vector((unknowns ++ products).map(show).mkString(", ")).filter(_.nonEmpty).map(terms => s"$terms as unknowns") ++
+      Option.when(relaxed)("the naturals as real numbers, which need not be whole")
+
   def render(show: Term => String): String =
-    if (unknowns.isEmpty)
+    if (decides)
       s"$procedure searched to the end: no non-negative combination of the hypotheses gives " +
         s"${show(goal)}, and they are not contradictory either, so this is decided rather than " +
         "merely unproved"
-    else
-      s"$procedure searched to the end of its fragment: no non-negative combination of the " +
-        s"hypotheses gives ${show(goal)}, reading ${unknowns.map(show).mkString(", ")} as " +
-        "unknowns. That decides nothing about the claim: a fact about what they stand for, or a " +
-        "case split that opens them, can change the answer"
+    else s"${searched(show)}. ${DoesNotFollow.Undecided}"
+
+  /** What the search found and what it misread, with no word on whether that settles the goal. */
+  private[logic] def searched(show: Term => String): String =
+    s"$procedure searched to the end of its fragment: no non-negative combination of the hypotheses " +
+      s"gives ${show(goal)}" + misread(show).reduceOption((left, right) => s"$left, and $right").fold("")(read => s". It read $read")
 
   def standing: LogicError.Standing = LogicError.Standing.Decided
+}
+
+object DoesNotFollow {
+
+  /** What a finished search says of a goal it does not decide. */
+  private[logic] val Undecided: String =
+    "That decides nothing about the claim: a fact about what was not read as it was written, or a " +
+      "case split that opens it, can change the answer"
+}
+
+/**
+ * A refusal out of a search that was not given every fact there was, with the facts it was not given.
+ *
+ * `NumberSteps` raises it: a denied equation of naturals is no inequality, so the search whose
+ * refusal is reported runs without it, and so does the search for the second half of a disjunction
+ * whose first half has a denial it cannot read. Until 2026-12-24 the refusal came back bare, and
+ * `~(x = 0) ==> ~(NUM_POW x n = 0)` was told it was decided by a search that had never seen
+ * `~(x = 0)`.
+ *
+ * A wrapper and not a field of [[DoesNotFollow]], because a search that stops at a bound, or turns a
+ * goal away for its degree, left the same facts out and its reader needs to know it as much.
+ *
+ * Never a decision, whatever `reason` is: what finished was a search about another goal, the one
+ * without these facts. So a decided reason is demoted, as [[NotRebuilt]] demotes one.
+ */
+final case class LeftOut(facts: Vector[Term], reason: LogicError) extends LogicError {
+  def render(show: Term => String): String = {
+    val without = s"The search left out ${facts.map(show).mkString(", ")}, which it cannot read as an inequality"
+    reason match {
+      case finished: DoesNotFollow => s"${finished.searched(show)}. $without. ${DoesNotFollow.Undecided}"
+      case other                   => s"${other.render(show)}. $without"
+    }
+  }
+
+  def standing: LogicError.Standing = reason.standing match {
+    case LogicError.Standing.Decided   => LogicError.Standing.Unread
+    case LogicError.Standing.Exhausted => LogicError.Standing.Exhausted
+    case LogicError.Standing.Unread    => LogicError.Standing.Unread
+  }
+}
+
+object LeftOut {
+
+  /** `reason` with `facts` left out of its search, or as it is when there are none. */
+  def of(facts: Seq[Term], reason: LogicError): LogicError = reason match {
+    case _ if facts.isEmpty     => reason
+    case LeftOut(inner, under)  => LeftOut((facts ++ inner).toVector.distinct, under)
+    case other                  => LeftOut(facts.toVector.distinct, other)
+  }
 }
 
 /**

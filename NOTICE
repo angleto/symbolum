@@ -1,0 +1,95 @@
+Symbolum
+Copyright (c) 2026 Angelo Leto
+
+https://github.com/angleto/symbolum
+
+-------------------------------------------------------------------------------
+Licensing
+-------------------------------------------------------------------------------
+
+The source code in this repository is distributed under the GNU Affero
+General Public License, version 3 or (at your option) any later version
+(AGPL-3.0-or-later). The full text is in the LICENSE file. Releases up
+to 7.0.4 were published under GPL-3.0-or-later and stay under it.
+
+A separate commercial license is available for parties who cannot or do
+not wish to accept the obligations of AGPL-3.0-or-later (in particular
+the network-use source disclosure of its section 13). The commercial
+license is offered at the discretion of the copyright holder; contact
+angelo@leto.blue for terms.
+
+The copyright holder also licenses Symbolum for use in the holder's own
+closed products, separately and outside the AGPL. That gives nobody else
+a right the AGPL does not give.
+
+docs/adr/0068 and docs/adr/0104 record these decisions.
+
+-------------------------------------------------------------------------------
+Third-party material
+-------------------------------------------------------------------------------
+
+Two directories hold files from other projects. Each stays under its own
+license, whose text is in the directory beside a README that says where
+the files came from:
+
+  - third-party/mathlib: test files of Mathlib, copyright The
+    mathlib Community, Apache License 2.0;
+  - third-party/minif2f: the Lean statements of miniF2F, copyright (c)
+    2021 OpenAI, Apache License 2.0.
+
+The libraries Symbolum depends on are not part of this repository, and
+each stays under its own license. A separate license from the copyright
+holder covers none of this material.
+
+Parts of this repository are transcribed into Scala, or into this
+system's syntax, from HOL Light: the type definition rule in the kernel,
+two axioms of the classical logic, and the construction of pairs. Its
+notice, as read at commit 2363e228 of https://github.com/jrh13/hol-light:
+
+            HOL Light copyright notice, licence and disclaimer
+
+                     (c) University of Cambridge 1998
+                  (c) Copyright, John Harrison and others 1998-2012
+
+        Some files in this package are distributed under other licenses;
+        please check individual files or subdirectories for such cases.
+
+                            All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+ o Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+ o Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the
+   distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+-------------------------------------------------------------------------------
+Contributions
+-------------------------------------------------------------------------------
+
+Contributions are accepted under BOTH:
+
+  (1) the Developer Certificate of Origin 1.1 (sign-off via
+      `git commit -s`); and
+  (2) the Symbolum Contributor License Agreement (see CLA.md).
+
+The agreement gives the maintainer the rights needed to release the
+project under AGPL-3.0-or-later and under the separate licenses above.
+See CONTRIBUTING.md for how to accept it.

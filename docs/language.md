@@ -101,24 +101,81 @@ line 22: theorem BROKEN: incomplete
 
 ### Whether a goal that did not close is false
 
-When a method refuses, the checker asks `Refutation` about the goal, with the facts of the proof as
-premises. The answer goes on the `false:` or `refutation:` line, and in the JSON report it is a
-`kind`, one value per answer `Refutation` gives. They are kept apart, because only the first two
-say the goal is false:
+When a method refuses, the checker asks `Refutation` about the goal, with the facts of the proof and
+the axioms of the document and its imports as premises. The answer goes on the `false:` or
+`refutation:` line, and in the JSON report it is a `kind`, one value per answer `Refutation` gives.
+They are kept apart, because only the first two say the goal is false:
 
 | kind | what it means |
 |---|---|
-| `found` | a sampled point where the facts hold and the goal fails: the goal is false |
-| `solved` | an exact point, found by solving the linear facts with the goal denied: the goal is false |
-| `contradictory` | the facts of the proof cannot all hold, so every goal follows from them |
+| `found` | a sampled point where the facts and the axioms hold and the goal fails: the goal is false |
+| `solved` | an exact point where the facts and the axioms hold, found by solving the linear facts with the goal denied: the goal is false |
+| `contradictory` | the facts and the axioms cannot all hold, so every goal follows from them |
 | `no-counterexample` | the linear question was decided, and nothing refutes the goal |
 | `survived` | no sampled point where the facts held refuted it, which is evidence and not a decision |
-| `never-asked` | no point could be evaluated: a constant the model does not interpret, or a quantifier over the reals |
+| `never-asked` | the goal was put to no point: it mentions a constant the model does not interpret or a quantifier over the reals, an axiom it was to follow from has no value, or it names a declaration that was refused |
 | `premises-never-held` | the facts were false at every point that answered, so the goal was tested at none; whether the facts can hold together is the question sampling did not settle |
 | `undecided` | sampling cannot settle a question of this shape |
 
 A goal that `survived` may be true and out of reach of the method named, or false somewhere the
 sampling did not look. The report says which of these it is and claims nothing more.
+
+### What a claim is called false relative to
+
+`false:` means there is a point where everything the claim was to follow from holds and the claim
+does not. What it was to follow from is the facts of the proof at that step, the axioms written above
+it in the document and the axioms of every document it imports; in a notebook, what the session
+assumed.
+
+The axioms count because a contradictory set of them proves every claim, `F` included. A point where
+the axioms do not hold says nothing about a claim made under them, so all of them are asked, and not
+only the ones that seem to bear on the claim. An axiom that was refused is not one of them: nothing
+follows from it until it is repaired, and `false:` is said under the ones that were accepted.
+
+**A theorem named in the step is not a premise.** It holds wherever the axioms do, so it rules out no
+point they allow. `!x:real. x + 1 = x by auto from ADD_SYM` is called false although the step names
+a true lemma.
+
+**An axiom the model gives no value leaves the question unasked.** The line is then `refutation:`,
+never `false:`, and it names the axiom and the constants in it with no value:
+
+```
+constant budget : real
+axiom B1 : budget = 100
+theorem BESIDE_BUDGET : !x:real. x = x + 1 by auto
+```
+
+```
+refutation: the model says nothing about axiom B1 (no value for budget), and a point where an axiom may fail refutes nothing that was to follow from it: interpret it, or more points will not help
+```
+
+The model gives no value to any constant a document declares, not even a `real` an axiom fixes, as
+`budget = 100` does. So **in a document with an axiom that names a declared constant, no claim below
+the axiom is called false**, a false claim of plain arithmetic included, and in a document that
+imports such an axiom no claim is. A claim above the axiom was not to follow from it, and is still
+called false where it fails. To ask whether a claim below it is false, put the claim in a document
+without the axioms. Neither is a decision taken away: `no-counterexample` and `contradictory` stand
+beside any axiom, since one more premise can neither make a counterexample nor make premises hold
+that cannot.
+
+An axiom about numbers alone can have no value as well. The two sides of
+`abs ((9007199254740992:real) + 1) = 9007199254740992` round to one `Double`, and only a linear
+relation is read exactly, so the model does not say that it is false. The line names the axiom and
+no constant.
+
+**Under an axiom that is false, a claim is `contradictory`.** Everything follows from
+`(2:real) + 2 = 5`, so no point is looked for, and the line names the axiom. An axiom that is true,
+`(2:real) + 2 = 4`, has a value as well and takes nothing away.
+
+**A proof in a `model` block is the exception: no axiom, the document's or an import's, is a premise
+of it**, since it may rest on none of them ("A domain theory" below). Where the interpretation makes
+an axiom false, as `constant budget := (3:real)` makes `B1`, the proof that fails there is called false.
+
+**A claim naming a declaration that was refused is not asked about either.** The name is then read as
+a variable, and what a point would refute is a claim nobody wrote. The line names what is missing
+and the line that was refused, or in a notebook the cell. A definition refused because its name is
+the library's is a different case: the name still reads, so the claim is about the library's
+constant, and it is called false, or proved, of that one.
 
 ### The price of a proved theorem
 
@@ -434,7 +491,7 @@ qed
 
 | method | what settles the goal |
 |---|---|
-| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures, linear arithmetic over the naturals and the chaining search, and last, on a goal all of those refused, its propositional skeleton and the equations among its premises used everywhere |
+| `auto` | the tactic surface, `Prove`: the library lookup, `RING`, `LINARITH`, `Field`'s price, the propositional procedures, linear arithmetic over the naturals and the chaining search; then, on a goal all of those refused, its propositional skeleton and the equations among its premises used everywhere; and last, on a goal about naturals, the case split on a denied equation, `a < b` or `b < a` |
 | `auto from F, G` | the same, with the facts named as hypotheses |
 | `ring` | `RING`, for equations of commutative rings |
 | `linarith`, `linarith from F, G` | `LINARITH` over the reals, with the facts named |

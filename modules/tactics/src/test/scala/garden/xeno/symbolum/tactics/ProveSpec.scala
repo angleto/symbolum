@@ -413,6 +413,46 @@ class ProveSpec extends AnyFlatSpec with Matchers {
     }
   }
 
+  it should "not be told a true claim is decided, nor that asking again cannot change it" in {
+    // All true. The first because a power of a number that is not zero is not zero and the second by
+    // congruence: seen failing on 2026-12-24 at `f30553a3`, on the sentence and on the remedy. The rest
+    // because their premises contradict each other through a quotient, which the search is given as a
+    // variable: seen failing on 2026-12-25 at `60c180c8` on the first of them, where the run stops.
+    // `NaturalLinearSpec` has them all in a list that is read whole.
+    val wider = force(Prove.construct(garden.xeno.symbolum.theories.Chain.standard))
+    Vector(
+      "~(x = 0) ==> ~(NUM_POW x n = 0)" -> "left out ~(x = 0)",
+      "(f:num -> num) x < f y ==> ~(x = y)" -> "f x, f y as unknowns",
+      "1 / (a:real) < 0 ==> 0 < a ==> (1:num) = 2" -> "1 / a as unknowns",
+      "(a:real) = a / 0 ==> 0 < a ==> (1:num) < 0" -> "a / 0 as unknowns",
+      "(a:real) = inv 0 ==> 0 < a ==> (1:num) < 0" -> "inv 0 as unknowns",
+      "0 < (a:real) / b ==> a / b * c * c * c < 0 ==> 0 < c ==> (x:num) < y" -> "a / b"
+    ).foreach { case (text, said) =>
+      withClue(s"$text: ") {
+        wider(force(wider.reals.proposition(text))) match {
+          case Right(outcome) => fail(s"proved: ${wider.reals.show(outcome.theorem.conclusion)}")
+          case Left(refusal) =>
+            val message = refusal.render(wider.reals.show)
+            message should not include "decided rather than merely unproved"
+            message should include(said)
+            Remedy.of(wider.reals, refusal) should not be a[Settled]
+            // `Cost` prints the remedy and not the refusal, so it has to say as much.
+            Remedy.of(wider.reals, refusal).message should include(said)
+            // no letter of the procedure's own, which none of these claims holds
+            (message + Remedy.of(wider.reals, refusal).message) should not include regex("\\bq[0-9]*\\b")
+        }
+      }
+    }
+    // False, and read whole: these go on being called decided, premises over the reals included.
+    Vector("(x:real) <= y ==> x < y", "(a:real) < b ==> b < c ==> (1:num) < 0").foreach { text =>
+      withClue(s"$text: ") {
+        val refusal = wider(force(wider.reals.proposition(text))).left.getOrElse(fail("proved a false claim"))
+        refusal.render(wider.reals.show) should include("decided rather than merely unproved")
+        Remedy.of(wider.reals, refusal) shouldBe a[Settled]
+      }
+    }
+  }
+
   it should "keep a valid skeleton on the free route it took before the address existed" in {
     // The arithmetic costs the three axioms the reals are built on, and `n < m ==> n < m` cost
     // nothing on the intuitionistic route that settled it while goals over `num` were the

@@ -54,14 +54,14 @@ cd "$WT" || exit 2
 
 REWRITE=modules/logic/src/test/scala/garden/xeno/symbolum/logic/RewriteSpec.scala
 CHAIN=modules/theories/src/test/scala/garden/xeno/symbolum/theories/ChainCoverageSpec.scala
-NOTATION=modules/tactics/src/test/scala/garden/xeno/symbolum/tactics/NotationBoundarySpec.scala
+NOTATION=modules/scan/src/test/scala/garden/xeno/symbolum/scan/NotationBoundarySpec.scala
 
 # The control, which is not a formality: a red under a perturbation says nothing unless the same
 # three commands are green without one.
 ./tools/sbt -batch \
   'logic/testOnly garden.xeno.symbolum.logic.RewriteSpec' \
   'theories/testOnly garden.xeno.symbolum.theories.ChainCoverageSpec' \
-  'tactics/testOnly garden.xeno.symbolum.tactics.NotationBoundarySpec' \
+  'scan/testOnly garden.xeno.symbolum.scan.NotationBoundarySpec' \
   > "$OUT/0-control.log" 2>&1
 echo "control exit $? (0 is the expected outcome)"
 grep -E "Tests: " "$OUT/0-control.log"
@@ -125,7 +125,7 @@ grep -E "Tests: |\*\*\* FAILED|was not equal|named twice|perturb:" "$OUT/2b-acco
   '    ("Bounded.scala", "position") -> (Verdict.Number, "which instance of the walk"),
     ("Bounded.scala", "position") -> (Verdict.Name, "a second reading of the same site"),' \
   -- ./tools/sbt -batch \
-     'tactics/testOnly garden.xeno.symbolum.tactics.NotationBoundarySpec' \
+     'scan/testOnly garden.xeno.symbolum.scan.NotationBoundarySpec' \
   > "$OUT/3-classified-twice.log" 2>&1
 echo "3 classified twice: exit $? (1 is the expected outcome: the guard fired)"
 grep -E "Tests: |\*\*\* FAILED|was not equal|repeated in|perturb:" "$OUT/3-classified-twice.log"
@@ -138,7 +138,7 @@ grep -E "Tests: |\*\*\* FAILED|was not equal|repeated in|perturb:" "$OUT/3-class
   '    ("Prove.scala", "why") -> (Verdict.Text, "Address.Nobody'"'"'s own sentence, passed through"),
     ("Prove.scala", "why") -> (Verdict.Name, "a second reading of the same site"),' \
   -- ./tools/sbt -batch \
-     'tactics/testOnly garden.xeno.symbolum.tactics.NotationBoundarySpec' \
+     'scan/testOnly garden.xeno.symbolum.scan.NotationBoundarySpec' \
   > "$OUT/4-unrendered-twice.log" 2>&1
 echo "4 unrendered twice: exit $? (1 is the expected outcome: the guard fired)"
 grep -E "Tests: |\*\*\* FAILED|was not equal|repeated in|perturb:" "$OUT/4-unrendered-twice.log"
@@ -151,7 +151,7 @@ grep -E "Tests: |\*\*\* FAILED|was not equal|repeated in|perturb:" "$OUT/4-unren
   '    "DoesNotFollow" -> 1,
     "DoesNotFollow" -> 0,' \
   -- ./tools/sbt -batch \
-     'tactics/testOnly garden.xeno.symbolum.tactics.NotationBoundarySpec' \
+     'scan/testOnly garden.xeno.symbolum.scan.NotationBoundarySpec' \
   > "$OUT/5-prose-field-twice.log" 2>&1
 echo "5 prose field twice: exit $? (1 is the expected outcome: the guard fired)"
 grep -E "Tests: |\*\*\* FAILED|was not equal|repeated in|perturb:" "$OUT/5-prose-field-twice.log"

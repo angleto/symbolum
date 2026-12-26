@@ -30,10 +30,69 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: false
 
+# THE TIME LIMITS. Every job has one, because a job without waits for GitHub's six hours, and each
+# is set over the longest green run measured of that job; the figures are beside it. They are one
+# measurement, taken on 2026-12-25: every attempt of every run between 2026-11-06 and 2026-12-24,
+# `started_at` to `completed_at` of the job, from
+# `gh api "repos/{owner}/{repo}/actions/runs/<id>/jobs?filter=all"`. A job that reaches its limit is
+# a finding to read in the log, never a reason to raise the limit unmeasured.
+#
+# One suite is taken out of the figures for `test`, `coverage` and the publish workflow. `ExactSpec`
+# holds two properties over random expressions, and of its 81 runs in that window four spent 50 to
+# 113 minutes in one of them and two more never came out of it. That is a defect of that suite and
+# not the length of a healthy run, so a limit stands over the longest run without those minutes, and
+# the longest with them is given beside it.
 jobs:
+  # The guards over the repository's own text, before anything that builds the prover. Ten runs were
+  # red between 2026-11-01 and 2026-12-22 for a defect of their change, and in seven of them it was
+  # one of these: seconds of work, reported after half an hour of suite. `tools/first-rung.sh` says
+  # what it runs and what it cannot see; it is the command a person runs before a commit, and there
+  # is no second list of guards here.
+  #
+  # `test` and `coverage` wait for it. The same guards are in the suite, so a run that is red here is
+  # red whatever the suite says, and one run at a time per branch means that a run already lost holds
+  # the next push back for as long as it lasts. What it costs is that a red guard hides whatever the
+  # suite would have found, until the guard is repaired. Those guards still run in `test`.
+  first-rung:
+    name: The guards that need no prover
+    runs-on: ubuntu-latest
+    # Two readings and not a distribution, which the limits below are taken from: on 2026-12-25 the
+    # command took 71 and 72 seconds from a fresh checkout on this runner, after some 20 of set-up. To
+    # be taken again from this job's own runs.
+    timeout-minutes: 15
+
+    steps:
+      # The whole history, because one of the two checks compares this change with the commit it was
+      # pushed onto, and the default checkout fetches one commit and nothing to compare with.
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'sbt'
+
+      - name: Setup sbt
+        uses: sbt/setup-sbt@v1
+
+      # Which base each event is compared from is decided in `StaleCount.base` and held by its spec.
+      # The keys are there because an empty value would vanish from sbt's argument list.
+      - name: The guards over the text, and the counts a change made old
+        run: >-
+          sh tools/first-rung.sh --event ${{ github.event_name }}
+          before=${{ github.event.before }} base=${{ github.event.pull_request.base.sha }}
+
   test:
     name: Test on Scala ${{ matrix.scala }} and JDK ${{ matrix.java }}
     runs-on: ubuntu-latest
+    needs: first-rung
+    # 80 green runs, median 32 minutes, longest 60, and 127 with the suite named above. The margin
+    # is half of the longest again.
+    timeout-minutes: 90
     strategy:
       matrix:
         # 21 alone since 2026-09-25: it is what the library asks of a consumer (docs/adr/0051), and
@@ -43,12 +102,8 @@ jobs:
       fail-fast: false
 
     steps:
-      # The whole history, because the step after the tests compares this change with the commit
-      # it was pushed onto, and the default checkout fetches one commit and nothing to compare with.
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Setup JDK ${{ matrix.java }}
         uses: actions/setup-java@v4
@@ -122,23 +177,6 @@ jobs:
           SYMBOLUM_LEAN_REQUIRED: '1'
         run: SYMBOLUM_LEAN="$HOME/.elan/bin/lean" sbt test
 
-      # A change that moved the number of cases of an enumeration, read for prose that still says
-      # the old number beside the enumeration's name. On 2026-11-12 `Refutation.Outcome` went from
-      # seven cases to eight and nineteen sentences in files the change never opened went on saying
-      # seven; from that change this names eighteen of them. `StaleCount`'s comment has what it
-      # reads and what it does not, and the argument for reading the change rather than the tree.
-      #
-      # It runs whichever way the tests went, because a stale sentence and a failing test are
-      # different findings. It reuses the test classes the step above compiled. Which base it
-      # compares from is decided in `StaleCount.base` and held by its spec: the keys are there
-      # because an empty value would vanish from sbt's argument list.
-      - name: Prose still counting what a change recounted
-        if: always()
-        run: >-
-          sbt "tactics/Test/runMain garden.xeno.symbolum.tactics.StaleCount --event
-          ${{ github.event_name }} before=${{ github.event.before }}
-          base=${{ github.event.pull_request.base.sha }}"
-
       # There was a formatting step here and it checked nothing. `scalafmtCheckAll` is not a task
       # this build defines: there is no scalafmt plugin in `project/plugins.sbt` and no
       # `.scalafmt.conf`, so sbt failed, `|| echo` swallowed the failure, and `continue-on-error`
@@ -208,16 +246,13 @@ jobs:
   coverage:
     name: Coverage, with the floors enforced
     runs-on: ubuntu-latest
-    # 90 since 2026-10-03, decided by Angelo, and the 60 it replaces was a figure nobody had measured
-    # against this job: the four runs between 2026-10-02 and 2026-10-03 were all cancelled at it, so
-    # the floors were never asked. The first three stopped inside `SweepSpec`, which the tactics
-    # suite then stopped running six times over (`StandardSweep` has that measurement). The fourth,
-    # 37147535345 on `39a63eaa`, had `tactics` finish in 21 minutes and was cancelled with `theories`
-    # at 120 of its 125 suites, 57 minutes in: on this runner's 4 vCPUs the two modules run side by
-    # side and slow each other. So what is measured is a lower bound above 60, not the job's length,
-    # and 90 is that bound plus room for the five suites, `dist` and the report. The limit is here to
-    # stop a hung job rather than to budget a healthy one, so a run reaching it is a finding to read
-    # in the log, never a reason to raise it again unmeasured.
+    needs: first-rung
+    # 65 green runs, median 44 minutes, longest 65, and 82 with the suite named above `jobs:`. The
+    # margin is 25 minutes, and 8 over a run that suite slowed. Decided by Angelo on 2026-10-03, when
+    # the limit was 60, no run had yet come in under it, and 90 was a lower bound plus some room; the
+    # measurement of 2026-12-25 is the first of the job's own length, and it leaves the figure where
+    # it was. Sixteen jobs of the window reached it: thirteen between 2026-11-06 and 2026-11-13,
+    # while the library's audit and sweep still ran under coverage, and three in that suite.
     timeout-minutes: 90
 
     steps:
@@ -257,10 +292,31 @@ jobs:
       # nothing about whether the floors had been asked or the suite had simply broken. Here that
       # is the difference between a red job somebody reads and a red job somebody reruns. The
       # script's last line is the verdict, and it names which of the three happened.
+      #
+      # `COVERAGE_GATE_STATE` is where it leaves what the step after this one reads.
       - name: Coverage, with the floors enforced
         env:
           SYMBOLUM_LEAN_REQUIRED: '1'
+          COVERAGE_GATE_STATE: ${{ runner.temp }}/coverage-gate
         run: SYMBOLUM_LEAN="$HOME/.elan/bin/lean" sh tools/coverage-gate.sh
+
+      # The same verdict, asked from outside the run it is about, because a run that was taken away
+      # does not say it. The script prints it from a signal handler, and on this runner that reached
+      # nobody: 16 coverage jobs were cancelled at the limit between 2026-11-06 and 2026-12-22 and 0
+      # of their logs carry a `coverage-gate:` line, where the same search finds one in all 75 that
+      # ended. The step that always runs after the gate ran in all 16, so this is one of those. It
+      # reads whether reports of this run exist, which is the script's own rule and is written there
+      # and nowhere here, and it puts the answer in the log, in an annotation of the run and in the
+      # job's summary.
+      #
+      # It covers a job cancelled by a person as well as by the limit, and a job that broke before
+      # it compiled anything. What it cannot cover is a checkout that failed, which leaves no script
+      # to ask, and a runner that was lost: those are red with nothing about coverage in them.
+      - name: Whether the floors were asked, whatever became of the run
+        if: always()
+        env:
+          COVERAGE_GATE_STATE: ${{ runner.temp }}/coverage-gate
+        run: sh tools/coverage-gate.sh --verdict
 
       # The second gate, and it answers a question the one above cannot: the floors are on a
       # module's AVERAGE, which is a property of the pair (module, suites that ran) rather than of
@@ -292,6 +348,39 @@ jobs:
           path: target/out/jvm/scala-3.3.5/symbolum-*/scoverage-report/
           retention-days: 7
 
+  # What the coverage job cannot say when it never starts. It waits for the guards, and a job whose
+  # need did not succeed is skipped without running a step, its own verdict among them. So a job
+  # beside it says it, for every ending of the guards but a green one: red, cut at the time limit,
+  # cancelled by a person, or gone with its runner. A step inside the guards' job under
+  # `if: failure()` was the first form of this, and it covers the first of the four alone.
+  #
+  # `always()` is what lets a job run after a need that failed, and the comparison is what keeps it
+  # out of a green run, where it reads as skipped. It asks the script and holds no sentence of its
+  # own. Seen on 2026-12-25 on two throwaway branches, the sentence in the log and in an annotation
+  # each time: run 51816140919, the guards cut by a limit of one minute, with a red job and a green
+  # one beside them as controls; and run 51816152160, cancelled as a whole while the guards ran,
+  # where this job started 6 seconds after they ended and the coverage job never did.
+  #
+  # What it cannot cover is a run cancelled before any job began, as one that waited behind a newer
+  # push is. Not measured: a run cancelled by force, which GitHub says passes over `always()`.
+  coverage-unasked:
+    name: The coverage floors, when the guards stop the run before them
+    runs-on: ubuntu-latest
+    needs: first-rung
+    if: always() && needs.first-rung.result != 'success'
+    # A checkout and a script that reads whether files exist. What the limit bounds is a checkout
+    # that hangs.
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: "The guards' job ended as: ${{ needs.first-rung.result }}"
+        env:
+          COVERAGE_GATE_STATE: ${{ runner.temp }}/coverage-gate
+        run: sh tools/coverage-gate.sh --verdict
+
   # A gate, unlike the job below it, and the difference is whose work each one is about. This one
   # runs a shell tool of this repository against a repository built for the purpose; a failure here
   # is a defect in something committed here, which is what a gate is for. It runs on a pull request
@@ -310,6 +399,9 @@ jobs:
   shell-tools:
     name: The shell tools, against repositories built for the purpose
     runs-on: ubuntu-latest
+    # 89 green runs, median 0.7 minutes, longest 1.1. The room is for the network at checkout and
+    # for the next test added here.
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code
@@ -354,10 +446,25 @@ jobs:
       - name: foreign-reference, one repository per answer it can give
         run: sh tools/foreign-reference-test.sh
 
+      # The states worth telling apart are a guard that fell, a source that does not compile and a
+      # check that said nothing, and each of them for real means breaking the tree.
+      - name: first-rung, each check in each state
+        run: sh tools/first-rung-test.sh
+
+      # What it says when a build stops half way, and that its lists of generators and suites still
+      # hold every one the tree has.
+      - name: rewrite-figures, the verdict and the lists
+        run: sh tools/rewrite-figures-test.sh
+
       # The merge is the case: the commits under the floor reach a line through one, and a floor
       # written as the range's lower end either reads them or misses a new commit beside them.
       - name: commit-intent, one push per answer it can give
         run: sh tools/commit-intent-test.sh
+
+      # The `build` job points this at the archive it packages, which has one answer there. The
+      # archives that matter are the ones that must never be published, so they are made here.
+      - name: distribution-licences, one archive per answer it can give
+        run: sh tools/distribution-licences-test.sh
 
       # Nothing in CI runs the harnesses under `tools/verify`, so the tool they all call is checked
       # here or nowhere. The states that matter are a run killed part way and a run that will not
@@ -373,6 +480,8 @@ jobs:
   commit-intent:
     name: Every commit added states its intent
     runs-on: ubuntu-latest
+    # 39 green runs, median 0.1 minutes, longest 0.2. What the limit bounds is a checkout that hangs.
+    timeout-minutes: 5
 
     steps:
       - name: Checkout every commit
@@ -396,6 +505,8 @@ jobs:
   references:
     name: Every cross-reference resolves inside this repository
     runs-on: ubuntu-latest
+    # 89 green runs, median 0.1 minutes, longest 0.2. What the limit bounds is a checkout that hangs.
+    timeout-minutes: 5
 
     steps:
       - name: Checkout code
@@ -415,6 +526,8 @@ jobs:
   branches:
     name: Branches carrying work the line does not
     runs-on: ubuntu-latest
+    # 83 green runs, median 0.1 minutes, longest 0.2. What the limit bounds is a checkout that hangs.
+    timeout-minutes: 5
     if: github.event_name != 'pull_request'
 
     steps:
@@ -430,6 +543,8 @@ jobs:
     name: Build artifact
     runs-on: ubuntu-latest
     needs: test
+    # 79 green runs, median 3 minutes, longest 4. The room is for a dependency cache that is cold.
+    timeout-minutes: 15
 
     steps:
       - name: Checkout code
@@ -539,6 +654,21 @@ jobs:
       # holding. One step reporting both would make a reader decode which.
       - name: Every unqualified link resolves inside the entity that writes it
         run: sh tools/scaladoc-scope.sh
+
+      # Packaged here and not only by the release, because this is what finds a library whose licence
+      # nobody has read: the packaging refuses it, on the change that brought it in.
+      #
+      # The two checks read the finished files. The archives published before this step existed fail
+      # the first and the jars on Maven Central fail the second, as the test in `shell-tools` records;
+      # what each of them says of every way a copy can be wrong is held there.
+      - name: Package the distribution and the published jars
+        run: sbt packageSrc packageDoc "dist/Universal/packageZipTarball"
+
+      - name: The distribution carries every licence it has to
+        run: python3 -I tools/distribution_licences.py archive target/out/jvm/scala-3.3.5/symbolum-dist/universal/symbolum-*.tgz
+
+      - name: Every jar of this build carries its own licence
+        run: python3 -I tools/distribution_licences.py jars target/out/jvm/scala-3.3.5/symbolum-*/*.jar
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

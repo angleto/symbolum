@@ -157,8 +157,14 @@ class RefusalSpec extends AnyFlatSpec with Matchers {
     // a `NotOfForm`, and restating a goal the procedure has already decided is advice nobody can
     // act on. It is `Settled` now, which is the remedy whose own documentation named "a decision
     // over the linear fragment" before anything could reach it that way.
-    refusalFor("!x:real y:real. 0 < x /\\ 0 < y ==> 1 < x * y") should
-      include("non-negative combination")
+    //
+    // The first claim is false and is not inside the fragment: `x * y` is an unknown to the search,
+    // which would say the same of a true claim about it. So it hears what the search found and what
+    // the search did not read, and since 2026-12-24 it is not told that nothing can change the answer.
+    val product = "!x:real y:real. 0 < x /\\ 0 < y ==> 1 < x * y"
+    refusalFor(product) should include("non-negative combination")
+    refusalFor(product) should include("x * y as unknowns")
+    remedyFor(product) should not be a[Settled]
     refusalFor("!x:real. x <= y:real ==> x < y") should include("non-negative combination")
 
     remedyFor("!x:real. x <= y:real ==> x < y") shouldBe a[Settled]

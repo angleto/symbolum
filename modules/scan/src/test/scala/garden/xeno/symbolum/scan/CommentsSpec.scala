@@ -79,7 +79,7 @@ class CommentsSpec extends AnyFlatSpec with Matchers with Inspectors {
   /* ------------------------------------------------------ inside a literal, where it is easy to fall out */
 
   "An interpolation" should "keep the quotes inside it from ending the literal" in {
-    // The case `NotationBoundarySpec` paid for one module over: a scanner that ends the literal at
+    // The case `NotationBoundarySpec` paid for: a scanner that ends the literal at
     // the first quote inside `${...}` leaves the rest of the expression in the open, and here that
     // would hand the slashes of the inner separator to the comment reader. On 2026-09-16 four sites
     // in this tree were shaped like this one.
