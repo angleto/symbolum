@@ -252,6 +252,33 @@ class DomainCompositionSpec extends AnyFlatSpec with Matchers {
     schema.message should not include "arity"
   }
 
+  "A composition" should "keep a name said to be shared that the first of the two does not declare" in {
+    // `Marked` and `mark` are the right's alone. Saying they are shared took them out of both, and
+    // the axiom about them stayed.
+    val ledger = Domain("Ledger", Vector("entry" -> 0), Vector.empty, Vector.empty)
+    val roster = Domain("Roster", Vector("mark" -> 0), Vector("Marked" -> Type.Bool), Vector("marked" -> "Marked"))
+
+    val composed = Domain.composeSharing(ledger, roster, Set("mark", "Marked")).getOrElse(fail("composition refused"))
+    composed.typeOperators shouldBe Vector("entry" -> 0, "mark" -> 0)
+    composed.constants shouldBe Vector("Marked" -> Type.Bool)
+    Domain.build(foundation, classical.notation, composed).map(_.axioms.keySet) shouldBe Right(Set("marked"))
+  }
+
+  it should "be refused where both name an axiom so, since one of the two would be spent and not said" in {
+    def domain(name: String, claim: String): Domain =
+      Domain(name, Vector.empty, Vector("Paid" -> Type.Bool), Vector("rule" -> claim))
+    val clash = Domain.composeSharing(domain("Ledger", "Paid"), domain("Roster", "~Paid"), Set("Paid"))
+      .swap.getOrElse(fail("two axioms of one name were composed"))
+    clash.kind shouldBe Domain.Clash.Kind.Axiom
+    clash.names shouldBe Vector("rule")
+    clash.message shouldBe "Ledger and Roster both name an axiom rule, and a price names what it spends: rename one"
+
+    // And in one domain written so, which nothing composed.
+    val twice = Domain("Ledger", Vector.empty, Vector("Paid" -> Type.Bool), Vector("rule" -> "Paid", "rule" -> "~Paid"))
+    Domain.build(foundation, classical.notation, twice).swap.map(_.message).getOrElse("built") should
+      startWith("one name for each axiom of Ledger, which has more than one under rule")
+  }
+
   /* ------------------------------------------------------------------ building it */
 
   private lazy val built: Domain.Built = {

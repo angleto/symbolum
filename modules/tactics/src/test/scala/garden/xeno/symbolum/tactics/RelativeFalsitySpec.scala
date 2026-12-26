@@ -448,6 +448,48 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     answer.reason should include("TWIN, whose declaration in cell 1")
   }
 
+  /** What each theorem cell of a session importing `document` is told about whether its claim is false. */
+  private def importedInSession(document: String, cells: String*): Map[String, Session.Outcome] = {
+    val session = Session.of(Chain.standard, Map("Dom" -> document).get).runAll("import Dom" +: cells.toVector)
+    withClue(session.render) {
+      session.entries.head.outcome shouldBe a[Session.Outcome.Extended]
+      session.render.linesIterator.map(_.trim).filter(_.startsWith("false:")).toVector shouldBe empty
+    }
+    session.entries.tail.map(entry => entry.outcome match {
+      case proved: Session.Outcome.Proved => proved.name -> proved
+      case incomplete: Session.Outcome.Incomplete => incomplete.name -> incomplete
+      case other => fail(s"expected a theorem or its problems, got $other")
+    }).toMap
+  }
+
+  private def refutedIn(outcomes: Map[String, Session.Outcome], name: String): Refuted = outcomes(name) match {
+    case Session.Outcome.Incomplete(_, problems) =>
+      problems.flatMap(_.refuted).headOption.getOrElse(fail("the refusal carries no refutation"))
+    case other => fail(s"expected $name not to be proved, got $other")
+  }
+
+  "A claim in a session over the axioms of a document it imported" should "not be called false where they contradict each other" in {
+    val outcomes = importedInSession(
+      "constant p : bool\naxiom W1 : p\naxiom W2 : ~p\n",
+      "theorem CITED : F by auto from W1, W2", "theorem UNCITED : F by auto", PlainFalse.trim)
+    // The claim follows from them, so a point that refuted it would refute a theorem.
+    outcomes("CITED") shouldBe a[Session.Outcome.Proved]
+    Vector("UNCITED", "PLAIN_FALSE").foreach { name =>
+      val answer = refutedIn(outcomes, name)
+      answer.kind shouldBe "never-asked"
+      answer.reason should include("axioms W1 (no value for p), W2 (no value for p)")
+    }
+  }
+
+  it should "be told which axiom it follows from where one is false" in {
+    val outcomes = importedInSession(
+      "axiom W1 : (1:num) = 2\n", "theorem CITED : (1:num) = 2 by exact W1", "theorem UNCITED : F by auto")
+    outcomes("CITED") shouldBe a[Session.Outcome.Proved]
+    val answer = refutedIn(outcomes, "UNCITED")
+    answer.kind shouldBe "contradictory"
+    answer.reason should include("axiom W1 cannot, so every conclusion follows from it")
+  }
+
   "The reason a question was not put" should "name three axioms and count the rest" in {
     val five = Vector("K1", "K2", "K3", "K4", "K5").map(_ -> Vector("c"))
     val message = Remedy.unvalued(five).message

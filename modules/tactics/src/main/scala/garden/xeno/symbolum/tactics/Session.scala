@@ -2,7 +2,7 @@ package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
 import garden.xeno.symbolum.logic.*
-import garden.xeno.symbolum.theories.{Chain, Datatype, Essay, Library, Signature}
+import garden.xeno.symbolum.theories.{Chain, Datatype, Essay, Library, Prose, Signature}
 
 /**
  * A development written one command at a time, where the order of the commands is the development.
@@ -31,7 +31,9 @@ import garden.xeno.symbolum.theories.{Chain, Datatype, Essay, Library, Signature
  * which throws away every theorem that was derived from what is being replaced. The enforcement is
  * not a rule of this file: a second `declare p` in one session is refused by the kernel's own
  * `AlreadyDeclared`, because there is only ever one theory to declare it in. `SessionSpec` puts
- * the attack itself through this surface and shows it cannot be assembled.
+ * the attack itself through this surface and shows it cannot be assembled. An `import` meets the
+ * same refusal, because what a document declares is declared again in this theory: `SessionDomainSpec`
+ * puts the attack through two documents, and through a document and a cell.
  *
  * The price is stated where a user meets it rather than hidden: editing cell 3 of a forty-cell
  * session discards thirty-seven results, and they are recomputed by replaying. The measurement that
@@ -228,17 +230,22 @@ object Session {
     case Theorem(text: String)
 
     /**
-     * `import NAME`, a document's definitions made in this session's theory and its theorems held
-     * as facts, with every document it imports in turn: all of it or, when anything is refused,
-     * none of it.
+     * `import NAME`, a document's definitions made in this session's theory, the domain it declares
+     * declared and its axioms asserted there, and its theorems held as facts, with every document it
+     * imports in turn: all of it or, when anything is refused, none of it. `import NAME sharing A, B`
+     * says, as in a document, that those types and constants are one with the ones of the same name
+     * a document already imported declares.
      */
-    case Import(name: String)
+    case Import(name: String, sharing: Vector[String] = Vector.empty)
 
     /** A line that did not read, kept as an entry so that the transcript is still the session. */
     case Unreadable(line: String)
   }
 
   object Command {
+
+    /** What an `import` cell is, for a refusal of one that is something else. */
+    val ImportShape: String = "import NAME, or import NAME sharing A, B"
 
     /** What a `theorem` cell is, for a refusal of one that is something else. */
     val TheoremShape: String = "theorem NAME : CLAIM by METHOD, or the same line followed by proof ... qed"
@@ -292,7 +299,13 @@ object Session {
         case "derive" => split(":", "derive <NAME> : <step>").map(Derive.apply)
         // Read whole by the document reader when it is run, which is where its errors are told.
         case "theorem" => Right(Theorem(trimmed))
-        case "import" => nonEmpty("the name of a document").map(Import.apply)
+        // Read by the document reader, so that an import is written alike in both.
+        case "import" =>
+          nonEmpty("the name of a document").flatMap(named => Document.read(s"import $named") match {
+            case Document.Parsed(Vector(), Vector(), Vector(taken)) => Right(Import(taken.name, taken.sharing))
+            case Document.Parsed(_, error +: _, _) => Left(error.reason)
+            case _ => Left(s"import is written `$ImportShape`")
+          })
         case "ask" => nonEmpty("a claim").map(Ask.apply)
         case "find" => nonEmpty("a name or a shape").map(Find.apply)
         case "show" => nonEmpty("the name of a fact").map(Show.apply)
@@ -308,7 +321,8 @@ object Session {
       case Prove(name, claim) => s"prove $name : $claim"
       case Derive(name, step) => s"derive $name : $step"
       case Theorem(text) => text
-      case Import(name) => s"import $name"
+      case Import(name, Vector()) => s"import $name"
+      case Import(name, sharing) => s"import $name sharing ${sharing.mkString(", ")}"
       case Ask(claim) => s"ask $claim"
       case Find(query) => s"find $query"
       case Show(name) => s"show $name"
@@ -459,15 +473,39 @@ object Session {
      * Apart from [[named]] because a price names them as `DOCUMENT.NAME`, which is how a reader
      * tells a fact this session proved from one it took.
      */
-    val imported: Elaborate.Imported = Elaborate.Imported.none,
-    /** The documents imported, in the order their definitions were made in [[theory]]. */
-    val documents: Vector[String] = Vector.empty,
+    val imported: Environment.Imported = Environment.Imported.none,
+    /**
+     * The documents imported, as they were checked when they were, in the order they were made in
+     * [[theory]]. Kept whole because a later import that reaches one of them is checked against what
+     * this session took: read again, a document edited in between would bring facts resting on axioms
+     * this theory does not hold, which is the second theory a session must never have.
+     */
+    val taken: Workspace.Checked = Workspace.Checked.nothing,
     /** The datatypes the imported documents declared, by type name, as a theorem cell's `induction` reads them. */
-    val datatypes: Map[String, Datatype] = Map.empty
+    val datatypes: Map[String, Datatype] = Map.empty,
+    /**
+     * The types, constants and axioms the imported documents declared, as an importing document holds
+     * them: what a price names under `domain axioms`, and what `settle` decides from. They are in
+     * [[theory]] too, where a claim that does not settle is asked about under them.
+     */
+    val domain: Elaborate.Vocabulary = Elaborate.Vocabulary.empty
   ) extends Signature {
 
+    /** The names of the documents imported, in the order they were made in [[theory]]. */
+    def documents: Vector[String] = imported.documents
+
     /** The session as the elaborator reads a document in it. */
-    def scope: Elaborate.Scope = Elaborate.Scope(theory, notation, logic, datatypes)
+    def scope: Elaborate.Scope = Elaborate.Scope(theory, notation, logic, datatypes, domain)
+
+    /**
+     * This session as what a document is joined to and a `theorem` cell is read in.
+     *
+     * Its own names are held in it beside the imported ones, and that is all a cell has to do to
+     * extend it: a constant it declared or defined is a name of [[theory]] that no import brought, and
+     * a fact it proved or assumed is in [[named]]. So a document is refused over a cell's name as it is
+     * over another document's, by the one comparison `Environment.join` makes.
+     */
+    def environment: Environment = Environment(scope, imported, Environment.Reader.Session(named))
 
     /** A theorem this session holds under that name: its own first, then one it imported. */
     def fact(name: String): Option[Kernel.Thm] =
@@ -481,10 +519,15 @@ object Session {
       named: Vector[(String, Kernel.Thm)] = this.named,
       assumed: Vector[(String, Term)] = this.assumed,
       script: Script = this.script,
-      imported: Elaborate.Imported = this.imported,
-      documents: Vector[String] = this.documents,
-      datatypes: Map[String, Datatype] = this.datatypes
-    ): State = new State(theory, notation, logic, named, assumed, script, imported, documents, datatypes)
+      imported: Environment.Imported = this.imported,
+      taken: Workspace.Checked = this.taken,
+      datatypes: Map[String, Datatype] = this.datatypes,
+      domain: Elaborate.Vocabulary = this.domain
+    ): State = new State(theory, notation, logic, named, assumed, script, imported, taken, datatypes, domain)
+
+    /** This session holding `scope`, which is its own with the declarations of imported documents made in it. */
+    private[tactics] def widened(scope: Elaborate.Scope): State =
+      extended(theory = scope.theory, notation = scope.notation, logic = scope.logic, datatypes = scope.datatypes, domain = scope.domain)
   }
 
   object State {
@@ -518,7 +561,7 @@ object Session {
       case Command.Prove(name, claim) => proving(state, name, claim)
       case Command.Derive(name, step) => deriving(state, name, step)
       case Command.Theorem(text) => theorem(state, missing, text)
-      case Command.Import(name) => importing(state, name)
+      case Command.Import(name, sharing) => importing(state, name, sharing)
       case Command.Ask(claim) => (report(Ask.of(state, cost, claim)), state)
       case Command.Find(query) => (report(Find.of(state, library, query)), state)
       case Command.Show(name) => (Outcome.Page(showing(state, name)), state)
@@ -542,10 +585,11 @@ object Session {
      *
      *  - the signature is the **session's**, so a constant this session declared prints as itself
      *    rather than being unreadable;
-     *  - the library has the session's own facts in front of the chain's, so what the theorem rests
-     *    on is **named** where the session named it. Without that an assumption of this session is
-     *    an axiom the page cannot find, and the page says of an unnamed axiom that `Library.of`
-     *    holds no classical axiom, which would be a sentence about the wrong thing;
+     *  - the library has the session's own facts in front of the chain's, and after them those of
+     *    the documents it imported, each under its document, so what the theorem rests on is
+     *    **named** where it was named. Without that an assumption of this session, or an axiom of an
+     *    import until 2026-12-25, is an axiom the page cannot find, and the page says of an unnamed
+     *    axiom that `Library.of` holds no classical axiom, a sentence about the wrong thing;
      *  - the account is `Script.reaching`, the steps of this theorem rather than every step the
      *    transcript has recorded, which for a session is the account of every `derive` in it.
      */
@@ -554,7 +598,7 @@ object Session {
         case Some(theorem) =>
           Essay.of(
             state,
-            Library.of(Vector(Surface.Held -> state.named.toMap)) ++ library,
+            Library.of((Surface.Held -> state.named.toMap) +: state.imported.byDocument) ++ library,
             name,
             theorem,
             Some(state.script.reaching(theorem).tidy)
@@ -725,6 +769,10 @@ object Session {
      * derives needs two, and a command that could build a second would reopen that whatever else
      * it did; this one cannot reach `declareConstant` or `assertAxiom` at all.
      *
+     * What comes out is asked, as every theorem of a document is, whether it is one of this session's
+     * theory: `Elaborate.foreign`. The facts a step takes are the session's and its imports', and an
+     * import that put facts here without what they rest on is how two sessions proved `F`.
+     *
      * Every step goes through [[Recorder]] rather than through `Rules`, so the account exists as a
      * side product and the theorem is the one the rule would have returned either way. The
      * recorder is built per command because it is a wrapper over `state.logic.rules` and the
@@ -831,14 +879,13 @@ object Session {
         case Right(recorded) =>
           recorded.both match {
             case Left(error) => (refusal(state, error), state)
-            case Right((theorem, account)) =>
-              (
+            case Right((theorem, account)) => Elaborate.foreign(state.scope, theorem).fold((
                 Outcome.Proved(name, theorem),
                 state.extended(
                   named = state.named :+ (name -> theorem),
                   script = Script(state.script.steps ++ account.steps).tidy
                 )
-              )
+              ))(reason => (Outcome.Refused(s"derive $name: the theorem $reason", Some(Elaborate.Defect)), state))
           }
       }
     }
@@ -853,7 +900,7 @@ object Session {
      */
     private def theorem(state: State, missing: Map[String, String], text: String): (Outcome, State) = {
       val parsed = Document.read(text)
-      val report = elaborate.within(state.scope, state.named, state.imported, missing, parsed)
+      val report = elaborate.within(state.environment, missing, parsed)
       val syntax = parsed.errors.map(e => Elaborate.Problem(e.line, e.reason, None, None))
       report.entries match {
         case Vector(entry) if entry.kind == Elaborate.Kind.Theorem =>
@@ -870,68 +917,78 @@ object Session {
     }
 
     /**
-     * A document's definitions made in this session's theory, and its theorems held as facts,
-     * with every document it imports in turn.
+     * A document made in this session's theory, its definitions, the domain it declares and its
+     * axioms, and its theorems held as facts, with every document it imports in turn.
      *
      * All or nothing. The documents are checked by `Workspace` over the chain, as the checker checks
-     * them, and then their definitions are made again here, in the order they were checked; a
+     * them, and then what each declared is made again here, in the order they were checked; a
      * definition made again is the same constant (`docs/adr/0008`), so a theorem proved where its
      * document was checked is about the constant this session reads. Anything refused on the way,
      * a document that does not check, a name this session already uses, leaves the session as it
      * was, because a session that took half a document would hold theorems about constants it does
      * not have.
      *
-     * A document already imported, directly or by another import, is not made twice.
+     * **The domain is made here too, and that is the session's one theory rather than a
+     * convenience.** Until 2026-12-25 only the definitions were. An imported axiom was then a fact
+     * whose theory was the document's and not this one, with two consequences. A claim that follows
+     * from it was called false, since the axioms a claim is asked under are this theory's. And the
+     * kernel, asked to declare a name an import had declared, saw nothing to refuse: a declared
+     * constant has no origin, so `p` asserted by one import and `~p` by another, or by the session,
+     * were about one constant and proved `F`, which is the falsity the class comment says a session
+     * cannot assemble. `SessionDomainSpec` holds both.
+     *
+     * A document already imported, directly or by another import, is not made twice, and is not read
+     * again either; see [[State.taken]].
      */
-    private def importing(state: State, name: String): (Outcome, State) = {
-      val checked = new Workspace(elaborate, source).check(Vector(name))
-      val failing = checked.done.filterNot(_.report.ok)
+    private def importing(state: State, name: String, sharing: Vector[String]): (Outcome, State) = {
+      val checked = new Workspace(elaborate, source).check(Vector(name), state.taken)
+      val fresh = checked.done.filter(done => state.taken.find(done.name).isEmpty)
+      val failing = fresh.filterNot(_.report.ok)
       if (checked.find(name).isEmpty)
         (Outcome.Refused(s"no document named $name", Some("a session imports the documents its command can read: the published ones")), state)
       else if (failing.nonEmpty)
         (Outcome.Refused(failing.map(d => s"${d.name} does not check:\n${d.report.render}").mkString("\n"),
           Some("check it with the checker command and repair it")), state)
-      else {
-        val fresh = checked.done.filterNot(done => state.documents.contains(done.name))
-        val taken = state.named.map(_._1).toSet ++ state.imported.facts.keySet
-        val made = fresh.foldLeft[Either[String, State]](Right(state)) { (acc, done) =>
-          acc.flatMap { current =>
-            val definitions = done.report.entries.filter(_.status == Elaborate.Status.Defined)
-            val widened = definitions.foldLeft[Either[String, State]](Right(current)) { (inner, entry) =>
-              inner.flatMap { here =>
-                entry.made match {
-                  case None => Left(s"${done.name}: ${entry.name} is defined and says nothing of what it made")
-                  case Some(made) =>
-                    elaborate.make(here.scope, made).map(scope =>
-                      here.extended(theory = scope.theory, notation = scope.notation, logic = scope.logic, datatypes = scope.datatypes)).left.map(error =>
-                      s"${entry.name}, defined in ${done.name}, cannot be defined in this session: ${error.render(here.show)}")
-                }
-              }
-            }
-            val facts = done.report.entries.flatMap(entry => entry.facts.map { case (fact, theorem) => (fact, theorem, entry.simp.contains(fact)) })
-            widened.flatMap { here =>
-              facts.find { case (fact, _, _) => taken.contains(fact) || here.imported.facts.contains(fact) } match {
-                case Some((fact, _, _)) => Left(s"$fact, declared in ${done.name}, is a name this session already holds")
-                case None =>
-                  val held = facts.map { case (fact, theorem, simp) => fact -> Elaborate.Imported.Fact(done.name, Kernel.cite(fact, theorem), simp) }
-                  Right(here.extended(
-                    imported = here.imported.copy(facts = here.imported.facts ++ held),
-                    documents = here.documents :+ done.name
-                  ))
-              }
-            }
-          }
-        }
-        made match {
-          case Left(reason) => (Outcome.Refused(reason, Some("nothing was imported; rename the clashing name or import the other document")), state)
+      else
+        joined(state, name, sharing, checked) match {
+          case Left(refused) => (refused, state)
           case Right(next) =>
-            val added = next.documents.drop(state.documents.size)
+            val axioms = next.domain.axioms.drop(state.domain.axioms.size).map(_._1)
+            val assumed =
+              if (axioms.isEmpty) ""
+              else s", and this session now assumes ${Prose.count(axioms.size, "axiom")}: ${axioms.mkString(", ")}"
             val what =
-              if (added.isEmpty) s"$name is already imported"
-              else s"imported ${added.mkString(", ")}: ${next.imported.facts.size - state.imported.facts.size} facts"
+              if (fresh.isEmpty) s"$name is already imported"
+              else s"imported ${fresh.map(_.name).mkString(", ")}: ${next.imported.facts.size - state.imported.facts.size} facts$assumed"
             (Outcome.Extended(what), next)
         }
-      }
+    }
+
+    /**
+     * `state` with the document `name` and all it imports joined to it, or why it cannot be. One
+     * already in is joined again for what this line says is shared, which is all that is new of it.
+     */
+    private def joined(state: State, name: String, sharing: Vector[String], checked: Workspace.Checked): Either[Outcome, State] = {
+      def refused(problems: Vector[Elaborate.Problem]): Outcome =
+        Outcome.Refused(problems.map(_.reason).mkString("; "),
+          Some(("nothing was imported" +: problems.flatMap(_.next).distinct).mkString("; ")))
+      val brought = checked.reached(name)
+      val said = Environment.Sharing.of(sharing, brought, checked.done)
+      val environment = state.environment
+      // Both on line 1, the cell's only one.
+      for {
+        wider <- brought.foldLeft[Either[Outcome, Environment]](Right(environment)) { (acc, done) =>
+          acc.flatMap(here => here.join(elaborate, done, said).left.map(clash => refused(clash.problems(1, name, environment.reader))))
+        }
+        // Consent to nothing, which a misspelt name reads as. A document is refused where no two of
+        // its imports declare the name; a session may yet import the second.
+        _ <- Environment.Sharing.absent(sharing, brought) match {
+          case Vector() => Right(())
+          case names => Left(refused(names.map(one =>
+            Elaborate.Problem(1, s"`sharing $one` shares nothing: no document `import $name` brings declares a type or a constant of that name",
+              Some("take the name out, or write it as the document declares it"), None))))
+        }
+      } yield state.widened(wider.scope).extended(imported = wider.imported, taken = checked)
     }
 
     /** What a session holds, for a refusal that would otherwise say only that a name is unknown. */

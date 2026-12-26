@@ -135,6 +135,10 @@ object Domain {
     val collidingTypes = (left.introducedTypes & right.introducedTypes) -- shared
     val collidingConstants = (left.introduced & right.introduced) -- shared
 
+    // Whatever is shared: an axiom's name is what a price says a claim was believed on, and two under
+    // one name are one of them unsaid.
+    val collidingAxioms = left.axioms.map(_._1).toSet & right.axioms.map(_._1).toSet
+
     val disagreeing = right.constants.collect {
       case (name, schema) if shared.contains(name) && leftConstants.get(name).exists(_ != schema) =>
         name
@@ -151,12 +155,17 @@ object Domain {
       Left(Clash(left.name, right.name, disagreeingTypes.toVector.sorted, Clash.Kind.Arity))
     else if (disagreeing.nonEmpty)
       Left(Clash(left.name, right.name, disagreeing.toVector.sorted, Clash.Kind.Schema))
+    else if (collidingAxioms.nonEmpty)
+      Left(Clash(left.name, right.name, collidingAxioms.toVector.sorted, Clash.Kind.Axiom))
     else
       Right(
         Domain(
           s"${left.name} with ${right.name}",
-          left.typeOperators ++ right.typeOperators.filterNot(entry => shared.contains(entry._1)),
-          left.constants ++ right.constants.filterNot(entry => shared.contains(entry._1)),
+          // What is shared is declared once, and it is the left that declares it. A name the caller
+          // shares and the left does not declare is the right's own: until 2026-12-25 it was dropped,
+          // and the axioms about it were kept.
+          left.typeOperators ++ right.typeOperators.filterNot(entry => leftTypes.contains(entry._1)),
+          left.constants ++ right.constants.filterNot(entry => leftConstants.contains(entry._1)),
           // An axiom of a shared vocabulary is kept from both sides: what is shared is the
           // constant, and each domain is still entitled to what it asserts about it.
           left.axioms ++ right.axioms
@@ -194,6 +203,8 @@ object Domain {
         s"$left and $right were said to share ${listed}, and disagree about arity"
       case Clash.Kind.Schema =>
         s"$left and $right were said to share ${listed}, and disagree about type"
+      case Clash.Kind.Axiom =>
+        s"$left and $right both name an axiom ${listed}, and a price names what it spends: rename one"
     }
 
     private def listed: String = names.mkString(", ")
@@ -216,6 +227,9 @@ object Domain {
 
       /** Declared shared, and the types differ, so the sharing was not true. */
       case Schema
+
+      /** Both name an axiom so: sharing a name says nothing of what is asserted under it. */
+      case Axiom
     }
   }
 
@@ -251,7 +265,7 @@ object Domain {
    *    reader has to be told about, because the conclusion now rests on the translation being
    *    right. [[Domain.Spending.defined]] is where it is told.
    *
-   * What is refused, by name: an interpretation mentioning a type or a constant this domain does
+   * What is refused, by name: two axioms of one name; an interpretation mentioning a type or a constant this domain does
    * not declare, which is a typo in the map rather than a decision; a meaning whose type is not the
    * one the constant was declared at, read through the map; and a meaning the base signature cannot
    * read.
@@ -264,8 +278,17 @@ object Domain {
   ): Either[LogicError, Built] = {
     val strangeTypes = interpretation.types.keySet -- domain.introducedTypes
     val strangeConstants = interpretation.meanings.keySet -- domain.introduced
+    val named = domain.axioms.map(_._1)
+    val twice = named.diff(named.distinct).distinct
 
-    if (strangeTypes.nonEmpty || strangeConstants.nonEmpty)
+    if (twice.nonEmpty)
+      Left(
+        TypeError(
+          s"one name for each axiom of ${domain.name}, which has more than one under ${twice.mkString(", ")}: " +
+            "what a claim spends is said by name, and one of them would be spent and not said"
+        )
+      )
+    else if (strangeTypes.nonEmpty || strangeConstants.nonEmpty)
       Left(
         TypeError(
           s"an interpretation of ${domain.name}'s own names, and " +

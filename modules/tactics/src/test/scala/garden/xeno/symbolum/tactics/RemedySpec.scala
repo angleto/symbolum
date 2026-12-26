@@ -1033,7 +1033,17 @@ class RemedySpec extends AnyFlatSpec with Matchers {
     // What a declaration made, kept so that an importer makes it again: a constant's body, a
     // datatype's specification, a recursive function's clauses. It is a description handed to
     // `Elaborate.make`, never an outcome, and a refusal of `make` arrives as a `LogicError`.
-    "Elaborate.Made"
+    "Elaborate.Made",
+
+    // Whether a name is a type's or a constant's, and who reads in an environment, a document or a
+    // session. Each is handed in and decides how a refusal is worded, and neither is an answer.
+    "Document.Space",
+    "Environment.Reader",
+
+    // Why a document cannot be joined to others. It is a refusal, and its next step is the line to
+    // write or the declaration to rename, which only the join knows: `Environment.Clash.problems`
+    // makes each of them a problem of the import with that step in it, and nothing else reads one.
+    "Environment.Conflict"
   )
 
   "Every verdict this module declares" should "be mapped by Remedy or named as an exception" in {

@@ -88,7 +88,7 @@ sampling did not look. The report says which of these it is and claims nothing m
 `false:` means there is a point where everything the claim was to follow from holds and the claim
 does not. What it was to follow from is the facts of the proof at that step, the axioms written above
 it in the document and the axioms of every document it imports; in a notebook, what the session
-assumed.
+assumed and the axioms of every document it imported.
 
 The axioms count because a contradictory set of them proves every claim, `F` included. A point where
 the axioms do not hold says nothing about a claim made under them, so all of them are asked, and not
@@ -201,7 +201,7 @@ it.
 
 | declaration | what it does |
 |---|---|
-| `import NAME` | The definitions and theorems of the document `NAME` can be used here. Imports come before every other declaration. `import NAME sharing A, B` takes the domain names listed as one with another import's. |
+| `import NAME` | The definitions and theorems of the document `NAME` can be used here. Imports come before every other declaration. `import NAME sharing A, B` takes the domain names listed as one with another import's; see "One name in two documents". |
 | `define NAME := TERM` | A conservative definition. It costs a name and no belief, and `NAME` is then a fact: the defining equation. |
 | `datatype NAME = C1 \| C2 T1 T2` | An inductive type and its constructors, with its induction principle, case analysis, recursion theorem and the freeness of its constructors, all proved. |
 | `define NAME : TYPE`, equations, `end` | A function defined by structural recursion over a datatype, one equation per constructor. `NAME` is then a fact: the equations. |
@@ -282,11 +282,10 @@ N`, and `--json` carries it as `coherent`. A document without one is given no ju
 coherence at all: not finding a contradiction is not a finding.
 
 An importing document declares the imported domain again, axioms included, and its prices name the
-imported axioms it spends. Two imported documents declaring one name are refused, since the name
-would be one constant whatever each document meant by it, unless the document says the two are one:
-`import Right sharing agent, Cost`, and then both must declare it alike. A published document
-cannot declare a domain: it is a library every reader inherits, and its axioms would be a belief
-nobody chose.
+imported axioms it spends. Two imported documents that declare one name are refused, unless the
+importer says that the two are one, with `import Right sharing agent, Cost`; "One name in two
+documents" below has the whole rule. A published document cannot declare a domain: it is a library
+every reader inherits, and its axioms would be a belief nobody chose.
 
 ## Datatypes and recursion
 
@@ -651,6 +650,50 @@ and what it did prove is still imported, so the importer's proofs are checked ag
 they were written to use. A proof citing one of its failed declarations is told the proof failed,
 with the document and the line.
 
+### One name in two documents
+
+A document goes in whole, with everything it declares, or it is refused with the name that stops
+it, and then nothing of it goes in and nothing of what is built on it. No declaration is left out in
+silence.
+
+A type, a constant and a fact are three kinds of name, and a name of one kind never meets a name of
+another. A document may have a type `owner` and another a constant `owner`, or a theorem of that
+name, and one document may import both.
+
+| two imported documents have, under one name | the import |
+|---|---|
+| a type and a type, or a constant and a constant, both only declared, with `type` or `constant` | refused, unless the importer says that they are one; then they must be declared alike |
+| the same, one of the two made by a `define` or a `datatype` | refused, and one has to rename it |
+| two facts: theorems, axioms, defining equations, or what a `datatype` proves | refused, and one has to rename it |
+| a type and a constant, a type and a fact, or a constant and a fact | both are held |
+
+A `datatype` makes more names than the one written: its constructors and `mk_NAME` and `dest_NAME`
+are constants, and `NAME_INDUCT`, `NAME_CASES`, `NAME_RECURSION` and the facts about its
+constructors are facts. A document reached by two roads is one document, and is not compared with
+itself.
+
+**`sharing` says that a name means one thing in the documents that declare it.** Nothing can check
+that: a declared name says nothing of what it stands for, and if one document meant something else,
+the axioms of both are now about one thing and may contradict each other. So nobody's name is taken
+to be shared unless that is said of it. Where two documents declare the name, one of the two lines
+says it, whichever it is, since there is nothing else to share the name with. Where three or more
+do, every one of their imports says it: two that say it may be sharing the name with each other, and
+a third line that says nothing is then a document nobody spoke of.
+
+```
+import Orders sharing owner
+import Billing sharing owner
+import Audit sharing owner
+```
+
+The word stands for what that import brings, itself or through its own imports. If `Books` imports
+both `Orders` and `Billing`, `import Books sharing owner` says it for both, and it has to be said:
+what `Books` said of its own imports is not said here. What is counted is documents and not lines, so
+one that two imports bring is one, and either line speaks of it. A name that is declared
+twice as a type and twice as a constant has to be said apart: `sharing type owner`, `sharing constant
+owner`, or both. A `sharing` that shares nothing, because no two of the documents imported declare
+the name or because it is misspelt, is refused.
+
 ## Publishing a document
 
 A document under `modules/published/src/main/resources/garden/xeno/symbolum/published/`, named in
@@ -702,6 +745,19 @@ It is all of that or nothing. A document that does not check, a definition the s
 made differently, or a theorem whose name the session already holds leaves the session as it was.
 `import` is a cell of its own, and inside a `theorem` cell it is refused. `docs/adr/0074` is the
 decision.
+
+A document that declares a domain brings it whole as well: its types and constants are declared in
+the session's theory and its axioms asserted there, as in a document that imports it. The cell says
+which axioms the session now assumes, a price names the ones a theorem spends under `domain axioms`,
+`settle` decides from them, and a claim is asked about under them before it is called false. A name
+declared by two documents is refused, or is one where `sharing` says so, by the rule under "One name
+in two documents". What a cell declares, defines or proves cannot be shared, and a document that has
+the name in the same kind is refused. A session takes its imports one at a time, so `sharing` may be
+said of a name that only a later import declares again, and importing a document again with `sharing`
+says it of a document the session holds already.
+A document the session holds is not read again: a later import that reaches it is checked against
+what the session took. No published document declares a domain, so in the notebook as it is shipped
+none of this arises; it does in a session given documents of another source.
 
 ## In an editor
 

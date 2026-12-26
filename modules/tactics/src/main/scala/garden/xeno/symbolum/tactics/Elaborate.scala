@@ -54,6 +54,7 @@ final class Elaborate private (
 ) {
   import Elaborate.*
   import Document.{Justification, Method, Step}
+  import Environment.Imported
 
   /** The developments beside the chain a document may import, each built at most once: `docs/adr/0097`. */
   val developments: Developments = Developments.over(chain)
@@ -69,42 +70,31 @@ final class Elaborate private (
    * exist, which sends its writer looking for a typo.
    */
   def check(document: Document.Parsed): Report = {
-    val report = check(document, Imported.none)
+    val report = check(document, start)
     val unresolved = document.imports.map(taken =>
       Problem(taken.line, s"`import ${taken.name}` resolves to nothing: this document was checked on its own",
         Some("check it with `Check FILE`, which reads an import from beside the file, or through `Workspace`"), None))
     report.copy(imports = unresolved ++ report.imports)
   }
 
+  /** The environment of a document that imports nothing: the chain's widest theory. */
+  def start: Environment =
+    Environment(Scope(chain.widest.theory, chain.widest.notation, chain.widest.logic, Map.empty), Imported.none, Environment.Reader.Document)
+
   /**
    * Check a document against what it imports.
    *
-   * The theory it is read in is the chain's widest, with the imported definitions made again in
-   * the order given, and the facts it may cite are the imported theorems beside the library. A
-   * definition made again is the same constant, because a defined constant carries its definition
-   * (`docs/adr/0008`), so a theorem proved where the import was checked is about the constant this
-   * document reads. A definition that cannot be made again, because two imported documents define
-   * one name, is a problem of this document's imports and the rest is still checked.
+   * The theory it is read in is the environment's: the chain's widest with everything the imported
+   * documents declare made again in it, and the facts it may cite are the imported theorems beside
+   * the library. A definition made again is the same constant, because a defined constant carries
+   * its definition (`docs/adr/0008`), so a theorem proved where the import was checked is about the
+   * constant this document reads.
    *
-   * Which documents those are, and in which order, is not decided here: `Workspace` resolves the
-   * names an `import` gives, and a document checked through this method on its own gets whatever
-   * the caller hands it.
+   * Which documents those are is not decided here: `Workspace` resolves the names an `import` gives
+   * and joins what they answer to, `Environment.join` being the only thing that can.
    */
-  def check(document: Document.Parsed, imported: Imported): Report = {
-    val base = Scope(chain.widest.theory, chain.widest.notation, chain.widest.logic, Map.empty)
-    val (start, refusals, unmade) = imported.definitions.foldLeft((base, Vector.empty[Problem], Map.empty[String, String])) {
-      case ((scope, problems, missing), definition) =>
-        make(scope, definition.made) match {
-          case Right(wider) => (wider, problems, missing)
-          case Left(error) =>
-            (scope, problems :+ Problem(definition.line,
-              s"${definition.name}, defined in ${definition.document}, cannot be defined here: ${error.render(scope.show)}",
-              Some("two documents this one imports define the same name; one of them has to rename it"), None),
-              missing ++ definition.made.gives.map(_ -> s"in ${definition.document}, imported on line ${definition.line},"))
-        }
-    }
-    Report(declarations(document, start, Held.empty.importing(imported).misses(unmade), imported), document.errors, refusals)
-  }
+  def check(document: Document.Parsed, environment: Environment): Report =
+    Report(declarations(document, environment.scope, Held.empty.importing(environment.imported), environment.imported), document.errors, Vector.empty)
 
   /**
    * Check a document in a theory somebody else built, against facts it already holds: a notebook
@@ -114,29 +104,26 @@ final class Elaborate private (
    * claim about a constant the session introduced reads, and a proof may cite an assumption by
    * name. The facts are the session's named ones, held as this document's own earlier theorems
    * are, which is as citations: a price stops at them and names them, and what they rest on still
-   * reaches the theorem through the citation. `imported` carries the facts of the documents the
-   * session imported, whose definitions are already in `scope`, so its definitions are not made
-   * again here. `missing` is what the session was refused: the names its refused cells would have
-   * given, each with where, which a claim writing one is told about as in a document.
+   * reaches the theorem through the citation. `missing` is what the session was refused: the names
+   * its refused cells would have given, each with where, which a claim writing one is told about as
+   * in a document.
    *
    * An `import` inside the text is refused on its line rather than resolved: in a session an
    * import changes the one theory every later cell is read in, which makes it a command of its
    * own and not part of one theorem.
    */
-  def within(
-    scope: Scope,
-    facts: Vector[(String, Kernel.Thm)],
-    imported: Imported,
-    missing: Map[String, String],
-    document: Document.Parsed
-  ): Report = {
-    val held = facts.foldLeft(Held.empty.copy(holder = "this session").importing(imported).misses(missing)) {
+  def within(environment: Environment, missing: Map[String, String], document: Document.Parsed): Report = {
+    val own = environment.reader match {
+      case Environment.Reader.Session(facts) => facts
+      case Environment.Reader.Document => Vector.empty
+    }
+    val held = own.foldLeft(Held.empty.copy(holder = "this session").importing(environment.imported).misses(missing)) {
       case (acc, (name, theorem)) => acc.proved(name, theorem)
     }
     val refused = document.imports.map(taken =>
       Problem(taken.line, s"`import ${taken.name}` inside a cell: in a session an import is a command of its own",
         Some(s"run `import ${taken.name}` on a line of its own"), None))
-    Report(declarations(document, scope, held, imported.copy(definitions = Vector.empty)), document.errors, refused)
+    Report(declarations(document, environment.scope, held, environment.imported), document.errors, refused)
   }
 
   /**
@@ -442,7 +429,9 @@ final class Elaborate private (
                 else if (theorem.hypotheses.nonEmpty)
                   Checked.failed(Problem(line, s"the proof still rests on ${theorem.hypotheses.map(scope.show).mkString(", ")}",
                     Some("a hypothesis is discharged by the step that assumed it; one left over was never discharged"), None))
-                else Checked.ok(theorem)
+                else Elaborate.foreign(scope, theorem).fold(Checked.ok(theorem)) { reason =>
+                  Checked.failed(Problem(line, s"the proof $reason", Some(Elaborate.Defect), None))
+                }
               }
               checked.value.filter(_ => checked.problems.isEmpty) match {
                 case Some(theorem) =>
@@ -838,8 +827,12 @@ final class Elaborate private (
         .orElse(library.named(name).headOption.map(_.theorem)) match {
         case Some(theorem) => Right(theorem)
         case None =>
+          val failed = imported.failures.get(name)
           held.failures.get(name).map(declared => s"on line $declared")
-            .orElse(imported.failures.get(name).map(failure => s"in ${failure.document} on line ${failure.line}")) match {
+            .orElse(failed.map(failure => s"in ${failure.document} on line ${failure.line}")) match {
+            case Some(where) if !held.failures.contains(name) && failed.exists(_.leftOut) =>
+              Left(at(line, context, goal, s"$name is declared $where, and that document could not be imported here, so it is not a fact",
+                Some("see what is said of the import: a document goes in whole or not at all")))
             case Some(where) =>
               Left(at(line, context, goal, s"$name is declared $where and its proof did not check, so it is not a fact",
                 Some(s"repair $name first; a later proof cannot rest on one that failed")))
@@ -1762,6 +1755,7 @@ final class Elaborate private (
 }
 
 object Elaborate {
+  import Environment.Imported
 
   /** The elaborator over the standard chain. */
   lazy val standard: Elaborate = of(Chain.standard)
@@ -1915,6 +1909,36 @@ object Elaborate {
       case Opaque(_) => Vector.empty
       case Declared(name, _) => Vector(name)
       case Asserted(_, _) => Vector.empty
+    }
+
+    /**
+     * The names it takes of the theory, which nothing else declared beside it may have: a datatype
+     * takes its type, its constructors and the two constants between the type and the trees it is
+     * carved out of. Its facts are names of a third kind, and an entry says them (`Entry.facts`).
+     * `EnvironmentSpec` compares this with what the theory gains, for every case.
+     */
+    def takes: Vector[(Document.Space, String)] = this match {
+      case Constant(name, _) => Vector(Document.Space.Constant -> name)
+      case Inductive(specification) =>
+        (Document.Space.Type -> specification.typeName) +:
+          (Vector(specification.abstraction, specification.representation) ++ specification.constructors.map(_.name)).map(Document.Space.Constant -> _)
+      case Recursive(_, name, _, _) => Vector(Document.Space.Constant -> name)
+      case Opaque(name) => Vector(Document.Space.Type -> name)
+      case Declared(name, _) => Vector(Document.Space.Constant -> name)
+      case Asserted(_, _) => Vector.empty
+    }
+
+    /** Whether it says that a name exists and nothing of what it is, which is what two documents can share. */
+    def stated: Boolean = this match {
+      case Opaque(_) | Declared(_, _) => true
+      case Constant(_, _) | Inductive(_) | Recursive(_, _, _, _) | Asserted(_, _) => false
+    }
+
+    /** What was done to it where it was declared, as a refusal to do it again says it. */
+    def participle: String = this match {
+      case Constant(_, _) | Inductive(_) | Recursive(_, _, _, _) => "defined"
+      case Opaque(_) | Declared(_, _) => "declared"
+      case Asserted(_, _) => "asserted"
     }
   }
 
@@ -2115,41 +2139,27 @@ object Elaborate {
   }
 
   /**
-   * What a document is checked against beyond the chain: the definitions and theorems of the
-   * documents it imports, directly or through another import.
+   * Why `theorem` is not one of `scope`'s theory, or nothing where it is: it reaches an axiom the
+   * theory does not hold, or knows a type by a definition that is not the theory's.
    *
-   * `definitions` is in the order they are to be made again, which is the order of the documents
-   * that made them. `failures` are the declarations of those documents that did not check, kept so
-   * a proof citing one is told it failed rather than that the name does not exist, as it is inside
-   * one document.
+   * Nothing a proof cites should make this answer. A document's facts and a session's are proved in
+   * the theory they are read in, or in one whose every declaration was made again in it by
+   * `Environment.join`. It is asked of every theorem before it is reported all the same, because what
+   * it would find is a proof of something false reported as `ok`, and until 2026-12-25 a join that
+   * dropped a declaration in silence was one (`docs/adr/0107`).
    */
-  final case class Imported(
-    definitions: Vector[Imported.Definition],
-    facts: Map[String, Imported.Fact],
-    failures: Map[String, Imported.Failure],
-    /** The names a claim may write that those documents declared and this one does not have; see `Elaborate.missing`. */
-    missing: Map[String, Imported.Failure] = Map.empty
-  ) {
-
-    /** Every document this holds anything of, by name. */
-    def documents: Vector[String] =
-      (definitions.map(_.document) ++ facts.values.map(_.document) ++ failures.values.map(_.document)).distinct.sorted
+  private[tactics] def foreign(scope: Scope, theorem: Kernel.Thm): Option[String] = {
+    val found = Derivation.foreignTo(scope.theory, theorem)
+    val axioms = Option.when(found.axioms.nonEmpty)(
+      s"rests on ${found.axioms.toVector.map(scope.show).sorted.mkString(", ")}, which no axiom here states")
+    val types = Option.when(found.types.nonEmpty)(
+      s"rests on a definition of the type ${found.types.toVector.sorted.mkString(", ")} that is not the one here")
+    (axioms.toVector ++ types).reduceOption((one, other) => s"$one, and $other")
   }
 
-  object Imported {
-
-    /** A definition of an imported document, what makes it again, and the line of the import that brought it. */
-    final case class Definition(document: String, name: String, made: Made, line: Int)
-
-    /** A theorem or a defining equation of an imported document, and whether it is in the simp set. */
-    final case class Fact(document: String, theorem: Kernel.Thm, simp: Boolean = false)
-
-    /** A declaration of an imported document that did not check, on its line there. */
-    final case class Failure(document: String, line: Int)
-
-    /** Nothing imported. */
-    val none: Imported = Imported(Vector.empty, Map.empty, Map.empty)
-  }
+  /** What to do about a theorem [[foreign]] refuses. */
+  private[tactics] val Defect: String =
+    "no proof is at fault: this is a defect of the program, to be reported with the documents it was met on"
 
   enum Kind {
     case Definition, Datatype, Theorem, Type, Constant, Axiom, Model

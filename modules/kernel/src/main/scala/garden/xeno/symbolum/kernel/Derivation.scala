@@ -105,6 +105,9 @@ object Derivation {
   final case class Citation(name: String, fact: Kernel.Thm) extends Derivation {
     lazy val axioms: Set[Term] = axiomsOf(fact)
 
+    /** The types the fact rests on the definition of, kept as [[axioms]] is and for the same reason. */
+    lazy val types: Set[Carved] = typesOf(fact)
+
     /** What the fact spends under each interface it has been read against, known after the first asking. */
     private[kernel] val readings: scala.collection.concurrent.TrieMap[Set[Term], Set[Term]] =
       scala.collection.concurrent.TrieMap.empty
@@ -265,7 +268,7 @@ object Derivation {
    * 2026-09-13 and listed in `DerivationSpec`: the six field primitives of the reals, the two
    * numerals, the order, equality, choice, and the three pairs a type definition introduces.
    *
-   * == Two answers, kept apart ==
+   * == Three answers, kept apart ==
    *
    * [[Foreign.axioms]] is the one that matters for soundness. A theorem of a sibling theory that
    * axiomatises `utility` one way, carried into a theory that axiomatises it another, rests on an
@@ -276,7 +279,15 @@ object Derivation {
    * the rules compare terms. What this adds is that the failure is **named** at the boundary rather
    * than met several inferences later as a complaint about something else.
    *
-   * Merging the two would lose exactly the distinction this repository keeps everywhere: one says
+   * [[Foreign.types]] is a type the proof knows by its definition, and that this theory does not
+   * define so. It matters for soundness as the axioms do, and no term shows it: a type is its name
+   * and its arguments (`docs/adr/0019`), so a proof that a `colour` defined elsewhere has two members
+   * reads here as one about whatever this theory calls `colour`, which an axiom may say has one. A
+   * type that is declared and not defined leaves nothing to compare, which is why the documents that
+   * declare one are compared where they are joined, in `Environment.join`. `docs/adr/0107` has what
+   * each of the two would have caught of the defect it records.
+   *
+   * Merging them would lose exactly the distinction this repository keeps everywhere: one says
    * the theorem is believed on something this theory does not believe, the other says it is written
    * in a vocabulary this theory does not share, and a caller's next move differs.
    *
@@ -298,8 +309,37 @@ object Derivation {
       constants = (theorem.conclusion :: theorem.hypotheses)
         .flatMap(constantsIn)
         .toSet
-        .filterNot(known(theory, _))
+        .filterNot(known(theory, _)),
+      types = typesOf(theorem).filterNot(defines(theory, _)).map(_.typeName)
     )
+
+  /**
+   * A type as the kernel defined it: its name, the two constants between it and the type it was
+   * carved out of, and the predicate that carved it.
+   */
+  final case class Carved(typeName: String, absName: String, repName: String, predicate: Term)
+
+  /**
+   * Every type definition a proof reaches, through its citations too: the types it knows by what they
+   * were carved out of, and not only by name.
+   */
+  def typesOf(theorem: Kernel.Thm): Set[Carved] =
+    own(theorem).foldLeft(Set.empty[Carved]) { (found, node) =>
+      node.derivation match {
+        case TypeDefinition(typeName, absName, repName, witness, _) =>
+          witness.conclusion match {
+            case App(predicate, _) => found + Carved(typeName, absName, repName, predicate)
+            case _ => found
+          }
+        case citation: Citation => found ++ citation.types
+        case _ => found
+      }
+    }
+
+  /** Whether `theory` defines this type, by that predicate, which it keeps as the origin of both constants. */
+  private def defines(theory: Theory, carved: Carved): Boolean =
+    theory.typeOperators.contains(carved.typeName) &&
+      Vector(carved.absName, carved.repName).forall(name => theory.origins.get(name).contains(carved.predicate))
 
   /**
    * A constant this theory would build: the same name, at a type its schema admits, same origin.
@@ -428,13 +468,13 @@ object Derivation {
       .map { case (rule, nodes) => (rule, nodes.size) }
 
   /**
-   * What [[foreignTo]] found, with the two answers separate.
+   * What [[foreignTo]] found, with the answers separate.
    *
    * `clean` rather than `isEmpty`, because a caller reading `foreign.isEmpty` is one negation away
-   * from reading it backwards, and the two fields are what a caller reports when it is not.
+   * from reading it backwards, and the fields are what a caller reports when it is not.
    */
-  final case class Foreign(axioms: Set[Term], constants: Set[Term]) {
-    def clean: Boolean = axioms.isEmpty && constants.isEmpty
+  final case class Foreign(axioms: Set[Term], constants: Set[Term], types: Set[String]) {
+    def clean: Boolean = axioms.isEmpty && constants.isEmpty && types.isEmpty
   }
 
   /** Every node of a proof, each reached once, through every citation. */

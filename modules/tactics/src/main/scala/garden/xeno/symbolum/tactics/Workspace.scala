@@ -1,7 +1,6 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
-import garden.xeno.symbolum.theories.Domain
 
 /**
  * Documents that import each other, checked in the order their imports put them in.
@@ -40,7 +39,8 @@ import garden.xeno.symbolum.theories.Domain
  */
 final class Workspace(elaborate: Elaborate, val source: String => Option[String], developments: Developments) {
   import Workspace.*
-  import Elaborate.{Imported, Made, Problem, Report, Status}
+  import Elaborate.{Problem, Report}
+  import Environment.Sharing
 
   /** A workspace whose documents may import every development registered. */
   def this(elaborate: Elaborate, source: String => Option[String]) = this(elaborate, source, elaborate.developments)
@@ -51,18 +51,22 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
    * The result holds every document reached, in the order checked: a document comes after
    * everything it imports, and documents with no order between them come in the order they were
    * first reached, so the result is a function of the names given and the texts.
+   *
+   * `known` is what was checked before and is held already, by a notebook's session. It comes first in
+   * the result, and none of it is read or checked again: a document edited since would otherwise answer
+   * a later import with axioms the holder never took.
    */
-  def check(names: Vector[String]): Checked = {
-    val (read, seen) = reach(names)
-    val order = sorted(read, seen)
-    order.foldLeft(Checked(Vector.empty)) { (checked, name) =>
+  def check(names: Vector[String], known: Checked = Checked.nothing): Checked = {
+    val (read, seen) = reach(names, known)
+    val order = sorted(read, seen).filter(name => known.find(name).isEmpty)
+    order.foldLeft(known) { (checked, name) =>
       read(name) match {
         case None => checked
         case Some(Read.Development) =>
           developments.get(name).fold(checked)(report => checked.add(Done(name, Read.Development.parsed, report)))
         case Some(Read.Text(parsed)) =>
-          val (imported, problems) = environment(name, parsed, read, checked)
-          val report = elaborate.check(parsed, imported)
+          val (environment, problems) = this.environment(name, parsed, read, checked)
+          val report = elaborate.check(parsed, environment)
           checked.add(Done(name, parsed, report.copy(imports = problems ++ report.imports)))
       }
     }
@@ -72,14 +76,15 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
    * Every document reached from `names` through imports, read, or nothing where no text answered,
    * and the order they were first reached in, which is what breaks ties when they are sorted.
    */
-  private def reach(names: Vector[String]): (Map[String, Option[Read]], Vector[String]) = {
+  private def reach(names: Vector[String], known: Checked): (Map[String, Option[Read]], Vector[String]) = {
     @annotation.tailrec
     def go(pending: List[String], found: Map[String, Option[Read]], seen: Vector[String]): (Map[String, Option[Read]], Vector[String]) =
       pending match {
         case Nil => (found, seen)
         case name :: rest if found.contains(name) => go(rest, found, seen)
         case name :: rest =>
-          val parsed = source(name).map(text => Read.Text(Document.read(text)))
+          val parsed = known.find(name).map(done => Read.Text(done.parsed))
+            .orElse(source(name).map(text => Read.Text(Document.read(text))))
             .orElse(Option.when(developments.contains(name))(Read.Development))
           val next = parsed.toList.flatMap(_.parsed.imports.map(_.name))
           go(rest ++ next, found + (name -> parsed), seen :+ name)
@@ -106,13 +111,19 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
     go(Vector.empty, seen)
   }
 
-  /** What `name` sees, and the problems of its imports. */
+  /**
+   * What `name` sees, and the problems of its imports.
+   *
+   * Every document its usable imports bring goes in through [[Environment.join]], in the order they
+   * were checked. One that cannot go in is left out whole, and so is every document built on it: what
+   * a document proved is about what it was read with, and half of it would be about something else.
+   */
   private def environment(
     name: String,
     parsed: Document.Parsed,
     read: Map[String, Option[Read]],
     checked: Checked
-  ): (Imported, Vector[Problem]) = {
+  ): (Environment, Vector[Problem]) = {
     val problems = parsed.imports.flatMap { taken =>
       if (taken.name == name)
         Some(Problem(taken.line, s"$name imports itself", Some("remove the import"), None))
@@ -130,80 +141,39 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
             Problem(taken.line, s"${taken.name} does not check, so only what it did prove is imported",
               Some(s"check ${taken.name} on its own and repair it"), None))
     }
-    // What is seen: every document reachable through imports that resolved and close no cycle,
-    // in the order they were checked, each reached through the first import of `name` that leads to it.
-    val usable = parsed.imports.filter(taken => taken.name != name && read.get(taken.name).exists(_.isDefined) &&
-      !closure(taken.name, read).contains(name))
-    val via: Map[String, Int] = usable.foldLeft(Map.empty[String, Int]) { (found, taken) =>
-      (closure(taken.name, read) + taken.name).foldLeft(found)((acc, reached) => if (acc.contains(reached)) acc else acc + (reached -> taken.line))
-    }
-    val seen = checked.done.filter(done => via.contains(done.name))
-    val shared = parsed.imports.flatMap(_.sharing).toSet
-    val (imported, clashes) = seen.foldLeft((Imported.none, Vector.empty[Problem])) { case ((acc, clashing), done) =>
-      val line = via(done.name)
-      val offered = done.report.entries.collect {
-        case entry if entry.status == Status.Defined || entry.status == Status.Declared || entry.status == Status.Asserted =>
-          entry.made.map(Imported.Definition(done.name, entry.name, _, line))
-      }.flatten
-      // The domain vocabulary is composed as `Domain.composeSharing` composes two domains: a name
-      // both declare is a clash unless this document says it is shared, and shared it must agree.
-      val (definitions, vocabularyClash) =
-        Domain.composeSharing(vocabulary("what is imported before it", acc.definitions), vocabulary(done.name, offered), shared) match {
-          case Right(_) =>
-            val before = acc.definitions.map(_.made).collect { case Made.Opaque(n) => n; case Made.Declared(n, _) => n }.toSet
-            (offered.filterNot(d => d.made match {
-              case Made.Opaque(n) => before.contains(n)
-              case Made.Declared(n, _) => before.contains(n)
-              case _ => false
-            }), Vector.empty)
-          case Left(clash) =>
-            val names = clash.names.toSet
-            val why = clash.kind match {
-              case Domain.Clash.Kind.TypeOperator | Domain.Clash.Kind.Constant =>
-                s"${clash.names.mkString(", ")} ${if (clash.names.size == 1) "is" else "are"} declared by ${done.name} and by a document imported before it; a declared name has no origin, so the two are one whatever each meant"
-              case _ =>
-                s"${clash.names.mkString(", ")} ${if (clash.names.size == 1) "is" else "are"} shared and declared differently by ${done.name} and by a document imported before it"
+    // The imports that resolved and close no cycle, each with the documents it brings.
+    val brought = parsed.imports
+      .filter(taken => taken.name != name && read.get(taken.name).exists(_.isDefined) && !closure(taken.name, read).contains(name))
+      .map(taken => taken -> checked.reached(taken.name))
+    val all = checked.done.filter(done => brought.exists(_._2.contains(done)))
+    val (environment, clashes, _) =
+      all.foldLeft((elaborate.start, Vector.empty[Problem], Set.empty[String])) { case ((here, clashing, out), done) =>
+        // Said of it by every import that brings it, and told on the line of the first.
+        val by = brought.filter(_._2.contains(done))
+        val (line, via) = (by.head._1.line, by.head._1.name)
+        val sharing = by.map { case (taken, documents) => Sharing.of(taken.sharing, documents, all) }.reduce(_ ++ _)
+        checked.reached(done.name).map(_.name).filter(out.contains) match {
+          case Vector() =>
+            here.join(elaborate, done, sharing) match {
+              case Right(wider) => (wider, clashing, out)
+              case Left(clash) => (here.without(done), clashing ++ clash.problems(line, via, Environment.Reader.Document), out + done.name)
             }
-            (offered.filterNot(d => names.contains(d.name)),
-              Vector(Problem(line, why, Some(s"rename it in one of them, or write `import ${done.name} sharing ${clash.names.mkString(", ")}` where both mean one"), None)))
+          case missing =>
+            (here.without(done), clashing :+ Problem(line,
+              s"${done.name} is built on ${missing.mkString(", ")}, which cannot be imported here, so it is left out too", None, None), out + done.name)
         }
-      val facts = done.report.entries.collect {
-        case entry if entry.status == Status.Defined || entry.status == Status.Proved || entry.status == Status.Asserted =>
-          entry.facts.map { case (fact, t) => fact -> Imported.Fact(done.name, Kernel.cite(fact, t), entry.simp.contains(fact)) }
-      }.flatten
-      val failures = done.report.entries.collect {
-        case entry if entry.status == Status.Incomplete || entry.status == Status.Refused =>
-          entry.name -> Imported.Failure(done.name, entry.line)
       }
-      val before = (name: String) => acc.facts.get(name).map(_.document).orElse(acc.failures.get(name).map(_.document))
-      // What a claim here may write and will not find: a declaration that was not accepted there, and
-      // a definition left out below because an earlier import has its name.
-      val missing = done.parsed.declarations.zip(done.report.entries).flatMap { case (declaration, entry) =>
-        val leftOut = entry.made.filterNot(made => definitions.exists(d => d.made == made && before(d.name).isEmpty))
-        (Elaborate.missing(entry, declaration) ++ leftOut.toVector.flatMap(_.gives)).map(_ -> Imported.Failure(done.name, entry.line))
+    // Consent to nothing, which a misspelt name reads as. Asked once every document is in: a name
+    // may be declared twice by documents one of which was left out for another reason.
+    val idle =
+      if (problems.nonEmpty || clashes.nonEmpty) Vector.empty
+      else brought.flatMap { case (taken, documents) =>
+        Sharing.alone(taken.sharing, documents, all).map(name =>
+          Problem(taken.line, s"`sharing $name` shares nothing: no two documents imported here declare a type or a constant of that name, one of them brought by `import ${taken.name}`",
+            Some("take the name out, or write it as they declare it"), None))
       }
-      // Two imported documents declaring one name: the first is kept, and the second is a problem
-      // of this document's imports, since a citation of the name could mean either.
-      val ours = (facts.map(_._1) ++ failures.map(_._1)).distinct
-      val clash = ours.flatMap(name => before(name).map(other =>
-        Problem(line, s"$name is declared in both $other and ${done.name}, which this document imports",
-          Some("one of them has to rename it"), None)))
-      val fresh = (name: String) => before(name).isEmpty
-      (Imported(acc.definitions ++ definitions.filter(d => fresh(d.name)),
-        acc.facts ++ facts.filter(f => fresh(f._1)), acc.failures ++ failures.filter(f => fresh(f._1)), missing.toMap ++ acc.missing),
-        clashing ++ vocabularyClash ++ clash)
-    }
-    (imported, problems ++ clashes)
+    (environment, problems ++ clashes ++ idle)
   }
-
-  /** The types and constants of a domain among imported definitions, as the `Domain` they declare. */
-  private def vocabulary(name: String, definitions: Vector[Imported.Definition]): Domain =
-    Domain(
-      name,
-      definitions.collect { case Imported.Definition(_, _, Made.Opaque(n), _) => n -> 0 },
-      definitions.collect { case Imported.Definition(_, _, Made.Declared(n, ty), _) => n -> ty },
-      Vector.empty
-    )
 
   /** Every document `name` imports, directly or through another import, among those read. */
   private def closure(name: String, read: Map[String, Option[Read]]): Set[String] = {
@@ -220,6 +190,8 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
 }
 
 object Workspace {
+  import Elaborate.Status
+  import Environment.Imported
 
   /** What answered a name: a document's text, read, or a development beside the chain, which imports nothing. */
   private enum Read(val parsed: Document.Parsed) {
@@ -230,13 +202,36 @@ object Workspace {
   /** One document checked: its name, what was read, and the report. */
   final case class Done(name: String, parsed: Document.Parsed, report: Elaborate.Report)
 
+  /** The facts `done` gives whoever takes it, each by its name and as a citation of it. */
+  def facts(done: Done): Vector[(String, Imported.Fact)] =
+    done.report.entries.filter(entry => Status.accepted(entry.status)).flatMap(entry =>
+      entry.facts.map { case (fact, theorem) => fact -> Imported.Fact(done.name, Kernel.cite(fact, theorem), entry.simp.contains(fact)) })
+
   /** Every document checked, in the order they were checked. */
   final case class Checked(done: Vector[Done]) {
     def add(one: Done): Checked = copy(done = done :+ one)
     def find(name: String): Option[Done] = done.find(_.name == name)
 
+    /** The document of that name and every one it imports, directly or through another, in the order they were checked. */
+    def reached(name: String): Vector[Done] = {
+      @annotation.tailrec
+      def go(pending: List[String], found: Set[String]): Set[String] = pending match {
+        case Nil => found
+        case next :: rest if found.contains(next) => go(rest, found)
+        case next :: rest => go(find(next).toList.flatMap(_.parsed.imports.map(_.name)) ++ rest, found + next)
+      }
+      val names = go(List(name), Set.empty)
+      done.filter(one => names.contains(one.name))
+    }
+
     /** Every document checks and every import resolved. */
     def ok: Boolean = done.forall(_.report.ok)
+  }
+
+  object Checked {
+
+    /** No document checked yet. */
+    val nothing: Checked = Checked(Vector.empty)
   }
 
   /** The documents of a directory, each read from `NAME.sym` there. */
