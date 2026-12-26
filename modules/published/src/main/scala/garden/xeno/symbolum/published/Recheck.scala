@@ -179,16 +179,20 @@ object Recheck {
     case _ => Option.empty
   }
 
-  /** `body` on a thread of its own, and nothing where it is not done in time; what it throws is thrown here. */
+  /**
+   * `body` on a thread of its own, and nothing where it is not done in time; what it throws is thrown
+   * here. Out of time, its thread is interrupted, which closes the socket it reads from: the process
+   * then knows that nobody waits, and does not start what it has not started.
+   */
   private def within[A](time: FiniteDuration)(body: => A): Option[A] = {
     val done = new CompletableFuture[A]
-    Thread.ofVirtual().start { () =>
+    val working = Thread.ofVirtual().start { () =>
       try done.complete(body)
       catch { case fault: Throwable => done.completeExceptionally(fault) }
     }
     try Some(done.get(time.toMillis, TimeUnit.MILLISECONDS))
     catch {
-      case _: TimeoutException => Option.empty
+      case _: TimeoutException => working.interrupt(); Option.empty
       case fault: ExecutionException => throw fault.getCause
     }
   }

@@ -333,8 +333,8 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
 
   it should "exit with the status, having printed each stream on its own" in {
     // `main` itself, in a JVM of its own because it ends the one it runs in.
-    val java = Path.of(System.getProperty("java.home"), "bin", "java").toString
-    val started = new ProcessBuilder(java, "-Xmx64m", "-cp", System.getProperty("java.class.path"), "garden.xeno.symbolum.published.Recheck", "--serve", "1").start()
+    val launcher = Path.of(System.getProperty("java.home"), "bin", "java").toString
+    val started = new ProcessBuilder(launcher, "-Xmx64m", "-cp", System.getProperty("java.class.path"), "garden.xeno.symbolum.published.Recheck", "--serve", "1").start()
     val err = new String(started.getErrorStream.readAllBytes, java.nio.charset.StandardCharsets.UTF_8)
     val out = new String(started.getInputStream.readAllBytes, java.nio.charset.StandardCharsets.UTF_8)
     started.waitFor() shouldBe 2

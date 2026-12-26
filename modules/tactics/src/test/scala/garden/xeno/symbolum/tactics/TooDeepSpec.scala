@@ -91,7 +91,7 @@ class TooDeepSpec extends AnyFlatSpec with Matchers {
     answer.page should include(said)
     cramped(Find.of(elaborate.chain.widest, garden.xeno.symbolum.theories.Library.of(elaborate.chain), deep)) should include(said)
     val after = cramped(session.run(s"ask $deep").run(s"theorem DEEP : $deep by ring"))
-    after.entries.map(_.outcome.render(after.state)).foreach(_ should include(said))
+    after.entries.map(_.outcome.toString).foreach(_ should include(said))
   }
 
   "The reference" should "say how deep a document may go" in {
