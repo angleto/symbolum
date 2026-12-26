@@ -1,7 +1,7 @@
 # 0106. A document is checked again by a process that keeps the chain
 
 - **Status:** proposed
-- **Date:** 2026-12-25
+- **Date:** 2026-12-25, revised 2026-12-26
 
 ## Context
 
@@ -25,7 +25,10 @@ process that keeps the chain and one in its own, so there is no second checker a
 
 **Only a process of the same build is asked.** The address is a digest of every byte on the classpath
 and of the version of Java. Every entry, and not this repository's jars alone, because a development an
-import names is looked for on the whole classpath.
+import names is looked for on the whole classpath. The entries are those of the class loaders as well as
+the JVM's own: through sbt the JVM is launched with sbt's jar whatever the checkout, and two checkouts
+answered each other. Where they do not hold the file this command itself was loaded from, the build
+cannot be told: nobody is asked, and `--serve` refuses.
 
 **With nobody to ask, the command checks by itself** and says so on the error stream. The verdict is the
 same one, later. That covers a process that is ending, one with too many waiting, and one that does not
@@ -51,7 +54,9 @@ with 1, so that whatever supervises it starts another. Three things bring that a
 
 **Two statuses are added, and neither is about the document.** 3 is `--wait` run out, and 4 is no
 verdict. `symbolum-check` exits with 1 on a fault, which is also what it exits with for a document that
-does not check; that is the one place where the two commands answer differently, and it is on purpose.
+does not check, and here the two are told apart. `--wait` covers all the caller waits for, the check the
+command makes by itself included. `--serve` exits with 0 where it was meant to end, 1 where it can no
+longer be trusted, 2 where it never started, and 3, which is the JVM's own, where the heap ran out.
 
 **They meet in a directory only its user can enter**, under the runtime directory the environment names
 where that belongs to the user, and otherwise under the one for temporary files. Whose it is has to be
@@ -59,6 +64,35 @@ asked: a session opened for a second user, as `sudo` opens one, can be handed th
 sides refuse a directory somebody else owns or can enter, and a link to one, and both name the place
 they looked in. A lock on a file that is never deleted makes the process the only one for its build.
 Every message carries the length of each of its parts, so half an answer is not taken for a whole one.
+
+**How deep a text may go is counted.** The verdict on a deep document was the stack's to give, and what
+a stack holds depends on what the JVM has compiled by then: 1500 parentheses ended a process that had
+just started and were proved by one that had checked sixty documents. So the reader counts, and refuses
+past 10000 levels with the line, for everything that reads a text here and not for this command alone;
+and all of it runs on threads with 512 MB of stack, eight times what the dearest text of that depth
+takes with the interpreter alone. Catching the overflow was rejected, because where it falls is what moves.
+
+## Where the two commands differ
+
+Where both check a document to its end, they print the same bytes and exit the same way. What was found
+to differ, asked of both on 2026-12-26:
+
+| | `symbolum-check` | `symbolum-recheck`, answered by a process |
+| --- | --- | --- |
+| a file that is there and cannot be read | 1, and a trace of Java's | 4, and one line |
+| a check past fifteen minutes of processor time | goes on | 4 |
+| a wait that runs out | has no such option | 3 |
+| memory | a quarter of the machine's, for itself | two gigabytes, for every check at once; 4 where they run out |
+| the line a minute that says what a long check is doing | on its error stream | on the process's |
+
+The files are read by the process, with its rights and its view of the disk. That was not tried with a
+process whose rights are not its caller's, and what follows from it is that such a process should not be
+kept.
+
+Three more were found and are gone, each because the command now checks by itself and says so: a name
+under `/dev` or `/proc`, which is another file in another process; a name outside ASCII, where the
+process was started in a locale that cannot write it; and a file of the classpath replaced before the
+question.
 
 ## What was measured
 
@@ -93,6 +127,29 @@ the command to its verdict, each document alone:
 | 1200 claims by rewriting | 35.4 s | 2.7 to 3.3 s |
 
 The process was ready 38 s after it was started. About 0.7 s of each answer is the command's own Java.
+
+**The stack, and the limit it carries.** On 2026-12-26, on runners of GitHub's, 42 shapes of document were
+each checked at 250 levels and at twice as many until 16000, on a stack large enough for all, reading how
+much of it had been touched; and again until 2000 with nothing compiled:
+
+| Shape | KB per level, compiled as it runs | KB per level, interpreter alone |
+| --- | --- | --- |
+| `(0 + (0 + ... x)) = x`, five methods | 1.4 under 1000 levels, 0.5 at 16000 | 1.4 |
+| `x + 0 + ... + 0 = x`, for each operator | 0.4 at 1000, 0.3 at 16000 | 1.5 |
+| `have` inside `have` | 3.4 at 1000, 1.8 at 16000 | still being measured |
+| `cases` inside `cases` | 5.9 at 500, 4.3 at 2000 | still being measured |
+
+So a step of a proof takes about four times what a level of a term does, and the stack is chosen from the
+step. The limit is one number for both, and it refuses nothing that `symbolum-check` could check before: on
+the megabyte its stack was by default, the cheapest shape found, 107 bytes for each level it is counted at, reached
+9800. A definition can make a term deeper than the text that uses it, at 0.8 KB a level: the stack
+carries more than 600000 of those, and 16000 were not checked in two minutes, so what ends such a
+document is the limit on processor time.
+
+**The depth is not a limit on memory.** Three gigabytes ran out on 32 negations, `~~...~p ==> p` by `auto`,
+and on a proof of 8000 steps, whose report holds at each step the text of all that is known there. Both
+are the checker's own and are to be repaired there. Until then such a document gets 4 here, and the process
+ends and has to be started again.
 
 ## What this does not do
 

@@ -24,10 +24,20 @@ object Depth {
    * differ both ways: `((x))` writes a term of one level, and `x + y + z`, which opens nothing,
    * writes one that goes down twice per operator, as a quantifier does per variable. A numeral goes
    * down once per binary digit. The steps of a proof are counted by the same number, in `Document`.
+   *
+   * A count and not an amount of stack, though the stack is what it protects and a step takes four
+   * times what a level of a term does: what a level takes moves with what is compiled, and a limit
+   * that moves is the defect. It refuses nothing that could be read before on the JVM's own stack,
+   * where the cheapest shape found ended at 9800.
    */
   val Limit: Int = 10000
 
-  /** The stack, in bytes, of a thread that reads and proves. */
+  /**
+   * The stack, in bytes, of a thread that reads and proves. 42 shapes of document were measured on
+   * 2026-12-26, down to 16000 levels: a level of a term takes up to 1.5 KB with the interpreter alone
+   * and a step of a proof up to 6, so the dearest text the limit lets in takes about an eighth of
+   * this. `docs/adr/0106` has the figures. It is address space, and only what is gone down is memory.
+   */
   val Stack: Long = 512L * 1024 * 1024
 
   /** A thread with that stack, which does not keep the JVM alive. */

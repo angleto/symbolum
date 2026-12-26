@@ -25,7 +25,8 @@
 # 16. the build is told from what the JVM was launched with alone, which through sbt is sbt's jar;
 # 17. and 18. the command as `main` wires it looks at nothing to see whether a file was replaced, and
 #     reads the paths it is given from its own directory and not from the caller's;
-# 19. a process that cannot write the name of a file is asked about it all the same.
+# 19. a process that cannot write the name of a file is asked about it all the same;
+# 20. every build has the address of one with no files, so any process answers any checkout.
 #
 # The control runs every test. A case runs the one test that is about it and no other: a broken
 # process makes the others wait their limits out, and case 8, which stops almost everything, turned
@@ -115,5 +116,8 @@ run 18-no-directory "serve this build from its own files" "$SRC/Recheck.scala" \
 
 run 19-a-name-it-cannot-write "cannot write a file's name" "$SRC/Resident.scala" \
   'if !names.forall(Address.shared(_, settings.names))' 'if names.isEmpty'
+
+run 20-a-build-of-nothing "serve this build from its own files" "$SRC/Address.scala" \
+  'build(classpath, java)))' 'build(classpath.take(0), java)))'
 
 git status --porcelain >> "$LOG"
