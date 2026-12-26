@@ -63,7 +63,7 @@ final class Session private (
   def commands: Vector[Session.Command] = entries.map(_.command)
 
   /** Run one more command against the current state. */
-  def run(command: Session.Command): Session = {
+  def run(command: Session.Command): Session = Depth.within {
     val (outcome, next) = surface.apply(state, command)
     new Session(base, entries :+ Session.Entry(entries.size + 1, command, outcome, next), surface)
   }

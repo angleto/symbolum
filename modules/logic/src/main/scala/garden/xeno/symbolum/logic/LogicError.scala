@@ -442,6 +442,18 @@ final case class SyntaxError(detail: String, position: Int) extends LogicError {
 }
 
 /**
+ * The text goes further down than a text is read, [[Depth.Limit]].
+ *
+ * Apart from [[SyntaxError]] because nothing in the text is wrong, and because it is not repeated: a
+ * refusal of a text quotes it, and this one would be pages.
+ */
+final case class TooDeep(position: Int) extends LogicError {
+  def render(show: Term => String): String =
+    s"this is too deep: at character $position it goes down more than ${Depth.Limit} levels, and none is read further"
+  def standing: LogicError.Standing = LogicError.Standing.Unread
+}
+
+/**
  * The text is a term but not a well-typed one, or its type could not be determined.
  *
  * The second case is a refusal rather than a guess. A statement whose type the reader has to

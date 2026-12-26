@@ -715,6 +715,14 @@ The first document opened waits for the chain to be built, which is the slow par
 per editor session. Zed starts a language server only for a language an extension declares, and no
 extension for this one exists yet. `docs/adr/0076` is the decision.
 
+## How deep a document may go
+
+A claim, a definition or a type is refused where it goes more than 10000 levels deep, and a proof at a
+step that more than 10000 others lead to, with the line. A pair of parentheses is a level, and so is an
+arrow of a type; an operator is one or two, a quantified variable two, and a numeral has as many as it
+has binary digits. Name an inner part with `define`, or prove it as a theorem of its own. The number is
+the same for everything that reads a text here, whatever it has read before.
+
 ## What it does not do yet
 
 `docs/adr/0070` plans the work in six increments, and this file describes all six. What is not

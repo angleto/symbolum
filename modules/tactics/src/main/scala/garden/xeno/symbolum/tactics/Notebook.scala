@@ -1,6 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
+import garden.xeno.symbolum.logic.Depth
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicReference
@@ -169,7 +170,8 @@ object Notebook {
     server.createContext("/", exchange => root(exchange, session))
     server.createContext("/run", exchange => run(exchange, session))
     server.createContext("/truncate", exchange => truncate(exchange, session))
-    server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
+    // The page prints the terms a session holds, which can be as deep as the reader takes.
+    server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4, work => Depth.thread("symbolum-notebook")(work)))
     server.start()
     server
   }

@@ -515,6 +515,8 @@ object Remedy {
 
     case SyntaxError(detail, position) => RepairTheText(detail, Some(position))
 
+    case TooDeep(_) => RestateTheProblem("a shorter text, with its inner parts named by definitions of their own")
+
     case TypeError(detail) => RepairTheText(detail, None)
 
     case MissingDefinition(name) => ExtendTheTheory(name)

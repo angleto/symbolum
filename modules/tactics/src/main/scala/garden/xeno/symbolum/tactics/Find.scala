@@ -1,6 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.FVar
+import garden.xeno.symbolum.logic.Depth
 import garden.xeno.symbolum.theories.{Chain, Library, Signature}
 
 /**
@@ -81,12 +82,13 @@ object Find {
    * signature to read and print with and a library to search, and `Session` has both without
    * having a chain of its own.
    */
-  def of(signature: Signature, held: Library, query: String): String =
+  def of(signature: Signature, held: Library, query: String): String = Depth.within {
     Vector(
       section(signature, s"by name, containing ${quoted(query)}", held.whose(query)),
       section(signature, s"about the constant ${quoted(query)}", held.about(query)),
       byShape(signature, held, query)
     ).mkString("\n\n")
+  }
 
   /**
    * The shape answer, or the reason there is none.

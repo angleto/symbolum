@@ -303,6 +303,10 @@ session named would be a different tool with the same name.
   of the same bytes is asked; without one the command checks by itself and says so. Nothing there may
   make a report depend on what the process did before, and `RecheckSpec` asks. `docs/adr/0106` is the
   decision.
+- **How deep a text may go is counted**, by the reader, and `Depth` in `modules/logic` holds the number
+  and the stack that carries it: what a stack holds depends on what the JVM has compiled, so a limit
+  left to it moves with what the process did before. Whatever reads a text for somebody runs inside
+  `Depth.within`, and a new front end does too.
 - **Having Lean check a lemma:** with `SYMBOLUM_LEAN` naming a `lean` binary,
   `tools/sbt "lean/runMain garden.xeno.symbolum.lean.Lean EXCLUDED_MIDDLE out"`. It writes
   `out/EXCLUDED_MIDDLE.ndjson` in Lean's export format, every step of the proof a theorem whose type

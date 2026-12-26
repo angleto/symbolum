@@ -1,5 +1,7 @@
 package garden.xeno.symbolum.tactics
 
+import garden.xeno.symbolum.logic.Depth
+
 /**
  * A proof document as it is written: declarations, structured proofs, and where each one stands.
  *
@@ -323,7 +325,7 @@ object Document {
   /* ------------------------------------------------------------------ reading */
 
   /** Read a document. */
-  def read(text: String): Parsed = {
+  def read(text: String): Parsed = Depth.within {
     val lines = text.linesIterator.zipWithIndex.map { case (raw, index) => Line(index + 1, stripComment(raw).trim) }
       .filter(_.text.nonEmpty).toVector
     new Reader(lines).document
@@ -400,6 +402,10 @@ object Document {
    * No state: a position is an index into `lines`, every function returns the next one, and a
    * failure is a value that carries its own line. The one place a failure is recovered from is
    * `document`, which skips to the next declaration and carries on.
+   *
+   * `level` is how many steps the one being read comes after or inside of, up to the claim. Each of
+   * them is one more call around it, here and in the elaborator, which proves what follows a step
+   * inside that step, so a proof is as deep as it is long and is held to [[Depth.Limit]] as a term is.
    */
   private final class Reader(lines: Vector[Line]) {
     private type Read[A] = Either[Malformed, (A, Int)]
@@ -494,8 +500,8 @@ object Document {
             _ <- name(line, named)
             (claim, by) = trailingBy(rest)
             read <- by match {
-              case Some(text) => method(line, text).map(m => (Justification.By(line.number, m), position + 1))
-              case None => block(line, position + 1)
+              case Some(text) => method(line, text, 1).map(m => (Justification.By(line.number, m), position + 1))
+              case None => block(line, position + 1, 1)
             }
           } yield (Declaration.Theorem(line.number, named, claim, read._1, simp), read._2)
         case "type" =>
@@ -523,9 +529,9 @@ object Document {
       }
     }
 
-    /** The equations of a recursive definition, one per line, up to `end`: the equations, the line of `end`, and the position after it. */
     /** The lines of a model after `model`, up to its `end`. */
     private def model(opener: Line, position: Int): Read[Declaration] = {
+      @annotation.tailrec
       def go(current: Int, types: Vector[Model.Meaning], constants: Vector[Model.Meaning], proofs: Vector[Model.Proof]): Read[Declaration] =
         at(current) match {
           case None => fail(lastLine, s"the model opened on line ${opener.number} has no `end`")
@@ -533,28 +539,29 @@ object Document {
             Right((Declaration.Model(opener.number, types, constants, proofs, line.number), current + 1))
           case Some(line) if line.keyword == "type" || line.keyword == "constant" =>
             split(line, line.rest, ":=", s"${line.keyword} NAME := ${if (line.keyword == "type") "TYPE" else "TERM"}").flatMap { case (named, text) =>
-              name(line, named).flatMap { _ =>
-                val meaning = Model.Meaning(line.number, named, text)
-                if (line.keyword == "type") go(current + 1, types :+ meaning, constants, proofs)
-                else go(current + 1, types, constants :+ meaning, proofs)
-              }
+              name(line, named).map(_ => Model.Meaning(line.number, named, text))
+            } match {
+              case Left(error) => Left(error)
+              case Right(meaning) if line.keyword == "type" => go(current + 1, types :+ meaning, constants, proofs)
+              case Right(meaning) => go(current + 1, types, constants :+ meaning, proofs)
             }
           case Some(line) if line.keyword == "axiom" =>
             val (named, by) = trailingBy(line.rest)
-            for {
-              _ <- name(line, named)
-              read <- by match {
-                case Some(text) => method(line, text).map(m => (Justification.By(line.number, m), current + 1))
-                case None => block(line, current + 1)
-              }
-              rest <- go(read._2, types, constants, proofs :+ Model.Proof(line.number, named, read._1))
-            } yield rest
+            name(line, named).flatMap(_ =>
+              by match {
+                case Some(text) => method(line, text, 1).map(m => (Justification.By(line.number, m), current + 1))
+                case None => block(line, current + 1, 1)
+              }) match {
+              case Left(error) => Left(error)
+              case Right((proof, after)) => go(after, types, constants, proofs :+ Model.Proof(line.number, named, proof))
+            }
           case Some(line) =>
             fail(line.number, s"a model holds `type NAME := TYPE`, `constant NAME := TERM` and `axiom NAME` with its proof, up to `end`, and this line starts with `${line.keyword}`")
         }
       go(position, Vector.empty, Vector.empty, Vector.empty)
     }
 
+    /** The equations of a recursive definition, one per line, up to `end`: the equations, the line of `end`, and the position after it. */
     private def equations(opener: Line, position: Int): Either[Malformed, (Vector[Equation], Int, Int)] = {
       @annotation.tailrec
       def go(current: Int, read: Vector[Equation]): Either[Malformed, (Vector[Equation], Int, Int)] =
@@ -618,10 +625,10 @@ object Document {
     }
 
     /** `proof`, steps, `qed`, starting at `position`, after the line that asked for it. */
-    private def block(opener: Line, position: Int): Read[Justification] =
+    private def block(opener: Line, position: Int, level: Int): Read[Justification] =
       at(position) match {
         case Some(line) if line.text == "proof" =>
-          steps(position + 1, Set("qed")).flatMap { case (read, next) =>
+          steps(position + 1, Set("qed"), level).flatMap { case (read, next) =>
             at(next) match {
               case Some(end) if end.text == "qed" => Right((Justification.Block(line.number, read, end.number), next + 1))
               case Some(other) => fail(other.number, s"expected `qed` to close the proof opened on line ${line.number}")
@@ -635,12 +642,12 @@ object Document {
       }
 
     /** Steps until a line that begins with one of `stops`, which is left for the caller. */
-    private def steps(position: Int, stops: Set[String]): Read[Vector[Step]] = {
+    private def steps(position: Int, stops: Set[String], level: Int): Read[Vector[Step]] = {
       @annotation.tailrec
       def go(current: Int, read: Vector[Step]): Read[Vector[Step]] =
         at(current) match {
           case Some(line) if !stops.contains(line.keyword) && !stops.contains(line.text) =>
-            step(current) match {
+            shallow(line, level + read.size).flatMap(_ => step(current, level + read.size + 1)) match {
               case Right((next, after)) => go(after, read :+ next)
               case Left(error) => Left(error)
             }
@@ -648,6 +655,11 @@ object Document {
         }
       go(position, Vector.empty)
     }
+
+    /** Nothing, unless `line` stands deeper than a proof is read. */
+    private def shallow(line: Line, level: Int): Either[Malformed, Unit] =
+      check(level <= Depth.Limit, line.number,
+        s"this is too deep: more than ${Depth.Limit} steps lead to it, and none is read further. Prove what is inside as a theorem of its own")
 
     private def isName(text: String): Boolean =
       text.nonEmpty && (text.head.isLetter || text.head == '_') && text.forall(c => c.isLetterOrDigit || c == '_' || c == '\'')
@@ -663,7 +675,8 @@ object Document {
     private def name(line: Line, text: String): Either[Malformed, String] =
       if (isName(text)) Right(text) else fail(line.number, s"`$text` is not a name")
 
-    private def step(position: Int): Read[Step] = {
+    /** The step at `position`, what it holds being read at `level`. */
+    private def step(position: Int, level: Int): Read[Step] = {
       val line = lines(position)
       val next = position + 1
       def alone[A](result: Either[Malformed, A]): Read[A] = result.map(value => (value, next))
@@ -676,18 +689,18 @@ object Document {
             (named, rest) = parts
             _ <- name(line, named)
             (claim, written) = trailingBy(rest)
-            proof <- justification(line, written, next)
+            proof <- justification(line, written, next, level)
           } yield (Step.Have(line.number, named, claim, proof._1), proof._2)
         case "show" =>
           val (claim, written) = trailingBy(line.rest)
           for {
             _ <- check(claim.nonEmpty, line.number, "`show` wants the claim it closes; `by METHOD` alone closes the goal as it stands")
-            proof <- justification(line, written, next)
+            proof <- justification(line, written, next, level)
           } yield (Step.Show(line.number, Some(claim), proof._1), proof._2)
         case "by" =>
           for {
             _ <- check(line.rest.nonEmpty, line.number, "`by` wants a method")
-            settled <- method(line, line.rest)
+            settled <- method(line, line.rest, level)
           } yield (Step.Show(line.number, None, Justification.By(line.number, settled)), next)
         case "obtain" =>
           val split = line.rest.indexOf(" from ")
@@ -702,27 +715,27 @@ object Document {
           for {
             _ <- name(line, named)
             disjunction <- fact(line, from)
-            grouped <- branches(line, next)
+            grouped <- branches(line, next, level)
           } yield (Step.CasesFrom(line.number, named, disjunction, grouped._1), grouped._2)
         case "cases" =>
           for {
             parts <- split(line, line.rest, ":", "cases NAME : CLAIM, or cases NAME from FACT")
             (named, claim) = parts
             _ <- name(line, named)
-            grouped <- branches(line, next)
+            grouped <- branches(line, next, level)
           } yield (Step.Cases(line.number, named, claim, grouped._1), grouped._2)
         case "induction" =>
           line.rest.split("\\s+").filter(_.nonEmpty).toVector match {
             case Vector(variable) if isName(variable) =>
-              branches(line, next).map { case (grouped, after) => (Step.Induction(line.number, variable, None, grouped), after) }
+              branches(line, next, level).map { case (grouped, after) => (Step.Induction(line.number, variable, None, grouped), after) }
             case Vector(variable, "using", lemma) if isName(variable) =>
-              branches(line, next).map { case (grouped, after) => (Step.Induction(line.number, variable, Some(lemma), grouped), after) }
+              branches(line, next, level).map { case (grouped, after) => (Step.Induction(line.number, variable, Some(lemma), grouped), after) }
             case _ => fail(line.number, "`induction` is written `induction x` or `induction x using LEMMA`")
           }
         case "split" =>
           for {
             _ <- check(line.rest.isEmpty, line.number, "`split` takes nothing after it")
-            grouped <- branches(line, next)
+            grouped <- branches(line, next, level)
           } yield (Step.Split(line.number, grouped._1), grouped._2)
         case "left" | "right" =>
           for {
@@ -745,9 +758,9 @@ object Document {
           for {
             _ <- check(line.rest.trim.nonEmpty, line.number, "`apply` wants the lemma it applies")
             lemma <- fact(line, line.rest)
-            grouped <- if (at(next).exists(_.keyword == "case")) branches(line, next) else Right((Vector.empty, next))
+            grouped <- if (at(next).exists(_.keyword == "case")) branches(line, next, level) else Right((Vector.empty, next))
           } yield (Step.Apply(line.number, lemma, grouped._1), grouped._2)
-        case "calc" => links(line, next).map { case (read, after) => (Step.Calc(line.number, read), after) }
+        case "calc" => links(line, next, level).map { case (read, after) => (Step.Calc(line.number, read), after) }
         case "case" | "end" =>
           fail(line.number, s"`${line.keyword}` belongs to the branches of `cases`, `induction`, `split` or `apply`, and none is open here")
         case "qed" => fail(line.number, "`qed` with no proof open")
@@ -756,14 +769,14 @@ object Document {
     }
 
     /** `by METHOD` on the line, or a block starting at `position`. */
-    private def justification(line: Line, written: Option[String], position: Int): Read[Justification] =
+    private def justification(line: Line, written: Option[String], position: Int, level: Int): Read[Justification] =
       written match {
-        case Some(text) => method(line, text).map(settled => (Justification.By(line.number, settled), position))
-        case None => block(line, position)
+        case Some(text) => method(line, text, level).map(settled => (Justification.By(line.number, settled), position))
+        case None => block(line, position, level)
       }
 
     /** `case ...:` groups starting at `position`, up to `end`. */
-    private def branches(opener: Line, position: Int): Read[Vector[Branch]] = {
+    private def branches(opener: Line, position: Int, level: Int): Read[Vector[Branch]] = {
       def branch(head: Line, current: Int): Read[Branch] = {
         val body = head.rest
         val words = body.dropRight(1).trim.split("\\s+").filter(_.nonEmpty).toVector
@@ -771,7 +784,7 @@ object Document {
           _ <- check(body.endsWith(":"), head.number, "a branch is written `case LABEL names:`, ending with a colon")
           _ <- check(words.nonEmpty, head.number, "a branch wants its label: `case LABEL names:`")
           _ <- words.drop(1).find(word => !isName(word)).fold(Right(()): Either[Malformed, Unit])(bad => fail(head.number, s"`$bad` is not a name"))
-          read <- steps(current + 1, Set("case", "end", "qed"))
+          read <- steps(current + 1, Set("case", "end", "qed"), level)
         } yield (Branch(head.number, words.head, words.tail, read._1), read._2)
       }
       @annotation.tailrec
@@ -790,14 +803,14 @@ object Document {
     }
 
     /** The first link on the `calc` line and every `_` line after it. */
-    private def links(opener: Line, position: Int): Read[Vector[Link]] = {
+    private def links(opener: Line, position: Int, level: Int): Read[Vector[Link]] = {
       def link(line: Line, text: String, previous: Option[String]): Either[Malformed, (Link, String)] = {
         val (claim, written) = trailingBy(text)
         for {
           body <- written.toRight(Malformed(line.number, "every link of a `calc` ends with `by METHOD`"))
           _ <- check(previous.isEmpty || claim.startsWith("_"), line.number,
             "a link after the first starts with `_`, which stands for where the last one ended")
-          settled <- method(line, body)
+          settled <- method(line, body, level)
           right <- rightOf(line, claim)
         } yield {
           val full = previous.fold(claim)(last => s"($last)${claim.drop(1)}")
@@ -847,7 +860,7 @@ object Document {
     }
 
     /** One method. `first` binds loosest, then `then`. */
-    private def method(line: Line, text: String): Either[Malformed, Method] = {
+    private def method(line: Line, text: String, level: Int): Either[Malformed, Method] = {
       val trimmed = text.trim
       // `first rewrite A then ring | auto` is two alternatives, the first of them a `then`.
       val chained = trimmed.indexOf(" then ")
@@ -855,12 +868,13 @@ object Document {
         val alternatives = trimmed.drop(6).split("\\|").map(_.trim).filter(_.nonEmpty).toVector
         for {
           _ <- check(alternatives.size >= 2, line.number, "`first` is written `first A | B`, with at least two methods")
-          read <- sequence(alternatives.map(method(line, _)))
+          read <- sequence(alternatives.map(method(line, _, level)))
         } yield Method.First(read)
       } else if (chained >= 0)
         for {
-          first <- method(line, trimmed.take(chained))
-          second <- method(line, trimmed.drop(chained + 6))
+          _ <- shallow(line, level)
+          first <- method(line, trimmed.take(chained), level)
+          second <- method(line, trimmed.drop(chained + 6), level + 1)
         } yield Method.Then(first, second)
       else {
         val keyword = trimmed.takeWhile(!_.isWhitespace)

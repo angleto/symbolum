@@ -113,9 +113,9 @@ object Parser {
   def parseType(theory: Theory, text: String): Either[LogicError, Type] = {
     val notation = Notation.standard
     val reader = new Reader(notation)
-    Located.at(Located.Place.Reading(text)) {
+    placed(text) {
       Lexer.tokenise(notation.symbols, text).flatMap { tokens =>
-        reader.readType(Cursor(tokens, 0)).flatMap { case (result, rest) =>
+        reader.readType(Cursor(tokens, 0), 1).flatMap { case (result, rest) =>
           for {
             _ <- reader.expectEnd(rest)
             _ <- LogicError.lift(theory.checkType(result))
@@ -133,9 +133,9 @@ object Parser {
     fixed: Map[String, Type] = Map.empty
   ): Either[LogicError, Term] = {
     val reader = new Reader(notation)
-    Located.at(Located.Place.Reading(text)) {
+    placed(text) {
       Lexer.tokenise(notation.symbols, text).flatMap { tokens =>
-        reader.readTerm(Cursor(tokens, 0)).flatMap { case (pre, rest) =>
+        reader.readTerm(Cursor(tokens, 0), 1).flatMap { case (pre, rest) =>
           for {
             _ <- reader.expectEnd(rest)
             result <- new Elaborator(theory, notation).run(pre, expected, fixed)
@@ -143,6 +143,12 @@ object Parser {
         }
       }
     }
+  }
+
+  /** `result`, with a refusal placed in the text it is about, unless what is wrong is how much of it there is. */
+  private def placed[A](text: String)(result: Either[LogicError, A]): Either[LogicError, A] = result match {
+    case Left(_: TooDeep) => result
+    case _ => Located.at(Located.Place.Reading(text))(result)
   }
 
   /* -------------------------------------------------------------------- tokens */
@@ -200,11 +206,14 @@ object Parser {
    * a lambda, `p /\ q` is `/\` applied twice, and both `!` and `/\` are constants the theory
    * already declares. Notation gets no cases of its own here and no special treatment in the
    * elaborator.
+   *
+   * `depth` is how many levels down the term goes, kept at every node as it is made because it is
+   * asked at every node, and to look for it would be to go down it.
    */
-  private enum Pre {
-    case Ident(name: String, annotation: Option[Type], position: Int)
-    case Apply(fn: Pre, argument: Pre)
-    case Lambda(name: String, annotation: Option[Type], body: Pre)
+  private enum Pre(val depth: Int) {
+    case Ident(name: String, annotation: Option[Type], position: Int) extends Pre(Pre.levels(name))
+    case Apply(fn: Pre, argument: Pre) extends Pre(1 + fn.depth.max(argument.depth))
+    case Lambda(name: String, annotation: Option[Type], body: Pre) extends Pre(1 + body.depth)
 
     /**
      * An operator symbol that more than one constant is written with.
@@ -214,7 +223,19 @@ object Parser {
      * depending on what `x` and `y` turn out to be, and they are what the operator is being applied
      * to, so nothing is known about them yet at the point the symbol is read.
      */
-    case Overloaded(symbol: String, candidates: Vector[String], position: Int)
+    case Overloaded(symbol: String, candidates: Vector[String], position: Int) extends Pre(1)
+  }
+
+  private object Pre {
+
+    /**
+     * How far down a name goes: one level, and a numeral one per binary digit, which is how `build`
+     * writes it. One with more digits than there are levels is past them, and is not worked out.
+     */
+    def levels(name: String): Int =
+      if (!name.forall(_.isDigit)) 1
+      else if (name.length > Depth.Limit) name.length
+      else BigInt(name).bitLength.max(1)
   }
 
   /** The same shape with a type on every node, before the kernel is asked to build anything. */
@@ -267,9 +288,7 @@ object Parser {
    * noisier at each line and asks nothing of the reader that the parser was not already asking.
    *
    * What this does **not** buy: nothing here backtracks, and a cursor that can be re-run from an
-   * earlier position is not the same thing as a parser that ever does. The two `@tailrec` above are
-   * the only depth bounds; `readAt` recurses through `readOperand` as it always did, so a term
-   * nested thousands deep would still meet the stack, and that is unchanged rather than fixed.
+   * earlier position is not the same thing as a parser that ever does.
    */
   private final case class Cursor(tokens: Vector[Token], index: Int) {
     def peek: Token = tokens(index)
@@ -279,6 +298,14 @@ object Parser {
   /** What a reading step yields: a value, and where the next step starts. */
   private type Read[A] = Either[LogicError, (A, Cursor)]
 
+  /**
+   * The reader, which counts how deep it goes and refuses past [[Depth.Limit]].
+   *
+   * `level` is how many things are open around the cursor. Everything that opens inside something
+   * else is read by `readAt`, or by `readType` for a type, so those two are where it is looked at.
+   * What the loops build without opening anything, `x + y + z` and `f x y z`, is held to the same
+   * number by the depth of the term, in `bounded`.
+   */
   private final class Reader(notation: Notation) {
 
     private def atSymbol(cursor: Cursor, text: String): Boolean = cursor.peek match {
@@ -300,7 +327,11 @@ object Parser {
 
     /* ---- terms, by precedence climbing over the notation ---- */
 
-    def readTerm(cursor: Cursor): Read[Pre] = readAt(cursor, 0)
+    def readTerm(cursor: Cursor, level: Int): Read[Pre] = readAt(cursor, 0, level)
+
+    /** `term`, read up to `rest`, unless it goes too far down with what was read at `at`. */
+    private def bounded(term: Pre, rest: Cursor, at: Cursor): Read[Pre] =
+      if (term.depth > Depth.Limit) Left(TooDeep(at.peek.position)) else Right((term, rest))
 
     /**
      * Everything binding at least as tightly as `minimum`.
@@ -310,19 +341,21 @@ object Parser {
      * so it is not. Reading the right operand from the top instead, which is the obvious mistake
      * and the one made here once already, makes `p /\ q ==> r` mean `p /\ (q ==> r)`.
      */
-    private def readAt(cursor: Cursor, minimum: Int): Read[Pre] =
-      readOperand(cursor).flatMap { case (left, afterLeft) => continue(afterLeft, left, minimum) }
+    private def readAt(cursor: Cursor, minimum: Int, level: Int): Read[Pre] =
+      if (level > Depth.Limit) Left(TooDeep(cursor.peek.position))
+      else readOperand(cursor, level).flatMap { case (left, afterLeft) => continue(afterLeft, left, minimum, level) }
 
     @tailrec
-    private def continue(cursor: Cursor, left: Pre, minimum: Int): Read[Pre] =
+    private def continue(cursor: Cursor, left: Pre, minimum: Int, level: Int): Read[Pre] =
       currentInfix(cursor) match {
         case Some(operator) if operator.precedence >= minimum =>
           val next =
             if (operator.rightAssociative) operator.precedence else operator.precedence + 1
-          readAt(cursor.next, next) match {
+          readAt(cursor.next, next, level + 1).flatMap { case (right, afterRight) =>
+            bounded(infixApplication(operator, left, right), afterRight, cursor)
+          } match {
             case Left(error) => Left(error)
-            case Right((right, afterRight)) =>
-              continue(afterRight, infixApplication(operator, left, right), minimum)
+            case Right((joined, afterRight)) => continue(afterRight, joined, minimum, level)
           }
 
         case _ => Right((left, cursor))
@@ -360,17 +393,17 @@ object Parser {
     }
 
     /** A binder, a prefix operator, or an application. */
-    private def readOperand(cursor: Cursor): Read[Pre] = cursor.peek match {
+    private def readOperand(cursor: Cursor, level: Int): Read[Pre] = cursor.peek match {
       case Token.Symbol(symbol, _) if notation.binderFor(symbol).isDefined =>
-        readBinder(cursor, notation.binderFor(symbol).get)
+        readBinder(cursor, notation.binderFor(symbol).get, level)
 
       case Token.Symbol(symbol, _) if notation.prefixFor(symbol).isDefined =>
         val operator = notation.prefixFor(symbol).get
-        readAt(cursor.next, operator.precedence).map { case (argument, rest) =>
-          (Pre.Apply(Pre.Ident(operator.constant, None, 0), argument), rest)
+        readAt(cursor.next, operator.precedence, level + 1).flatMap { case (argument, rest) =>
+          bounded(Pre.Apply(Pre.Ident(operator.constant, None, 0), argument), rest, cursor)
         }
 
-      case _ => readApplication(cursor)
+      case _ => readApplication(cursor, level)
     }
 
     /**
@@ -379,10 +412,10 @@ object Parser {
      * `p /\ !x. q ==> r` is `p /\ (!x. (q ==> r))`, which is the usual reading and the only one
      * that makes a quantifier at the end of a formula mean what it looks like.
      */
-    private def readBinder(cursor: Cursor, binder: BinderNotation): Read[Pre] =
+    private def readBinder(cursor: Cursor, binder: BinderNotation, level: Int): Read[Pre] =
       readBinderVariables(cursor.next, Nil).flatMap { case (variables, afterVariables) =>
         expect(afterVariables, ".").flatMap { afterDot =>
-          readTerm(afterDot).map { case (body, rest) =>
+          readTerm(afterDot, level + 1).flatMap { case (body, rest) =>
             val quantified = variables.foldLeft(body) { case (inner, (name, annotation)) =>
               val lambda = Pre.Lambda(name, annotation, inner)
               binder.constant match {
@@ -390,36 +423,41 @@ object Parser {
                 case Some(constant) => Pre.Apply(Pre.Ident(constant, None, 0), lambda)
               }
             }
-            (quantified, rest)
+            bounded(quantified, rest, cursor)
           }
         }
       }
 
     /** The variables of a binder, innermost first, up to the dot. */
+    @tailrec
     private def readBinderVariables(
       cursor: Cursor,
       acc: List[(String, Option[Type])]
     ): Read[List[(String, Option[Type])]] = cursor.peek match {
       case Token.Name(name, _) =>
-        readAnnotation(cursor.next).flatMap { case (annotation, afterAnnotation) =>
-          val gathered = (name, annotation) :: acc
-          if (atSymbol(afterAnnotation, ".")) Right((gathered, afterAnnotation))
-          else readBinderVariables(afterAnnotation, gathered)
+        readAnnotation(cursor.next) match {
+          case Left(error) => Left(error)
+          case Right((annotation, afterAnnotation)) =>
+            val gathered = (name, annotation) :: acc
+            if (atSymbol(afterAnnotation, ".")) Right((gathered, afterAnnotation))
+            else readBinderVariables(afterAnnotation, gathered)
         }
 
       case other => Left(SyntaxError("expected a variable after the binder", other.position))
     }
 
-    private def readApplication(cursor: Cursor): Read[Pre] = {
+    private def readApplication(cursor: Cursor, level: Int): Read[Pre] = {
       @tailrec
       def go(acc: Pre, from: Cursor): Read[Pre] =
-        if (startsAtom(from)) readAtom(from) match {
+        if (startsAtom(from)) readAtom(from, level).flatMap { case (argument, rest) =>
+          bounded(Pre.Apply(acc, argument), rest, from)
+        } match {
           case Left(error) => Left(error)
-          case Right((argument, rest)) => go(Pre.Apply(acc, argument), rest)
+          case Right((applied, rest)) => go(applied, rest)
         }
         else Right((acc, from))
 
-      readAtom(cursor).flatMap { case (first, rest) => go(first, rest) }
+      readAtom(cursor, level).flatMap { case (first, rest) => go(first, rest) }
     }
 
     private def startsAtom(cursor: Cursor): Boolean = cursor.peek match {
@@ -428,14 +466,14 @@ object Parser {
       case _ => false
     }
 
-    private def readAtom(cursor: Cursor): Read[Pre] = cursor.peek match {
+    private def readAtom(cursor: Cursor, level: Int): Read[Pre] = cursor.peek match {
       case Token.Name(name, position) =>
-        readAnnotation(cursor.next).map { case (annotation, rest) =>
-          (Pre.Ident(name, annotation, position), rest)
+        readAnnotation(cursor.next).flatMap { case (annotation, rest) =>
+          bounded(Pre.Ident(name, annotation, position), rest, cursor)
         }
 
       case Token.Symbol("(", _) =>
-        readTerm(cursor.next).flatMap { case (inner, afterInner) =>
+        readTerm(cursor.next, level + 1).flatMap { case (inner, afterInner) =>
           expect(afterInner, ")").map(rest => (inner, rest))
         }
 
@@ -445,48 +483,52 @@ object Parser {
     private def readAnnotation(cursor: Cursor): Read[Option[Type]] =
       skip(cursor, ":") match {
         case Some(afterColon) =>
-          readType(afterColon).map { case (ty, rest) => (Some(ty), rest) }
+          readType(afterColon, 1).map { case (ty, rest) => (Some(ty), rest) }
         case None => Right((None, cursor))
       }
 
     /* ---- types ---- */
 
-    def readType(cursor: Cursor): Read[Type] =
-      readAtomType(cursor).flatMap { case (domain, afterDomain) =>
+    def readType(cursor: Cursor, level: Int): Read[Type] =
+      if (level > Depth.Limit) Left(TooDeep(cursor.peek.position))
+      else readAtomType(cursor, level).flatMap { case (domain, afterDomain) =>
         skip(afterDomain, "->") match {
           case Some(afterArrow) =>
-            readType(afterArrow).map { case (codomain, rest) => (Type.fun(domain, codomain), rest) }
+            readType(afterArrow, level + 1).map { case (codomain, rest) => (Type.fun(domain, codomain), rest) }
           case None => Right((domain, afterDomain))
         }
       }
 
-    private def readAtomType(cursor: Cursor): Read[Type] = cursor.peek match {
+    private def readAtomType(cursor: Cursor, level: Int): Read[Type] = cursor.peek match {
       case Token.Name(name, _) if name.startsWith("'") =>
         Right((TyVar(name.drop(1)), cursor.next))
 
       case Token.Name(name, _) =>
         skip(cursor.next, "(") match {
           case Some(afterOpen) =>
-            readTypeArguments(afterOpen, Nil).map { case (arguments, rest) =>
+            readTypeArguments(afterOpen, Nil, level + 1).map { case (arguments, rest) =>
               (TyApp(name, arguments), rest)
             }
           case None => Right((TyApp(name, Nil), cursor.next))
         }
 
       case Token.Symbol("(", _) =>
-        readType(cursor.next).flatMap { case (inner, afterInner) =>
+        readType(cursor.next, level + 1).flatMap { case (inner, afterInner) =>
           expect(afterInner, ")").map(rest => (inner, rest))
         }
 
       case other => Left(SyntaxError("expected a type", other.position))
     }
 
-    private def readTypeArguments(cursor: Cursor, acc: List[Type]): Read[List[Type]] =
-      readType(cursor).flatMap { case (argument, afterArgument) =>
-        skip(afterArgument, ",") match {
-          case Some(afterComma) => readTypeArguments(afterComma, argument :: acc)
-          case None => expect(afterArgument, ")").map(rest => ((argument :: acc).reverse, rest))
-        }
+    @tailrec
+    private def readTypeArguments(cursor: Cursor, acc: List[Type], level: Int): Read[List[Type]] =
+      readType(cursor, level) match {
+        case Left(error) => Left(error)
+        case Right((argument, afterArgument)) =>
+          skip(afterArgument, ",") match {
+            case Some(afterComma) => readTypeArguments(afterComma, argument :: acc, level)
+            case None => expect(afterArgument, ")").map(rest => ((argument :: acc).reverse, rest))
+          }
       }
   }
 

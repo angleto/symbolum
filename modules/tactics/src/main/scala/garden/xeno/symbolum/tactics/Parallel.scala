@@ -4,6 +4,8 @@ import java.util.concurrent.{Callable, ExecutionException, Executors, ThreadFact
 import java.util.concurrent.atomic.AtomicInteger
 import scala.jdk.CollectionConverters.*
 
+import garden.xeno.symbolum.logic.Depth
+
 /**
  * Independent questions put to the prover at once, inside one JVM, and how many at once.
  *
@@ -78,15 +80,11 @@ object Parallel {
     }
 
   /**
-   * Daemon threads, so a pass abandoned by an exception cannot keep a JVM alive; their stack is
-   * the JVM's default for a new thread, which `-Xss` sets, as it sets the caller's.
+   * Daemon threads, so a pass abandoned by an exception cannot keep a JVM alive, with the stack a
+   * claim as deep as is read asks for.
    */
   private object Daemons extends ThreadFactory {
     private val count = new AtomicInteger
-    def newThread(work: Runnable): Thread = {
-      val thread = new Thread(work, s"symbolum-parallel-${count.incrementAndGet()}")
-      thread.setDaemon(true)
-      thread
-    }
+    def newThread(work: Runnable): Thread = Depth.thread(s"symbolum-parallel-${count.incrementAndGet()}")(work)
   }
 }

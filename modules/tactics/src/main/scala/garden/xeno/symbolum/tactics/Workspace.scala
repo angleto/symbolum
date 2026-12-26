@@ -1,6 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.*
+import garden.xeno.symbolum.logic.Depth
 import garden.xeno.symbolum.theories.Domain
 
 /**
@@ -52,7 +53,7 @@ final class Workspace(elaborate: Elaborate, val source: String => Option[String]
    * everything it imports, and documents with no order between them come in the order they were
    * first reached, so the result is a function of the names given and the texts.
    */
-  def check(names: Vector[String]): Checked = {
+  def check(names: Vector[String]): Checked = Depth.within {
     val (read, seen) = reach(names)
     val order = sorted(read, seen)
     order.foldLeft(Checked(Vector.empty)) { (checked, name) =>

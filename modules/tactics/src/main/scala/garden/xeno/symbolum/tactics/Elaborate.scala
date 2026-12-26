@@ -89,7 +89,7 @@ final class Elaborate private (
    * names an `import` gives, and a document checked through this method on its own gets whatever
    * the caller hands it.
    */
-  def check(document: Document.Parsed, imported: Imported): Report = {
+  def check(document: Document.Parsed, imported: Imported): Report = Depth.within {
     val base = Scope(chain.widest.theory, chain.widest.notation, chain.widest.logic, Map.empty)
     val (start, refusals) = imported.definitions.foldLeft((base, Vector.empty[Problem])) {
       case ((scope, problems), definition) =>
@@ -120,7 +120,7 @@ final class Elaborate private (
    * import changes the one theory every later cell is read in, which makes it a command of its
    * own and not part of one theorem.
    */
-  def within(scope: Scope, facts: Vector[(String, Kernel.Thm)], imported: Imported, document: Document.Parsed): Report = {
+  def within(scope: Scope, facts: Vector[(String, Kernel.Thm)], imported: Imported, document: Document.Parsed): Report = Depth.within {
     val held = facts.foldLeft(Held.empty.copy(holder = "this session")) { case (acc, (name, theorem)) => acc.proved(name, theorem) }
     val refused = document.imports.map(taken =>
       Problem(taken.line, s"`import ${taken.name}` inside a cell: in a session an import is a command of its own",

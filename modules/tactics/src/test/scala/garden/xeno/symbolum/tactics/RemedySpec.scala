@@ -697,6 +697,7 @@ class RemedySpec extends AnyFlatSpec with Matchers {
       BoundReached("Linarith.Facts", 76, 48, x),
       NotEqualTo(x, Term.variable("y", realType)),
       SyntaxError("expected a term", 3),
+      TooDeep(3),
       TypeError("undetermined"),
       MissingDefinition("le"),
       EscapingVariable(Term.variable("w", realType), "the conclusion"),

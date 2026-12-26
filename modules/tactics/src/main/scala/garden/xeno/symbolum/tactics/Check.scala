@@ -3,6 +3,8 @@ package garden.xeno.symbolum.tactics
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
 
+import garden.xeno.symbolum.logic.Depth
+
 /**
  * What the checker command does: `published/runMain garden.xeno.symbolum.published.Check FILE...`.
  *
@@ -48,7 +50,7 @@ object Check {
     text: String,
     published: String => Option[String],
     beside: String => Option[String]
-  ): Read = {
+  ): Read = Depth.within {
     val workspace = new Workspace(elaborate, asked =>
       if (asked == name) Some(text) else published(asked).orElse(beside(asked)))
     val done = workspace.check(Vector(name))
@@ -65,13 +67,16 @@ object Check {
    * document by name, and nothing for any other name. `from` is the directory a relative path is
    * read from, this process's own unless a caller asks on behalf of a command run somewhere else;
    * what is printed names each file as the arguments do, whatever directory that is.
+   *
+   * All of it, the chain included, on a thread with the stack [[Depth]] states, so that how deep a
+   * document may go is the same whoever asks and whatever was checked before.
    */
   def run(
     arguments: Vector[String],
     elaborate: => Elaborate,
     published: String => Option[String] = _ => None,
     from: Path = Paths.get("")
-  ): Outcome = {
+  ): Outcome = Depth.within {
     val (flags, paths) = arguments.partition(_.startsWith("--"))
     val unknown = flags.filterNot(_ == "--json")
     val missing = paths.filterNot(path => Files.isRegularFile(from.resolve(path)))

@@ -1,7 +1,7 @@
 package garden.xeno.symbolum.tactics
 
 import garden.xeno.symbolum.kernel.Term
-import garden.xeno.symbolum.logic.Once
+import garden.xeno.symbolum.logic.{Depth, Once}
 import garden.xeno.symbolum.theories.{Chain, Signature}
 
 /**
@@ -113,7 +113,7 @@ object Ask {
   def answer(claim: String): Answer = answer(chain.widest, standard, claim)
 
   /** The same against a signature and a cost report of one's own. */
-  def answer(signature: Signature, cost: Cost, claim: String): Answer =
+  def answer(signature: Signature, cost: Cost, claim: String): Answer = Depth.within {
     signature.proposition(claim) match {
       case Left(refusal) =>
         val page = (Vector(s"unreadable: $claim", s"  ${refusal.render(signature.show)}") ++
@@ -125,6 +125,7 @@ object Ask {
         val (verdict, page) = reported(cost, term)
         Answer(claim, verdict, (Vector(page) ++ asAsked(signature, claim, term)).mkString("\n"))
     }
+  }
 
   /**
    * The claim as the caller wrote it, where the report does not print it that way.

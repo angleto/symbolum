@@ -27,8 +27,8 @@ then polls the queue, so whether it is ready is whether the queue has a poller. 
 
 A server that is not this machine has to be reached encrypted, or with `--plaintext` when something else
 protects the connection. The launcher takes the JVM's options with `-J`, as in `-J-Xmx4g`, and the
-property as `-Dsymbolum.threads=4`. Each search runs on a thread whose stack is the JVM's default, and
-`-J-Xss4M` gives it the one this repository's tests run at.
+property as `-Dsymbolum.threads=4`. Each search runs on a thread with a stack of its own size, which no
+option sets, and a claim too deep for it is refused as one that does not read.
 
 Asked to stop, the worker takes no more work, waits up to twenty seconds for the claims and documents in
 hand and exits, at once when there are none. A list of claims stops at the one it is at. A question
