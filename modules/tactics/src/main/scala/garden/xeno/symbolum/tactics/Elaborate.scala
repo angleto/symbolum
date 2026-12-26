@@ -1954,9 +1954,9 @@ object Elaborate {
     simp: Vector[String] = Vector.empty,
     /**
      * The names a declaration that was not accepted would have given, each with where it was
-     * declared. A claim that writes one reads it as a variable. Wider than [[failures]], which are
-     * the names a citation is told about: a constant and a constructor are names a claim writes and
-     * no proof cites.
+     * declared. A claim that writes one reads it as a variable. Other names than [[failures]], which
+     * are those a citation is told about: a claim writes a constant and a constructor, and a proof
+     * cites a theorem.
      */
     missing: Map[String, String] = Map.empty
   ) {
@@ -1973,16 +1973,27 @@ object Elaborate {
 
     /** What the imported documents failed to declare, missing here too. */
     def importing(imported: Imported): Held =
-      misses((imported.failures ++ imported.missing).map { case (name, failure) => name -> s"in ${failure.document} on line ${failure.line}" })
+      misses(imported.missing.map { case (name, failure) => name -> s"in ${failure.document} on line ${failure.line}" })
   }
 
-  /** The names `declaration` would have given a later claim, where its entry says it was not accepted. */
+  /**
+   * The names `declaration` would have given a later claim, where its entry says it was not accepted.
+   *
+   * What `Made.gives` reads off a declaration that was: a constant and a constructor, and no
+   * theorem, axiom or type. A claim that writes the name of a theorem reads it as a variable whether
+   * or not the theorem was proved, so a point that refutes it refutes the claim that was written.
+   * Until 2026-12-25 a theorem that failed was among these, and a false claim about an `x` below a
+   * failed theorem `x` was not put to the model.
+   */
   private[tactics] def missing(entry: Entry, declaration: Document.Declaration): Vector[String] =
     if (Status.accepted(entry.status)) Vector.empty
     else declaration match {
-      case _: Document.Declaration.Model => Vector.empty
-      case datatype: Document.Declaration.Datatype => entry.name +: datatype.constructors.map(_.name)
-      case _ => Vector(entry.name)
+      case Document.Declaration.Define(_, name, _) => Vector(name)
+      case recursive: Document.Declaration.Recursive => Vector(recursive.name)
+      case constant: Document.Declaration.Constant => Vector(constant.name)
+      case datatype: Document.Declaration.Datatype => datatype.constructors.map(_.name)
+      case _: Document.Declaration.Theorem | _: Document.Declaration.Axiom | _: Document.Declaration.Opaque |
+          _: Document.Declaration.Model => Vector.empty
     }
 
   private object Held {

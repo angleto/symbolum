@@ -530,6 +530,77 @@ class RefutationSpec extends AnyFlatSpec with Matchers {
     ).filterNot(text => naturals.satisfying(numbers(Vector(text))).isInstanceOf[Refutation.Contradictory]) shouldBe empty
   }
 
+  // Near nought and near a tie the model's two readings differ, and until 2026-12-25 a search whose
+  // first points were all of that kind stopped at them, 133 in all, as one whose first points had no
+  // value does. Each claim here is false, and false only past those points: without the half of the
+  // count each is about, both tests read `NeverAsked(133)`.
+  "A search only the tolerance has answered" should "draw on, where it answered about a premise" in {
+    // `exp (x - 700)` is within the tolerance of nought up to about `x = 682`.
+    val far = under(Vector("0 < exp (x:real - 700)"), "x:real < 0")
+    quantity(far, "x") should be > 681.0
+
+    // The premise is told from nought only within a third of `d = e = 1`, and the claim is false only
+    // at that point itself, where every number is exact. It is the hundred-and-ninth of the 243
+    // ties five variables have, and a search that stops at its first points meets 33 of them.
+    val tie = under(
+      Vector("0 < exp (neg (200 * (Power (d:real - 1) 2 + Power (e:real - 1) 2)))"),
+      "a:real + b:real + c:real < a + b + c + (Power (d:real - 1) 2 + Power (e:real - 1) 2)"
+    )
+    Vector("a", "b", "c", "d", "e").map(quantity(tie, _)) shouldBe Vector(0.0, 0.0, 0.0, 1.0, 1.0)
+  }
+
+  it should "draw on, where it answered about the claim" in {
+    // No premise, so every point is one where the claim itself is what the two readings differ on.
+    quantity(aboutNumbers("0 < exp (x:real - 700) /\\ x < 790"), "x") should be >= 790.0
+  }
+
+  /** The points of a search that is not drawn on: the near ones and a third as many wide. */
+  private val Once = Refutation.Points + Refutation.Points / Refutation.WideShare
+
+  it should "still have asked nothing, where no point is told apart" in {
+    // True everywhere, by `exp (-40)`, so what is offered is all a search has to offer.
+    aboutNumbers("x:real < x + exp (neg 40)") shouldBe Refutation.NeverAsked(Once * Refutation.Draws)
+  }
+
+  "A claim with no variable" should "not be drawn on, since its first point is every point" in {
+    // The count is printed to whoever asked, so it is held where the premise is false, where only
+    // the tolerance answers about the claim, and where it does about a premise. Until 2026-12-25
+    // the first read 2660, one evaluation told two thousand times over.
+    under(Vector("cosh 1 < sinh 1", "sinh 94 < cosh 94"), "(0:real) = 1") shouldBe Refutation.PremisesNeverHeld(Once)
+    aboutNumbers("sinh 94 < cosh 94") shouldBe Refutation.NeverAsked(Once)
+    under(Vector("0 < exp (neg 40)"), "(0:real) = 1") shouldBe Refutation.NeverAsked(Once)
+  }
+
+  "An exponential that underflows" should "have no value where its argument is not known to a unit" in {
+    // `exp (-630)`, times `10 ^ 290`. Each `70` moves a `Double` near `10 ^ 18` by 128, so the
+    // exponent comes out as `-862`, 232 from the real, and `exp` of that as nought. The error of a
+    // product cannot say what that lost, nought being one of the factors.
+    val large = "1000000000000000000"
+    val outcome = aboutNumbers(s"1 < Power 10 290 * exp ($large - ($large + 70 + 70 + 70 + 70) - 350)")
+    outcome shouldBe a[Refutation.NeverAsked]
+  }
+
+  // A bound variable has no name in a term, so the search gives it one, and the first it offers a
+  // real is `x`. Until 2026-12-25 it offered that beside a premise about `x` as well, and the first
+  // claim below read `NoCounterexample(2)`, the claim of another type `NeverAsked(133)`.
+  "A variable the claim binds" should "not be the premise's variable of the same name" in {
+    // The solver, at a point where `x` is what the premise says and the other is not.
+    val decided = under(Vector("x:real = 5"), "!y:real. y <= 5")
+    quantity(decided, "x") shouldBe 5.0
+    quantity(decided, "y") should be > 5.0
+
+    // The sampler, which reads no exponential into a system.
+    val sampled = under(Vector("exp (x:real) < 1"), "!y:real. exp y < 1")
+    quantity(sampled, "x") should be < 0.0
+    quantity(sampled, "y") should be >= 0.0
+  }
+
+  it should "not be one of another type either, since a point holds one value for a name" in {
+    val naturalBesideReal = under(Vector("x:num < 3"), "!y:real. y < 3")
+    quantity(naturalBesideReal, "x") should be < 3.0
+    quantity(naturalBesideReal, "y") should be >= 3.0
+  }
+
   /**
    * One false claim and one theorem for each family interpreted on 2026-12-22, so that an
    * interpretation lost comes back here by name and not only as a count.

@@ -139,6 +139,16 @@ class ProvenanceSpec extends AnyFlatSpec with Matchers {
     trail.stale.map(_.source) should contain("ARS 2022, table 4")
   }
 
+  it should "not credit a source with a premise about a variable of its own" in {
+    // `x` is what the variable is opened as where nothing avoids it, whatever letter was written.
+    val sources = register("0 < x:real" -> "a table about x")
+    val trail = force(sources.trail(linarith, "!y:real. 0 < y ==> 0 < y + 1"))
+
+    trail.premises.collect { case p: Provenance.Premise.Cited => p } shouldBe empty
+    trail.premises.collect { case p: Provenance.Premise.Unnameable => p } should have size 1
+    trail.stale.map(_.source) shouldBe Vector("a table about x")
+  }
+
   "A register citing one assumption twice" should "be refused, because which one is a person's question" in {
     Provenance
       .of(reals, Vector("0 < x:real" -> "one source", "0 < x:real" -> "another"))

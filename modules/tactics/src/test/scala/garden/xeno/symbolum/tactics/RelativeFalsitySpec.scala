@@ -209,6 +209,26 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
     falseAtAPoint(report, "OWN_VARIABLE")
   }
 
+  it should "still be called false where the name is a theorem's or an axiom's, which no claim can write" in {
+    val report = check(
+      """theorem x : (1:real) = 2 by auto
+        |theorem ABOUT_X : (x:real) = x + 1 by auto
+        |""".stripMargin)
+    entry(report, "x").status shouldBe Status.Incomplete
+    falseAtAPoint(report, "ABOUT_X")
+
+    val axiom = check("axiom x : (1:real) = T\ntheorem ABOUT_X : (x:real) = x + 1 by auto\n")
+    entry(axiom, "x").status shouldBe Status.Refused
+    falseAtAPoint(axiom, "ABOUT_X")
+
+    val sources = Map(
+      "Lib" -> "theorem x : (1:real) = 2 by auto\n",
+      "Use" -> "import Lib\ntheorem ABOUT_X : (x:real) = x + 1 by auto\n"
+    )
+    val use = new Workspace(elaborate, sources.get).check(Vector("Use")).find("Use").getOrElse(fail("Use was not checked")).report
+    falseAtAPoint(use, "ABOUT_X")
+  }
+
   it should "be answered about the library's constant where the refused name is the library's" in {
     // The definition is refused for its name, which still reads, so the claim is one a point can refute.
     val report = check(
@@ -223,6 +243,21 @@ class RelativeFalsitySpec extends AnyFlatSpec with Matchers {
 
   "a false claim in a document without axioms" should "be called false at its point" in {
     falseAtAPoint(check(PlainFalse), "PLAIN_FALSE")
+  }
+
+  it should "be called false where it binds a variable, whatever is assumed of a fixed one" in {
+    // The bound variable has no name of its own, and the search gave it the fixed one's: the claim
+    // was asked at 5 alone, and the report said that no counterexample exists.
+    val report = check(
+      """theorem ITS_OWN : !x:real. x = 5 ==> !y:real. y <= 5
+        |proof
+        |  fix x
+        |  assume h
+        |  by auto
+        |qed
+        |""".stripMargin)
+    falseAtAPoint(report, "ITS_OWN")
+    refuted(report, "ITS_OWN").reason should include("y=")
   }
 
   it should "be called false where the claim is F and nothing was assumed" in {

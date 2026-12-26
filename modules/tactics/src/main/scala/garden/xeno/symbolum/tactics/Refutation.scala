@@ -175,7 +175,7 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
     points: Int,
     decide: Boolean
   ): Refutation.Outcome = {
-    val opened = open(conclusion)
+    val opened = open(conclusion, premises)
 
     Option
       .when(decide)(())
@@ -765,7 +765,8 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * entailment is put to the test only where its premises hold, and a point where one fails says
    * nothing about the conclusion. One count for both was what made `{x * x < 0}` survive a hundred
    * points at which no premise held. It is false there only where [[agreed]] says so of one of the
-   * premises: a point where the tolerance alone calls them false is one that did not answer.
+   * premises. A point where the tolerance alone decided, a premise or the question, answers neither
+   * caller and has a count of its own, which says only that the search is worth drawing on.
    *
    * **Two scales and, for a counterexample, a quota rather than a count**, since 2026-12-11. The
    * near points come first and the first `points` of them are the points every search here has
@@ -813,7 +814,9 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
           case None => walk(remaining, quota, cap, counted, offered + 1, held)
           case Some(false) =>
             val failed = premises.exists(premise => agreed(_.proposition(premise, assignment)).contains(false))
-            val seen = if (failed) counted.copy(unheld = walked.unheld + 1) else counted
+            val seen =
+              if (failed) counted.copy(unheld = walked.unheld + 1)
+              else counted.copy(disputed = walked.disputed + 1)
             walk(remaining, quota, cap, seen, offered + 1, held)
           case Some(true) =>
             holds(assignment) match {
@@ -821,21 +824,31 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
               case Some(false) =>
                 walk(remaining, quota, cap, counted.copy(held = walked.held + 1), offered + 1, held + 1)
               // A point whose answer changes when the reals are compared without the tolerance is
-              // one the tolerance answered, and it is skipped as a point the model had nothing to
-              // say about: `Evaluate.unbanded` has the measurement.
-              case Some(true) if !confirmed(assignment) => walk(remaining, quota, cap, counted, offered + 1, held)
+              // one the tolerance answered, `Evaluate.unbanded` has the measurement. It refutes
+              // nothing and tests nothing, as a point without a value does, and unlike one it is
+              // counted: the model had a value there, so another point may be told apart.
+              case Some(true) if !confirmed(assignment) =>
+                walk(remaining, quota, cap, counted.copy(disputed = walked.disputed + 1), offered + 1, held)
               case Some(true) => counted.copy(held = walked.held + 1, found = Some(assignment))
             }
         }
       }
 
-    // Drawing on is for premises that answered and were false, which more points can get past. A
-    // set the model could not evaluate at any of the first points is not one the next points will
-    // evaluate, since they are drawn from the same sequence over the same terms, so it stops where
-    // it always did and says `NeverAsked`.
-    def answered(walked: Refutation.Walk): Boolean = walked.held + walked.unheld > 0
+    // Drawing on is for a model that gave an answer more points can get past: a premise that was
+    // false, or a comparison only the tolerance decided. The second is not a missing value. At each
+    // of the first points `0 < exp (x - 700)` is nought within the tolerance, and at 788 it holds
+    // by both readings; until 2026-12-25 it was counted nowhere, the search stopped, and what is
+    // false under that premise was never asked. A set the model could not evaluate at any of the
+    // first points is not one the next points will evaluate, since they are drawn from the same
+    // sequence over the same terms, so it stops where it always did and says `NeverAsked`.
+    //
+    // So does a claim with no variable, whatever was answered: its first point is every point it
+    // has, and `sinh 94 < cosh 94` would only be put again to the readings that differ on it.
+    val varies = sampled.exists(term => Term.freeVariables(term).nonEmpty)
+    def answered(walked: Refutation.Walk): Boolean =
+      varies && walked.held + walked.unheld + walked.disputed > 0
 
-    val empty = Refutation.Walk(0, 0, 0, None)
+    val empty = Refutation.Walk(0, 0, 0, 0, None)
     if (refuting) {
       val first = walk(near, points, points, empty)
       val close =
@@ -852,9 +865,14 @@ final class Refutation private (val evaluate: Evaluate, unfoldings: Vector[Rewri
    * `Logic.stripForall` is the move and the reason is there: a quantified statement is a constant
    * applied to a lambda, and there is nothing in that to evaluate. A statement that cannot be
    * opened is returned as it stands, since the caller's next step refuses it either way.
+   *
+   * No variable opened here has the name of one the premises are about. A premise `x = 5` says
+   * nothing of the variable of `!y:real. y <= 5`, and until 2026-12-25 that variable was opened as
+   * `x` as well, the first name offered to a real: the claim was asked at 5 alone, and came back as
+   * one no counterexample exists to.
    */
-  private def open(term: Term): Term =
-    Logic.stripForall(term).map(_._2).getOrElse(term)
+  private def open(term: Term, premises: Vector[Term]): Term =
+    Logic.stripForall(term, premises.flatMap(Term.freeVariables).toSet).map(_._2).getOrElse(term)
 }
 
 object Refutation {
@@ -890,6 +908,12 @@ object Refutation {
    * still says so, as [[PremisesNeverHeld]], and a claim the model cannot evaluate at any of the
    * first points stops there, as [[NeverAsked]], because the points after them are drawn the same
    * way over the same terms and would not answer either.
+   *
+   * A claim whose first points were decided by the tolerance alone is not such a claim, and since
+   * 2026-12-25 it is drawn on: the model tells `exp (x - 700)` from nought from `x = 682` on, and one
+   * wide point in thirty-six is past that. Where no point is told apart, as for `x < x + exp (-40)`,
+   * the claim costs twenty times more and is [[NeverAsked]] all the same; `docs/adr/0100` has the
+   * measurement. A claim with no variable has one point, and is not drawn on.
    *
    * `satisfying` does not use it: there every point is an answer, a point where a premise fails
    * included, so its budget was already the points it was offered. `docs/adr/0090` is the decision,
@@ -1000,11 +1024,21 @@ object Refutation {
 
   /**
    * What a walk over the grid saw: how many points it was offered, at how many every premise held
-   * and the question answered, at how many some premise was false, and the point it stopped at.
+   * and the question answered, at how many some premise was false, at how many the answer was the
+   * tolerance's alone, and the point it stopped at.
+   *
    * Each caller turns this into the outcome its own question asks for, because the two questions
-   * read a point where a premise fails in opposite ways.
+   * read a point where a premise fails in opposite ways. Neither reads `disputed`, the points where
+   * a premise was called false, or the question answered yes, by one of the model's two readings
+   * and not by both: it is in no outcome, and decides only whether the search draws on.
    */
-  private final case class Walk(offered: Int, held: Int, unheld: Int, found: Option[Map[String, Model.Value]])
+  private final case class Walk(
+    offered: Int,
+    held: Int,
+    unheld: Int,
+    disputed: Int,
+    found: Option[Map[String, Model.Value]]
+  )
 
   /**
    * A point where every premise holds, found by solving rather than by sampling.

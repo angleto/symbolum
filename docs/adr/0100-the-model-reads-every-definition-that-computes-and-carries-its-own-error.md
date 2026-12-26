@@ -81,6 +81,19 @@ extends 0091. The point the simplex gives is a corner of the region, where some 
 equality, and read back into `Double` that is an equality of two rounded numbers. The same system is
 then solved with every `<=` made strict, and its point is confirmed as any other is.
 
+**A search goes on past the points only the tolerance has answered**, which extends the first point of
+0090. Where the two readings differ, about a premise or about the claim, the point says nothing of
+either and enters no count that is reported. A search whose first points are all of that kind had
+then answered at none, and stopped at 133 as one whose model has no value for the claim does. That
+is a different case: past `x = 682` the premise `0 < exp (x - 700)` is told from nought, and `x < 0`
+is false there. Those points are counted apart, and a search draws on where any point was answered,
+in both readings or in one. What it reports is what it was, so a claim no point tells apart is still
+one that was never asked, after 2660 points and not after 133.
+
+A claim with no variable, whose premises have none either, is not drawn on whatever the first points
+said, since they are one point. Where one of its premises is false the report gave that point as
+2660 at which a premise failed, and gives it as 133.
+
 **An evaluation has an allowance of steps.** `Model.Terms` bounds one sum and not a sum of sums, and
 the guard over the library took 1485 s against 38 s once the definitions were read. Past
 `Evaluate.Steps` nodes there is no answer. The guard takes 54 s and answers as many lemmas as it
@@ -180,6 +193,30 @@ all six rightly. Five of the other seven can hold, and two cannot and are no lon
 `~(sin pi = 0)`, and `0 < exp (-40)` beside its own denial, where each reading fails a different one
 of the two. Seven were reported as holding and two are: three of the other five cannot hold, and
 `sqrt 2 * sqrt 2 = 2` and `2 <= sqrt 2 * sqrt 2` do.
+
+Drawing on past what only the tolerance answers was measured on 2026-12-25 on one CI runner, over
+claims generated for the purpose: 5682 with a premise or a conclusion that only the tolerance
+answers at some of its points, and 30000 of every form, most of them between numbers that nearly
+coincide, asked in four rounds whose order changed. The times are of the processor, and the last
+column is what it would be with a claim of no variable drawn on like any other:
+
+| | Before | After | And with no variable |
+|---|---|---|---|
+| of the 5682, refuted | 2549 | 3251 | 3251 |
+| the 5682 | 11 s | 82 s | 86 s |
+| of the 30000, refuted | 6291 | 6291 | 6291 |
+| the 30000, mean of four rounds | 290 s | 430 s | 770 s |
+| the slowest claim | 1.67 s | 1.68 s | 3.30 s |
+| the claim that slows the most | 0.16 s | 1.62 s | |
+| the 1302 lemmas and 17815 mutations, answers that moved | | 0 | |
+| the same, mean of two rounds | 22.8 s | 23.7 s | |
+
+Each of the 702 claims refuted since was judged apart from the model, by ball arithmetic at the
+point given, and is false there; none that was refuted is lost. Of the 30000, 2248 are still never
+asked after twenty times the points, and that is where the time goes: no point looked at tells them
+apart, and the search has no way to know it before it has looked. The bound counts points and not
+work, so what a claim costs is up to twenty times what its first points did. The claim that slows
+the most compares two sums of forty terms.
 
 The strongest objection is that the guard sees an interpretation only through the lemmas that
 mention it. `RefutationSpec` therefore also asserts which interpreted constants no answered lemma

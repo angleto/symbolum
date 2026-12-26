@@ -76,8 +76,8 @@ echo "### exit $? for 4-divisor-free" >> "$LOG"
 
 echo "################ 5-unchecked" >> "$LOG"
 "$P" "$R" \
-  '          evaluate.all(premises, assignment).contains(true) &&' \
-  '          true || evaluate.all(premises, assignment).contains(true) &&' \
+  '.find(refutes(premises, opened))' \
+  '.find(point => true || refutes(premises, opened)(point))' \
   -- ./tools/sbt -batch "$SPEC" >> "$LOG" 2>&1
 echo "### exit $? for 5-unchecked" >> "$LOG"
 

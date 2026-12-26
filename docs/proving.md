@@ -1250,7 +1250,9 @@ Refutation(Evaluate.over(chain.reals, Model.Numbers))
 number of points at which the premises held, not the number offered: a claim is tested only where
 its premises hold, so a search whose premises held at three of a hundred points had tested the
 claim three times. It draws on from the same sequence until they have held at the count, or until
-it has been offered twenty times the count, and only if some point answered at all. Beside the
+it has been offered twenty times the count, and only if the model had an answer at some point. An
+answer the tolerance gave alone counts for that, since 2026-12-25, and for nothing else: every near
+point has `0 < exp (x - 700)` false within the tolerance, and it holds past `x = 682`. Beside the
 near points, reals in `[-3, 3]` and naturals up to eleven, a third as many again are drawn at a
 wide scale, magnitudes from one to a thousand, because `cos (min x (2 * pi)) = cos x` is false only
 past `2 * pi`. And a linear comparison or equation between naturals is a constraint of the system rather
@@ -1516,10 +1518,13 @@ reworded: the register is fixed, and the argument was right. The report heads th
 needed` and `cited and not assumed` for that reason. Telling them apart needs the goal's own
 premises, which is why `attribute` takes them beside the support.
 
-**A goal with leading quantifiers is refused, by name.** Its premises come back naming the variables
-the procedure opened its quantifiers into, so every one would be uncited, and "nobody said where
-these came from" is the opposite of "the question could not be asked". A claim about named
-quantities is written with free variables, which is the shape this is for.
+**A premise about a variable the goal quantifies is a fifth thing, and is reported as one no citation
+can name.** "Nobody said where this came from" is the opposite of "the question could not be asked",
+and a goal `!t:real. ...` states premises of both kinds: those about `t` are about nothing a register
+names, and those about the other quantities are cited or uncited as before. The variable is opened
+under a name no citation is about, so a source given for `0 < x` is not credited with a premise of
+`!y:real. 0 < y ==> 0 < y + 1`. A claim about named quantities is written with free variables, which
+is the shape this is for.
 
 ## What one claim costs, on one page
 
