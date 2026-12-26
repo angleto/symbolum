@@ -24,7 +24,8 @@
 # 15. another process is asked about `/dev/stdin`, which is its own there;
 # 16. the build is told from what the JVM was launched with alone, which through sbt is sbt's jar;
 # 17. and 18. the command as `main` wires it looks at nothing to see whether a file was replaced, and
-#     reads the paths it is given from its own directory and not from the caller's.
+#     reads the paths it is given from its own directory and not from the caller's;
+# 19. a process that cannot write the name of a file is asked about it all the same.
 #
 # The control runs every test. A case runs the one test that is about it and no other: a broken
 # process makes the others wait their limits out, and case 8, which stops almost everything, turned
@@ -101,7 +102,7 @@ run 14-made-for-one-that-left "asked for while the chain was being built" "$SRC/
   'if (question.answer.isDone) Gone' 'if (false) Gone'
 
 run 15-a-name-of-its-own "about a file that is this one's alone" "$SRC/Recheck.scala" \
-  'path.startsWith("/dev") ||' 'path.startsWith("/nowhere") ||'
+  'Vector("/dev", "/proc")' 'Vector("/nowhere")'
 
 run 16-the-launch-alone "be found where its classes are" "$SRC/Address.scala" \
   '(named.toVector ++ launched' '(named.toVector.take(0) ++ launched'
@@ -111,5 +112,8 @@ run 17-no-stamps "serve this build from its own files" "$SRC/Recheck.scala" \
 
 run 18-no-directory "serve this build from its own files" "$SRC/Recheck.scala" \
   '(files, from) => Check.run(files, from)' '(files, _) => Check.run(files)'
+
+run 19-a-name-it-cannot-write "cannot write a file's name" "$SRC/Resident.scala" \
+  'if !names.forall(Address.shared(_, settings.names))' 'if names.isEmpty'
 
 git status --porcelain >> "$LOG"

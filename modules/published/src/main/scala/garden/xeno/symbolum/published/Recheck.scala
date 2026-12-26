@@ -117,7 +117,7 @@ object Recheck {
     cold: Vector[String] => Outcome
   ): Outcome =
     within(wait) {
-      val reply = files.find(ownTo(_, from)).map(file => NotTaken(s"$file is something of this process alone"))
+      val reply = files.find(ownTo(_, from)).map(file => NotTaken(s"$file is a name of this process alone"))
         .getOrElse(address.fold(NotTaken(_), ask(_, "check" +: from.toString +: files, handshake)))
       reply match {
         case Verdict(outcome) => outcome
@@ -128,10 +128,13 @@ object Recheck {
     }.getOrElse(Outcome(Late, Vector.empty,
       Vector(s"no answer in ${wait.toSeconds} s; a process that was asked may go on with the check, and one made here ends with this command")))
 
-  /** Whether `file` names one thing in this process and another in any other, as `/dev/stdin` does. */
+  /**
+   * Whether `file` can name one thing in this process and another in the one that is asked: the
+   * streams and the processes, as `/dev/stdin`, and a name this one does not write as others do.
+   */
   private def ownTo(file: String, from: Path): Boolean = {
-    val path = from.resolve(file).normalize
-    path.startsWith("/dev") || path.startsWith("/proc")
+    def stream = Vector("/dev", "/proc").exists(from.resolve(file).normalize.startsWith(_))
+    !Address.shared(s"$from$file", Address.Names) || stream
   }
 
   private sealed trait Reply

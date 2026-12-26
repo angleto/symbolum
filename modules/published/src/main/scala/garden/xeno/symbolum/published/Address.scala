@@ -48,6 +48,16 @@ private[published] object Address {
     def stamps: Vector[String] = Address.stamps(classpath)
   }
 
+  /** What this JVM writes the names of files in, which is the locale's and nobody can set later. */
+  val Names: String = System.getProperty("sun.jnu.encoding", "")
+
+  /**
+   * Whether `name` is the same file to a process that writes names in `encoding` as to one that writes
+   * them in UTF-8. Outside ASCII it is not: a process started with `LC_ALL=C` cannot say `Perché.sym`
+   * at all, and one started in Latin-1 looks for another file.
+   */
+  def shared(name: String, encoding: String): Boolean = encoding == "UTF-8" || name.forall(_ < 128)
+
   /** The setting of this process. */
   def here(): Setting =
     Setting(

@@ -269,10 +269,25 @@ class RecheckSpec extends AnyFlatSpec with Matchers with Eventually {
     keeping() { (_, _) => ran.incrementAndGet(); proved } { kept =>
       kept.ask("--json", "/dev/stdin") shouldBe cold
       kept.from(Path.of("/dev"), "fd/3") shouldBe cold
-      kept.said.asScala.last shouldBe "fd/3 is something of this process alone; checking here, which builds the chain first"
+      kept.said.asScala.last shouldBe "fd/3 is a name of this process alone; checking here, which builds the chain first"
       ran.get shouldBe 0
       kept.from(Path.of("/dev"), "/A.sym") shouldBe proved
     }
+  }
+
+  it should "be told by a process that cannot write a file's name, and check it here" in {
+    // As one started with `LC_ALL=C` cannot. It answered that there was no verdict, until 2026-12-26.
+    val ran = new java.util.concurrent.ConcurrentLinkedQueue[String]
+    keeping(quick.copy(names = "ANSI_X3.4-1968")) { (arguments, _) => ran.add(arguments.last); proved } { kept =>
+      kept.ask("Perch\u00e9.sym") shouldBe cold
+      kept.said.asScala.last should startWith("the process there writes the names of files in ANSI_X3.4-1968")
+      kept.from(Path.of("/citt\u00e0"), "A.sym") shouldBe cold
+      kept.ask("--json", "Why.sym") shouldBe proved
+      ran.asScala.toVector shouldBe Vector("Why.sym")
+    }
+    Address.shared("Perch\u00e9.sym", "UTF-8") shouldBe true
+    Address.shared("Perch\u00e9.sym", "ISO-8859-1") shouldBe false
+    Address.shared("Why.sym", "ISO-8859-1") shouldBe true
   }
 
   it should "say it cannot tell which build it is, and ask nobody, where it cannot" in meeting { address =>

@@ -92,6 +92,8 @@ private[published] final class Resident private (address: Address, settings: Res
         case Vector(_, "stop") =>
           Wire.send(caller, Vector("said", s"process ${ProcessHandle.current.pid} stopped"))
           ended.complete(Ended("told to stop", 0))
+        case _ +: "check" +: names if !names.forall(Address.shared(_, settings.names)) =>
+          Wire.send(caller, Refused(s"the process there writes the names of files in ${settings.names}, which has no way to write these"))
         case _ +: "check" +: directory +: arguments => check(caller, next, new Question(arguments, Path.of(directory)))
         case _ => Wire.send(caller, Refused("the process there did not understand the question"))
       }
@@ -192,6 +194,7 @@ private[published] object Resident {
    * @param idle how long without a question before it ends by itself
    * @param grace how long a caller has to read its answer once the process is ending
    * @param tick how often the clock looks
+   * @param names what this process writes the names of files in
    */
   final case class Settings(
     slots: Int = 2,
@@ -199,7 +202,8 @@ private[published] object Resident {
     limit: FiniteDuration = 15.minutes,
     idle: FiniteDuration = 2.hours,
     grace: FiniteDuration = 10.seconds,
-    tick: FiniteDuration = 1.second
+    tick: FiniteDuration = 1.second,
+    names: String = Address.Names
   )
 
   /** Why the process ended, and the status it exits with: 0 where it was meant to. */
