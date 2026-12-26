@@ -1,0 +1,30 @@
+# Throwaway: it lives on a harness-* branch only and is never merged.
+name: Harness
+on:
+  push:
+    branches: [ 'harness-*' ]
+permissions:
+  contents: read
+env:
+  TERM: dumb
+  SBT_OPTS: -Dsbt.supershell=false -Dsbt.color=never
+jobs:
+  merged:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'sbt' }
+      - uses: sbt/setup-sbt@v1
+      - run: mkdir -p out
+      - run: for n in 1 2 3 4 5; do tools/sbt -batch about > /tmp/start.log 2>&1 && exit 0; echo 'sbt did not start, try' $n; sleep $((n * 60)); done; tail -5 /tmp/start.log; exit 1
+      - shell: bash {0}
+        run: |
+          tools/sbt -batch tactics/test > out/tactics.log 2>&1; echo "tactics exit $?"
+          tools/sbt -batch published/test > out/published.log 2>&1; echo "published exit $?"
+          grep -hE 'Tests: succeeded|FAILED \*\*\*|error found' out/tactics.log out/published.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: merged, path: out }
