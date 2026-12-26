@@ -1,0 +1,121 @@
+# Throwaway: it lives on a harness-* branch only and is never merged.
+name: Harness
+on:
+  push:
+    branches: [ 'harness-*' ]
+permissions:
+  contents: read
+env:
+  TERM: dumb
+  SBT_OPTS: -Dsbt.supershell=false -Dsbt.color=never
+jobs:
+  release-sum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'sbt' }
+      - uses: sbt/setup-sbt@v1
+      - run: mkdir -p out
+      - run: for n in 1 2 3 4 5; do tools/sbt -batch about > /tmp/start.log 2>&1 && exit 0; echo 'sbt did not start, try' $n; sleep $((n * 60)); done; tail -5 /tmp/start.log; exit 1
+      - shell: bash {0}
+        run: |
+          sh probe/setup.sh > out/setup.log 2>&1 || { cat out/setup.log; exit 1; }
+          timeout 10000 probe/run.sh old < probe/sum-old.in > out/sum.old.tsv 2>&1; echo "old exit $?"; cut -c1-160 out/sum.old.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: release-sum, path: out }
+  sweep-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'sbt' }
+      - uses: sbt/setup-sbt@v1
+      - run: mkdir -p out
+      - run: for n in 1 2 3 4 5; do tools/sbt -batch about > /tmp/start.log 2>&1 && exit 0; echo 'sbt did not start, try' $n; sleep $((n * 60)); done; tail -5 /tmp/start.log; exit 1
+      - shell: bash {0}
+        run: |
+          sh probe/setup.sh > out/setup.log 2>&1 || { cat out/setup.log; exit 1; }
+          probe/run.sh new < probe/sweep.in > out/sweep.new.tsv 2>&1; echo "new exit $?"; cut -c1-160 out/sweep.new.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sweep-a, path: out }
+  sweep-b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'sbt' }
+      - uses: sbt/setup-sbt@v1
+      - run: mkdir -p out
+      - run: for n in 1 2 3 4 5; do tools/sbt -batch about > /tmp/start.log 2>&1 && exit 0; echo 'sbt did not start, try' $n; sleep $((n * 60)); done; tail -5 /tmp/start.log; exit 1
+      - shell: bash {0}
+        run: |
+          sh probe/setup.sh > out/setup.log 2>&1 || { cat out/setup.log; exit 1; }
+          for v in new fix; do probe/run.sh $v < probe/sweep2.in > out/sweep2.$v.tsv 2>&1; echo "$v exit $?"; cut -c1-160 out/sweep2.$v.tsv; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sweep-b, path: out }
+  repaired-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'sbt' }
+      - uses: sbt/setup-sbt@v1
+      - run: mkdir -p out
+      - run: for n in 1 2 3 4 5; do tools/sbt -batch about > /tmp/start.log 2>&1 && exit 0; echo 'sbt did not start, try' $n; sleep $((n * 60)); done; tail -5 /tmp/start.log; exit 1
+      - shell: bash {0}
+        run: |
+          sh probe/setup.sh > out/setup.log 2>&1 || { cat out/setup.log; exit 1; }
+          for f in sweep full-a full-b full-c; do probe/run.sh fix < probe/$f.in > out/$f.fix.tsv 2>&1; echo "$f exit $?"; cut -c1-160 out/$f.fix.tsv; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: repaired-a, path: out }
+  repaired-b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'sbt' }
+      - uses: sbt/setup-sbt@v1
+      - run: mkdir -p out
+      - run: for n in 1 2 3 4 5; do tools/sbt -batch about > /tmp/start.log 2>&1 && exit 0; echo 'sbt did not start, try' $n; sleep $((n * 60)); done; tail -5 /tmp/start.log; exit 1
+      - shell: bash {0}
+        run: |
+          sh probe/setup.sh > out/setup.log 2>&1 || { cat out/setup.log; exit 1; }
+          for f in unit shapes inverse; do for v in new fix; do probe/run.sh $v < probe/$f.in > out/$f.$v.tsv 2>&1; echo "$f $v exit $?"; cut -c1-160 out/$f.$v.tsv; done; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: repaired-b, path: out }
+  repaired-c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-java@v4
+        with: { distribution: 'temurin', java-version: '21', cache: 'sbt' }
+      - uses: sbt/setup-sbt@v1
+      - run: mkdir -p out
+      - run: for n in 1 2 3 4 5; do tools/sbt -batch about > /tmp/start.log 2>&1 && exit 0; echo 'sbt did not start, try' $n; sleep $((n * 60)); done; tail -5 /tmp/start.log; exit 1
+      - shell: bash {0}
+        run: |
+          sh probe/setup.sh > out/setup.log 2>&1 || { cat out/setup.log; exit 1; }
+          for v in old new fix; do for w in "trig" "collatz 9"; do MAIN=Census probe/run.sh $v $w > "out/census.$v.${w%% *}.txt" 2>&1; echo "$v $w exit $?"; done; done
+          python3 probe/census.py out | tee out/census.txt
+          for s in 21 22; do python3 probe/residues.py draw $s 8000 > out/draw.$s; for v in new fix; do MAIN=Full probe/run.sh $v < out/draw.$s > out/said.$s.$v 2>&1; done; python3 probe/residues.py check out/draw.$s out/said.$s.fix | tail -5 | cut -c1-600; cmp out/said.$s.new out/said.$s.fix && echo same; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: repaired-c, path: out }
